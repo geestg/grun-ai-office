@@ -3,18 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Kantor AI lokal GRÜN Resorts dan Stilt Studios dengan delapan agen A2A",
+  "description": "Kantor AI GRÜN Resorts dan Stilt Studios dengan backend Rust",
   "scripts": {
-    "dev": "concurrently -k -n api,web -c yellow,cyan \"node --watch server/index.js\" \"vite\"",
+    "dev": "concurrently -k -n api,web -c yellow,cyan \"npm run dev:api\" \"npm run dev:web\"",
     "dev:web": "vite",
-    "dev:api": "node --watch server/index.js",
+    "dev:api": "cargo run --locked --manifest-path backend/Cargo.toml",
     "build": "vite build",
-    "start": "node server/index.js",
-    "test": "node --test test/*.test.js"
+    "start": "cargo run --locked --release --manifest-path backend/Cargo.toml",
+    "test": "cargo test --locked --manifest-path backend/Cargo.toml && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js"
   },
   "dependencies": {
-    "dotenv": "18.0.8",
-    "express": "5.3.0",
     "three": "0.186.1"
   },
   "devDependencies": {

@@ -7,6 +7,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+where cargo >nul 2>&1
+if errorlevel 1 (
+  echo Cargo belum tersedia. Pasang Rust dan buka ulang terminal.
+  pause
+  exit /b 1
+)
 if not exist .env copy .env.example .env >nul
 if not exist node_modules (
   call npm ci

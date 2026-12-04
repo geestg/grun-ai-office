@@ -1,10 +1,10 @@
 # GRÜN AI Office
 
-Kantor AI lokal Sales & Marketing untuk GRÜN Resorts dan Stilt Studios. Delapan agen berbagi satu dasbor, penjadwal inferensi Ollama, direktori kemampuan, dan penyimpanan tugas. Antarmuka 3D tetap dapat digunakan melalui tombol agen pada perangkat tanpa WebGL.
+Kantor AI lokal Sales & Marketing untuk GRÜN Resorts dan Stilt Studios. Delapan agen berbagi satu dasbor, antrean inferensi Ollama, direktori kemampuan, dan penyimpanan tugas. Antarmuka 3D tetap dapat digunakan melalui tombol agen pada perangkat tanpa WebGL.
 
 ## Jalankan setelah clone
 
-Prasyarat Node.js **22.12+** dan Ollama. Untuk Windows, jalankan berikut di PowerShell.
+Prasyarat **Rust 1.88+** dengan Cargo, **Node.js 22.12+** untuk frontend Vite, dan Ollama. Pada Windows, target Rust MSVC memerlukan Visual Studio Build Tools dengan workload **Desktop development with C++**. Untuk Windows, jalankan berikut di PowerShell.
 
 ```powershell
 git clone https://github.com/geestg/grun-ai-office.git
@@ -17,7 +17,7 @@ npm run dev
 
 Buka **http://127.0.0.1:5173**. Jika model sudah terpasang, cocokkan `MODEL_LEADER` dan `MODEL_TEAM` dengan `ollama list`. Pertahankan prefiks `local:`. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
 
-Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend dan Ollama berjalan di loopback. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
+Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend dan Ollama berjalan di loopback. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
 
 ## Direktori agen
 
@@ -40,7 +40,7 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
 - **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga penggunaan model lokal dan mencegah siklus.
 - Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
-- Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
+- Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
 ## A2A JSON-RPC
 
@@ -87,12 +87,11 @@ npm test
 npm run build
 ```
 
-Pengujian memakai Ollama tiruan untuk memeriksa alur HTTP, struktur prompt, discovery, rute otomatis, handoff, hasil parsial, pembatalan, klarifikasi, dan persistensi. Akurasi dan kecepatan model Qwen aktual diukur saat instalasi pilot.
+`npm test` menjalankan tes Rust dan pengujian integrasi HTTP terhadap binari Rust. Pengujian memakai Ollama tiruan untuk memeriksa alur HTTP, struktur prompt, discovery, rute otomatis, handoff, hasil parsial, pembatalan, klarifikasi, dan persistensi. Akurasi dan kecepatan model Qwen aktual diukur saat instalasi pilot.
 
-- `shared/roster.js` menyimpan identitas, ruang, dan kemampuan agen.
-- `server/delegate.js` memvalidasi rencana dan menemukan spesialis.
-- `server/tasks.js` menjalankan dan menyimpan alur tugas.
-- `server/a2a.js` menyediakan Agent Card dan operasi JSON-RPC.
+- `shared/roster.json` menyimpan identitas, ruang, dan kemampuan agen yang dibaca frontend dan backend.
+- `backend/` berisi layanan Rust memakai Axum dan Tokio. `planner.rs` memvalidasi delegasi, `runtime.rs` menjalankan tugas, dan `store.rs` menyimpan statusnya.
+- `backend/src/http.rs` menyediakan chat SSE, Agent Card, dan operasi JSON-RPC. `ollama.rs` menjaga antrean inferensi lokal.
 - `src/office.js`, `src/stage.js`, dan `src/style.css` mengatur kantor, kamera, serta tema.
 
-Akses banyak pengguna dengan izin per akun, penjadwal sumber 24/7, dan konektor produksi masih perlu ditetapkan dalam PRD. Gunakan data contoh untuk pilot lokal sampai izin serta tata kelola data operasional tersedia.
+PRD akan menetapkan dua lingkungan dengan basis kode yang sama. Pilot menggunakan Ollama pada laptop, Windsor.ai untuk penarikan data melalui API, dan Google Drive API untuk laporan pada folder uji. Versi kantor menggunakan identitas perusahaan, Shared Drive, model cloud yang disetujui, dan penjadwal 24/7. Pada fondasi saat ini, konektor produksi, izin per akun, dan opsi model cloud masih berada pada lingkup PRD.
