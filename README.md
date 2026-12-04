@@ -1,2 +1,98 @@
-# grun-ai-office
-Fondasi AI Office untuk Sales &amp; Marketing GRÜN Resorts dan Stilt Studios.
+# GRÜN AI Office
+
+Kantor AI lokal Sales & Marketing untuk GRÜN Resorts dan Stilt Studios. Delapan agen berbagi satu dasbor, penjadwal inferensi Ollama, direktori kemampuan, dan penyimpanan tugas. Antarmuka 3D tetap dapat digunakan melalui tombol agen pada perangkat tanpa WebGL.
+
+## Jalankan setelah clone
+
+Prasyarat Node.js **22.12+** dan Ollama. Untuk Windows, jalankan berikut di PowerShell.
+
+```powershell
+git clone https://github.com/geestg/grun-ai-office.git
+cd grun-ai-office
+Copy-Item .env.example .env
+npm ci
+ollama pull qwen3.5:9b-q4_K_M
+npm run dev
+```
+
+Buka **http://127.0.0.1:5173**. Jika model sudah terpasang, cocokkan `MODEL_LEADER` dan `MODEL_TEAM` dengan `ollama list`. Pertahankan prefiks `local:`. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
+
+Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend dan Ollama berjalan di loopback. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
+
+## Direktori agen
+
+| ID agen | Ruang | Tanggung jawab |
+| --- | --- | --- |
+| `coordinator` | Koordinasi | Memahami tujuan, menemukan spesialis, membagi pekerjaan, dan merangkum hasil. |
+| `ota-rank` | Distribusi OTA | Visibilitas dan kondisi pengamatan hasil pencarian OTA. |
+| `rate-parity` | Distribusi OTA | Memeriksa kesetaraan harga OTA dengan booking engine. |
+| `social-media` | Social Media | Analisis konten dan pengikut lintas akun organik. |
+| `meta-ads` | Paid Media | Analisis kreatif, belanja, dan atribusi Meta Ads. |
+| `google-ads` | Paid Media | Analisis kampanye, kata kunci, biaya, dan Purchase. |
+| `revenue-yield` | Revenue & Yield | Memahami OTB, pickup, pace, ADR, RevPAR, dan proyeksi. |
+| `grun-mail` | GRÜN Mail | Triage dan ringkasan email dari konten yang diberikan, serta draf untuk peninjauan manusia. |
+
+Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email merupakan konektor bisnis untuk tahap PRD. Pada fondasi ini, agen bekerja dengan teks dan data yang diberikan pengguna. Agen Mail dapat diminta mengolah contoh email yang ditempel. Pengiriman, perubahan status baca, dan akses kotak masuk belum tersedia.
+
+## Cara agen berbagi tugas
+
+- Ketik permintaan biasa dari agen mana pun. Planner Ollama menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
+- **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
+- **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga penggunaan model lokal dan mencegah siklus.
+- Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
+- Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
+
+## A2A JSON-RPC
+
+Fondasi ini mengimplementasikan subset teks [A2A 1.0 JSON-RPC](https://a2a-protocol.org/v1.0.0/specification/) untuk komunikasi antaragen dan klien HTTP. Card menyatakan protokol dan kemampuan yang tersedia. Streaming di antarmuka menggunakan SSE aplikasi. Binding JSON-RPC melayani empat operasi berikut.
+
+| Operasi | Alamat atau metode |
+| --- | --- |
+| Temukan Koordinator | `GET /.well-known/agent-card.json` |
+| Cari spesialis berdasarkan skill | `GET /api/agents?skill=mail-triage` |
+| Temukan card spesialis | `GET /api/a2a/grun-mail/agent-card.json` |
+| Kirim dan lanjutkan tugas | `POST /api/a2a/:agentId`, metode `SendMessage` |
+| Periksa, daftar, atau batalkan | Endpoint yang sama, metode `GetTask`, `ListTasks`, atau `CancelTask` |
+
+Contoh di PowerShell setelah backend berjalan.
+
+```powershell
+$headers = @{ 'A2A-Version' = '1.0' }
+# Jika ACCESS_CODE aktif, isi Authorization dengan bearer yang sesuai.
+$body = @{
+  jsonrpc = '2.0'
+  id = 1
+  method = 'SendMessage'
+  params = @{
+    message = @{
+      role = 'ROLE_USER'
+      messageId = [guid]::NewGuid().ToString()
+      parts = @(@{ text = '/handoff mail-triage Buat format ringkasan email' })
+    }
+    configuration = @{ returnImmediately = $true }
+  }
+} | ConvertTo-Json -Depth 8
+
+$response = Invoke-RestMethod -Method Post -Headers $headers -ContentType 'application/json' `
+  -Uri 'http://127.0.0.1:3001/api/a2a/coordinator' -Body $body
+$response.result.task
+```
+
+Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat statusnya `TASK_STATE_INPUT_REQUIRED`, kirim `SendMessage` berikutnya dengan `message.taskId`, `message.contextId`, dan `messageId` baru. `ListTasks` mendukung filter `contextId`, `status`, `pageSize`, `historyLength`, dan `pageToken`. `A2A_PUBLIC_URL` mengatur alamat yang diumumkan oleh card, misalnya saat layanan berada di balik proxy yang diotorisasi.
+
+## Pengujian dan pengembangan
+
+```text
+npm test
+npm run build
+```
+
+Pengujian memakai Ollama tiruan untuk memeriksa alur HTTP, struktur prompt, discovery, rute otomatis, handoff, hasil parsial, pembatalan, klarifikasi, dan persistensi. Akurasi dan kecepatan model Qwen aktual diukur saat instalasi pilot.
+
+- `shared/roster.js` menyimpan identitas, ruang, dan kemampuan agen.
+- `server/delegate.js` memvalidasi rencana dan menemukan spesialis.
+- `server/tasks.js` menjalankan dan menyimpan alur tugas.
+- `server/a2a.js` menyediakan Agent Card dan operasi JSON-RPC.
+- `src/office.js`, `src/stage.js`, dan `src/style.css` mengatur kantor, kamera, serta tema.
+
+Akses banyak pengguna dengan izin per akun, penjadwal sumber 24/7, dan konektor produksi masih perlu ditetapkan dalam PRD. Gunakan data contoh untuk pilot lokal sampai izin serta tata kelola data operasional tersedia.
