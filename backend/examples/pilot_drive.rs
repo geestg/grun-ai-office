@@ -31,8 +31,8 @@ struct State {
 }
 
 pub(crate) struct Response {
-    status: u16,
-    body: Vec<u8>,
+    pub(crate) status: u16,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Response {
@@ -65,6 +65,15 @@ impl Drive<'_> {
         url: &str,
         body: Option<(&str, &[u8])>,
     ) -> Result<Response> {
+        Self::request_with_token(method, url, body, Some(self.token))
+    }
+
+    pub(crate) fn request_with_token(
+        method: &str,
+        url: &str,
+        body: Option<(&str, &[u8])>,
+        token: Option<&str>,
+    ) -> Result<Response> {
         let mut command = Command::new("curl");
         command
             .args([
@@ -85,6 +94,9 @@ impl Drive<'_> {
             ])
             .env_remove(TOKEN_ENV)
             .env_remove("WINDSOR_API_KEY")
+            .env_remove("GRUN_GOOGLE_CLIENT_ID")
+            .env_remove("GRUN_GOOGLE_CLIENT_SECRET")
+            .env_remove("GRUN_GOOGLE_REFRESH_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -107,11 +119,14 @@ impl Drive<'_> {
         let mut child = command
             .spawn()
             .context("curl diperlukan untuk mengakses Google Drive.")?;
-        let sent = writeln!(
-            child.stdin.take().context("Stdin curl tidak tersedia.")?,
-            "url = \"{url}\"\nheader = \"Authorization: Bearer {}\"",
-            self.token,
-        );
+        let sent = (|| -> Result<()> {
+            let mut stdin = child.stdin.take().context("Stdin curl tidak tersedia.")?;
+            writeln!(stdin, "url = \"{url}\"")?;
+            if let Some(token) = token {
+                writeln!(stdin, "header = \"Authorization: Bearer {token}\"")?;
+            }
+            Ok(())
+        })();
         let output = child
             .wait_with_output()
             .context("Gagal menunggu respons Drive.")?;

@@ -1,5 +1,5 @@
 //! Jalankan dari root repo setelah menyetel WINDSOR_API_KEY,
-//! GRUN_LINKEDIN_DRIVE_ROOT_ID dan GRUN_DRIVE_ACCESS_TOKEN.
+//! GRUN_LINKEDIN_DRIVE_ROOT_ID dan kredensial OAuth Google.
 //! cargo run --locked --manifest-path backend/Cargo.toml --example pilot_linkedin_drive -- 2026-12-01 2026-12-03
 
 #[allow(dead_code)]
@@ -10,7 +10,7 @@ mod linkedin;
 #[path = "pilot_linkedin_report.rs"]
 mod report;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use drive::{API, Drive, FOLDER_MIME, MAX_HTML_BYTES, TOKEN_ENV, UPLOAD, valid_id};
 use fs2::FileExt;
@@ -26,27 +26,27 @@ const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [start, end] = args.as_slice() else {
-        anyhow::bail!("Berikan TANGGAL_AWAL dan TANGGAL_AKHIR (YYYY-MM-DD).");
+    let dates = match args.as_slice() {
+        [option] if option == "--check-auth" => None,
+        [start, end] => {
+            let period_start = NaiveDate::parse_from_str(start, "%Y-%m-%d")?;
+            let period_end = NaiveDate::parse_from_str(end, "%Y-%m-%d")?;
+            ensure!(
+                period_start <= period_end,
+                "Tanggal awal melampaui tanggal akhir."
+            );
+            Some((start, end, period_start))
+        }
+        _ => anyhow::bail!(
+            "Gunakan --check-auth atau berikan TANGGAL_AWAL dan TANGGAL_AKHIR (YYYY-MM-DD)."
+        ),
     };
-    let period_start = NaiveDate::parse_from_str(start, "%Y-%m-%d")?;
-    let year = period_start.format("%Y").to_string();
-    let month = period_start.format("%Y-%m").to_string();
-    let period = format!("{start} s.d. {end}");
 
     dotenvy::dotenv().ok();
     let root = env::var("GRUN_LINKEDIN_DRIVE_ROOT_ID")
         .context("Isi GRUN_LINKEDIN_DRIVE_ROOT_ID dengan ID folder pilot.")?;
     ensure!(valid_id(&root), "ID folder pilot tidak valid.");
-    let token =
-        env::var(TOKEN_ENV).context("Siapkan access token melalui GRUN_DRIVE_ACCESS_TOKEN.")?;
-    ensure!(
-        !token.is_empty()
-            && token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)),
-        "Format access token Google tidak valid."
-    );
+    let token = access_token(dates.is_none())?;
     let drive = Drive { token: &token };
     let info = drive
         .request("POST", "https://oauth2.googleapis.com/tokeninfo", None)?
@@ -69,6 +69,21 @@ fn main() -> Result<()> {
             && root_file["capabilities"]["canAddChildren"] == true,
         "Folder tujuan pilot tidak aktif atau akun tidak dapat menambahkan file."
     );
+
+    let Some((start, end, period_start)) = dates else {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "status": "drive_auth_verified",
+            "auth_mode": "oauth_refresh",
+                "folder_id": root,
+            }))?
+        );
+        return Ok(());
+    };
+    let year = period_start.format("%Y").to_string();
+    let month = period_start.format("%Y-%m").to_string();
+    let period = format!("{start} s.d. {end}");
 
     let ids = report::PAGES.map(|page| page.0).join(",");
     let snapshot = serde_json::from_value(linkedin::run(start, end, &ids)?)?;
@@ -126,6 +141,72 @@ fn main() -> Result<()> {
             }))?
         );
     }
+    Ok(())
+}
+
+fn access_token(require_refresh: bool) -> Result<String> {
+    if !require_refresh && let Ok(token) = env::var(TOKEN_ENV) {
+        validate_token(&token)?;
+        return Ok(token);
+    }
+
+    let configured = |name| {
+        env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .with_context(|| {
+                format!("Isi {name} untuk OAuth offline atau gunakan {TOKEN_ENV} untuk uji manual.")
+            })
+    };
+    let client_id = configured("GRUN_GOOGLE_CLIENT_ID")?;
+    let client_secret = configured("GRUN_GOOGLE_CLIENT_SECRET")?;
+    let refresh_token = configured("GRUN_GOOGLE_REFRESH_TOKEN")?;
+    let body = reqwest::Url::parse_with_params(
+        "https://oauth2.googleapis.com/token",
+        [
+            ("client_id", client_id.as_str()),
+            ("client_secret", client_secret.as_str()),
+            ("refresh_token", refresh_token.as_str()),
+            ("grant_type", "refresh_token"),
+        ],
+    )?;
+    let form = body.query().context("Form OAuth Google tidak tersedia.")?;
+    let response = Drive::request_with_token(
+        "POST",
+        "https://oauth2.googleapis.com/token",
+        Some(("application/x-www-form-urlencoded", form.as_bytes())),
+        None,
+    )?;
+    if response.status == 400 || response.status == 401 {
+        let reason = serde_json::from_slice::<Value>(&response.body)
+            .ok()
+            .and_then(|value| value["error"].as_str().map(str::to_owned));
+        match reason.as_deref() {
+            Some("invalid_grant") => {
+                bail!("Refresh token Google tidak berlaku. Otorisasi ulang akun pilot.")
+            }
+            Some("invalid_client") => {
+                bail!("OAuth client Google ditolak. Periksa client ID dan client secret.")
+            }
+            _ => bail!("Google menolak pertukaran refresh token. Periksa konfigurasi OAuth pilot."),
+        }
+    }
+    let reply = response.json("memperbarui access token Google")?;
+    let token = reply["access_token"]
+        .as_str()
+        .context("Google tidak mengembalikan access token.")?;
+    validate_token(token)?;
+    Ok(token.to_owned())
+}
+
+fn validate_token(token: &str) -> Result<()> {
+    ensure!(
+        !token.is_empty()
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)),
+        "Format access token Google tidak valid."
+    );
     Ok(())
 }
 
