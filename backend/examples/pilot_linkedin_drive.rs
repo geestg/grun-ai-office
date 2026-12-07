@@ -46,7 +46,9 @@ fn main() -> Result<()> {
     let root = env::var("GRUN_LINKEDIN_DRIVE_ROOT_ID")
         .context("Isi GRUN_LINKEDIN_DRIVE_ROOT_ID dengan ID folder pilot.")?;
     ensure!(valid_id(&root), "ID folder pilot tidak valid.");
-    let token = access_token(dates.is_none())?;
+    let require_refresh =
+        dates.is_none() || env::var("GRUN_GOOGLE_REQUIRE_REFRESH").as_deref() == Ok("1");
+    let token = access_token(require_refresh)?;
     let drive = Drive { token: &token };
     let info = drive
         .request("POST", "https://oauth2.googleapis.com/tokeninfo", None)?
