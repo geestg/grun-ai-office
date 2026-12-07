@@ -52,6 +52,13 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       return;
     }
     let text = system.includes('Kamu GRÜN Mail') ? 'Draf triage dari GRÜN Mail.' : 'Jawaban terverifikasi dari fixture.';
+    if (input.includes('Email sintetis untuk uji tenggat booking')) {
+      assert.match(system, /pertahankan tenggat persis/);
+      assert.match(system, /Jika diminta tepat satu, berikan satu tindakan/);
+      assert.match(input, /Kirim rekap booking pukul 15\.00 WITA/);
+      assert.match(input, /Data booking belum dilampirkan/);
+      text = 'Draf triage dari GRÜN Mail. Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan. Tindak lanjut: minta data booking.';
+    }
     if (system.includes('MODE PERENCANAAN')) {
       assert.equal(body.format.type, 'object');
       let plan = { action: 'reply', question: '', tasks: [] };
@@ -152,8 +159,22 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.equal(partial.status.state, state('COMPLETED'));
   assert.equal(partial.metadata.partial, true);
 
-  const handed = (await submit('social-media', '/handoff mail-triage Triage email ini')).result.task;
-  assert.match(handed.artifacts[0].parts[0].text, /Draf triage/);
+  const handed = (await submit('coordinator', [
+    '/handoff mail-triage Ringkas email ini dan beri tepat satu tindak lanjut.',
+    'Email sintetis untuk uji tenggat booking.',
+    'Kirim rekap booking pukul 15.00 WITA.',
+    'Data booking belum dilampirkan.',
+  ].join('\n'))).result.task;
+  assert.equal(handed.status.state, state('COMPLETED'));
+  const mailResult = handed.artifacts[0].parts[0].text;
+  assert.match(mailResult, /Tenggat kirim rekap: 15\.00 WITA/);
+  assert.match(mailResult, /Data booking belum dilampirkan/);
+  const mailChildren = (await rpc('grun-mail', 'ListTasks', { contextId: handed.contextId })).result.tasks;
+  assert.equal(mailChildren.length, 1);
+  assert.equal(mailChildren[0].metadata.parentTaskId, handed.id);
+  assert.equal(mailChildren[0].metadata.fromAgentId, 'coordinator');
+  assert.equal(mailChildren[0].status.state, state('COMPLETED'));
+  assert.equal(mailChildren[0].artifacts[0].parts[0].text, mailResult);
   const waiting = (await submit('coordinator', 'Kapan?')).result.task;
   assert.equal(waiting.status.state, state('INPUT_REQUIRED'));
   const continued = (await submit('coordinator', 'November', { task: waiting })).result.task;

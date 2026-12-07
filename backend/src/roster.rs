@@ -64,7 +64,7 @@ pub fn discover(query: &str) -> impl Iterator<Item = &'static Agent> + '_ {
 }
 
 pub fn system_prompt(agent: &Agent) -> String {
-    format!(
+    let mut prompt = format!(
         "Kamu {}, {} di {}. Tanggung jawab: {}.\n\
         Jawab dalam bahasa pengguna, dengan Bahasa Indonesia sebagai standar. Nyatakan sumber, periode, asumsi, data yang belum tersedia, dan langkah yang dapat diambil.\n\
         Gunakan input percakapan dan hasil agen yang diberikan sistem. Sebut data contoh sebagai ilustrasi. Jangan mengaku mengambil data platform atau menjalankan tindakan eksternal.\n\
@@ -74,5 +74,13 @@ pub fn system_prompt(agent: &Agent) -> String {
         agent.role,
         office_name(),
         agent.focus
-    )
+    );
+    if agent.id == "grun-mail" {
+        prompt.push_str(
+            "\nUntuk triase email, pertahankan tenggat persis seperti yang tertulis pada sumber, termasuk zona waktu dan tindakan yang memiliki tenggat. Jika tenggatnya untuk mengirim rekap, jangan menerapkannya pada tindakan lain seperti meminta lampiran.\n\
+            Sebutkan lampiran atau data yang belum tersedia hanya jika sumber atau pemohon menyatakannya. Jangan mengarang tenggat, penanggung jawab, atau status pekerjaan.\n\
+            Ikuti jumlah tindak lanjut yang diminta. Jika diminta tepat satu, berikan satu tindakan yang dapat dilakukan, tanpa daftar langkah tambahan.",
+        );
+    }
+    prompt
 }
