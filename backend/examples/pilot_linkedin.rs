@@ -16,12 +16,18 @@ const METRIC: &str = "account_analytics_impression_count";
 const FIELDS: &str = "date,account_id,account_analytics_impression_count";
 const ROW_LIMIT: usize = 1000;
 
+#[allow(dead_code)]
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [mode, start, end, ids] = args.as_slice() else {
         bail!("Gunakan live TANGGAL_AWAL TANGGAL_AKHIR ID1,ID2.");
     };
     ensure!(mode == "live", "Gunakan mode live.");
+    println!("{}", serde_json::to_string_pretty(&run(start, end, ids)?)?);
+    Ok(())
+}
+
+pub(crate) fn run(start: &str, end: &str, ids: &str) -> Result<Value> {
     let start = date(start)?;
     let end = date(end)?;
     ensure!(
@@ -49,11 +55,7 @@ fn main() -> Result<()> {
         .context("Isi WINDSOR_API_KEY di lingkungan atau .env lokal.")?;
     let selected = accounts.iter().copied().collect::<Vec<_>>().join(",");
     let payload = fetch(key.trim(), &selected, start, end)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&summarize(&payload, &accounts, start, end, days)?)?
-    );
-    Ok(())
+    summarize(&payload, &accounts, start, end, days)
 }
 
 fn date(text: &str) -> Result<NaiveDate> {
@@ -91,6 +93,8 @@ fn fetch(key: &str, accounts: &str, start: NaiveDate, end: NaiveDate) -> Result<
             "--config",
             "-",
         ])
+        .env_remove("GRUN_DRIVE_ACCESS_TOKEN")
+        .env_remove("WINDSOR_API_KEY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

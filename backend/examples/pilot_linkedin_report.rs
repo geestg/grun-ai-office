@@ -12,13 +12,13 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const PAGES: [(&str, &str, &str); 2] = [
+pub(crate) const PAGES: [(&str, &str, &str); 2] = [
     ("14539215", "Stilt Studios", "stilt-studios"),
     ("89683553", "Grün Resorts", "grun-resorts"),
 ];
 
 #[derive(Deserialize)]
-struct Snapshot {
+pub(crate) struct Snapshot {
     source: String,
     status: String,
     start: String,
@@ -43,6 +43,7 @@ struct Day {
     impressions: Option<u64>,
 }
 
+#[allow(dead_code)]
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [folder] = args.as_slice() else {
@@ -69,7 +70,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn render_reports(snapshot: &Snapshot) -> Result<Vec<(String, String)>> {
+pub(crate) fn render_reports(snapshot: &Snapshot) -> Result<Vec<(String, String)>> {
     ensure!(
         snapshot.source == "windsor_linkedin_organic" && snapshot.status == "complete",
         "Laporan membutuhkan data LinkedIn Organic dengan status complete."

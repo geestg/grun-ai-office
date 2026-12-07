@@ -17,12 +17,12 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const API: &str = "https://www.googleapis.com/drive/v3/files";
-const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
-const TOKEN_ENV: &str = "GRUN_DRIVE_ACCESS_TOKEN";
+pub(crate) const API: &str = "https://www.googleapis.com/drive/v3/files";
+pub(crate) const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
+pub(crate) const TOKEN_ENV: &str = "GRUN_DRIVE_ACCESS_TOKEN";
 const FOLDER_NAME: &str = "GRÜN AI Office Pilot";
-const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
-const MAX_HTML_BYTES: usize = 256 * 1024;
+pub(crate) const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+pub(crate) const MAX_HTML_BYTES: usize = 256 * 1024;
 
 #[derive(Default, Deserialize, Serialize)]
 struct State {
@@ -30,13 +30,13 @@ struct State {
     reports: BTreeMap<String, String>,
 }
 
-struct Response {
+pub(crate) struct Response {
     status: u16,
     body: Vec<u8>,
 }
 
 impl Response {
-    fn checked(self, action: &str) -> Result<Vec<u8>> {
+    pub(crate) fn checked(self, action: &str) -> Result<Vec<u8>> {
         match self.status {
             200..=299 => Ok(self.body),
             401 => {
@@ -48,18 +48,23 @@ impl Response {
         }
     }
 
-    fn json(self, action: &str) -> Result<Value> {
+    pub(crate) fn json(self, action: &str) -> Result<Value> {
         serde_json::from_slice(&self.checked(action)?)
             .context("Respons Drive bukan JSON yang valid.")
     }
 }
 
-struct Drive<'a> {
-    token: &'a str,
+pub(crate) struct Drive<'a> {
+    pub(crate) token: &'a str,
 }
 
 impl Drive<'_> {
-    fn request(&self, method: &str, url: &str, body: Option<(&str, &[u8])>) -> Result<Response> {
+    pub(crate) fn request(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<(&str, &[u8])>,
+    ) -> Result<Response> {
         let mut command = Command::new("curl");
         command
             .args([
@@ -79,6 +84,7 @@ impl Drive<'_> {
                 "-",
             ])
             .env_remove(TOKEN_ENV)
+            .env_remove("WINDSOR_API_KEY")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -118,7 +124,7 @@ impl Drive<'_> {
         parse_response(output.stdout)
     }
 
-    fn reserve_id(&self) -> Result<String> {
+    pub(crate) fn reserve_id(&self) -> Result<String> {
         let response = self
             .request(
                 "GET",
@@ -133,7 +139,7 @@ impl Drive<'_> {
         Ok(id.to_owned())
     }
 
-    fn create_or_get(&self, url: &str, id: &str, body: (&str, &[u8])) -> Result<Value> {
+    pub(crate) fn create_or_get(&self, url: &str, id: &str, body: (&str, &[u8])) -> Result<Value> {
         const FIELDS: &str = "id,name,mimeType,parents,webViewLink,trashed";
         ensure!(valid_id(id), "ID pada status lokal pilot tidak valid.");
         let separator = if url.contains('?') { '&' } else { '?' };
@@ -152,7 +158,7 @@ impl Drive<'_> {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .bytes()
@@ -196,7 +202,7 @@ fn digest(html: &[u8]) -> Result<String> {
     Ok(hash.to_owned())
 }
 
-fn save_state(path: &Path, state: &State) -> Result<()> {
+pub(crate) fn save_state(path: &Path, state: &impl Serialize) -> Result<()> {
     let mut temporary =
         NamedTempFile::new_in(path.parent().context("Folder status tidak tersedia.")?)?;
     serde_json::to_writer(&mut temporary, state)?;
