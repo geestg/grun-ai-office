@@ -54,10 +54,12 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     let text = system.includes('Kamu GRÜN Mail') ? 'Draf triage dari GRÜN Mail.' : 'Jawaban terverifikasi dari fixture.';
     if (input.includes('Email sintetis untuk uji tenggat booking')) {
       assert.match(system, /pertahankan tenggat persis/);
-      assert.match(system, /Jika diminta tepat satu, berikan satu tindakan/);
+      assert.match(system, /hanya dengan dua bagian singkat: Ringkasan dan Tindak lanjut/);
+      assert.match(system, /daftar opsi, atau tindakan lain di bagian mana pun/);
+      assert.doesNotMatch(system, /Nyatakan sumber, periode, asumsi/);
       assert.match(input, /Kirim rekap booking pukul 15\.00 WITA/);
       assert.match(input, /Data booking belum dilampirkan/);
-      text = 'Draf triage dari GRÜN Mail. Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan. Tindak lanjut: minta data booking.';
+      text = 'Ringkasan: Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan.\nTindak lanjut: Minta lampiran data booking kepada pengirim.';
     }
     if (system.includes('MODE PERENCANAAN')) {
       assert.equal(body.format.type, 'object');
