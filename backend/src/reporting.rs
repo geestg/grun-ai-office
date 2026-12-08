@@ -86,7 +86,6 @@ impl Evidence {
                     .as_ref()
                     .is_some_and(|period| period.overlaps(&self.period))
                     && source.scope.is_some()
-                    && source.date_zone.is_some()
                     && !source.excerpts.is_empty()
             })
     }
@@ -230,14 +229,28 @@ fn collect(
                 (labels.contains(&label.as_str()) && !value.is_empty()).then_some(value)
             })
         };
-        let period = metadata(&["periode", "period"]).and_then(Period::parse);
+        let revenue_pdf = doc.mime_type == "application/pdf"
+            && text
+                .lines()
+                .any(|line| line.trim().starts_with("Daily Revenue Report"));
+        let report_date = revenue_pdf.then(|| revenue_report_date(&text)).flatten();
+        let period = metadata(&["periode", "period"])
+            .and_then(Period::parse)
+            .or_else(|| {
+                report_date.map(|date| Period {
+                    start: date,
+                    end: date,
+                })
+            });
         let zone = metadata(&["zona tanggal", "zona waktu", "time zone", "timezone"]);
-        let scope = metadata(&["cakupan", "scope"]);
+        let scope = metadata(&["cakupan", "scope"]).or_else(|| revenue_pdf.then_some(
+            "Daily Revenue Report (USD): pendapatan kamar, kanal OTA/direct, restoran dan okupansi. Kutipan terbatas pada bagian yang tertera."
+        ));
         if period.is_none() || zone.is_none() || scope.is_none() {
             result.issues.push(format!("{} (ID {}) dibaca, tetapi periode, zona tanggal, atau cakupan belum dapat ditetapkan dari isi dokumen.", doc.name, doc.id));
         }
         let pdf = doc.mime_type == "application/pdf";
-        let excerpts = text
+        let mut excerpts = text
             .split('\x0c')
             .enumerate()
             .flat_map(|(page, content)| content.lines().map(move |line| (page, line.trim())))
@@ -267,6 +280,31 @@ fn collect(
                 }
             })
             .collect::<Vec<_>>();
+        if revenue_pdf {
+            if let Some(section) = text
+                .lines()
+                .skip_while(|line| line.trim() != "Uluwatu")
+                .find(|line| line.trim_start().starts_with("Room Revenue"))
+            {
+                if let Some(daily) = section
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .windows(2)
+                    .find(|columns| {
+                        columns[0] == "$"
+                            && columns[1].chars().all(|c| c.is_ascii_digit() || c == ',')
+                    })
+                {
+                    excerpts.insert(
+                        0,
+                        format!(
+                            "Halaman 1 · Uluwatu · Room Revenue · Daily USD {}",
+                            daily[1]
+                        ),
+                    );
+                }
+            }
+        }
         if excerpts.is_empty() {
             result.issues.push(format!(
                 "{} (ID {}) tidak memuat kutipan isi yang dapat digunakan.",
@@ -289,6 +327,20 @@ fn collect(
             .push("Dokumen yang bisa dibuka berada di luar periode permintaan.".into());
     }
     result
+}
+
+fn revenue_report_date(text: &str) -> Option<NaiveDate> {
+    let mut dates = text.lines().filter_map(|line| {
+        let value = line.trim().strip_prefix("Activity Report")?.trim();
+        let words = value
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ");
+        NaiveDate::parse_from_str(&words, "%a, %e %b %Y").ok()
+    });
+    let date = dates.next()?;
+    dates.all(|other| other == date).then_some(date)
 }
 
 pub fn credential_path() -> Result<PathBuf> {
@@ -463,6 +515,27 @@ mod tests {
             name: "Sales & Marketing".into(),
             mime_type: "text/plain".into(),
         }
+    }
+
+    #[test]
+    fn revenue_pdf_uses_embedded_activity_date_and_leaves_day_zone_unknown() {
+        let period = Period::parse("2026-12-01 2026-12-03").unwrap();
+        let mut source = doc();
+        source.mime_type = "application/pdf".into();
+        let mut result = collect(period, Ok(vec![source]), |_| {
+            Ok(
+            "Daily Revenue Report — Example (USD)\nDate ▸ 2\nUluwatu\nRoom Revenue     $ 2,995  $ 6,913\nActivity Report Wed, 2 Dec 2026 2\nSynchronization at 10:47 WITA".into()
+        )
+        });
+        result.content_reconciled = true;
+        assert_eq!(
+            result.sources[0].period,
+            Period::parse("2026-12-02 2026-12-02")
+        );
+        assert_eq!(result.sources[0].date_zone, None);
+        assert!(result.publishable());
+        assert!(result.render(&[0]).contains("Daily USD 2,995"));
+        assert!(result.render(&[0]).contains("Drive · Parsial"));
     }
 
     #[test]

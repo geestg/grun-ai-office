@@ -139,6 +139,29 @@ impl CompanyDrive {
     }
 
     pub fn sources(&self) -> Result<Vec<Document>> {
+        if let Ok(ids) = std::env::var("GRUN_COMPANY_DRIVE_SOURCE_IDS") {
+            return ids
+                .split(',')
+                .map(str::trim)
+                .map(|id| {
+                    ensure!(valid_id(id), "ID sumber Drive tidak valid.");
+                    let file = get(
+                        &self.api(),
+                        &format!("{API}/{id}"),
+                        &[
+                            ("supportsAllDrives", "true"),
+                            ("fields", "id,name,mimeType,driveId,trashed"),
+                        ],
+                    )?
+                    .json("memeriksa sumber yang dipilih")?;
+                    ensure!(
+                        file["driveId"] == self.drive_id && file["trashed"] == false,
+                        "Sumber yang dipilih tidak aktif pada Shared Drive tujuan."
+                    );
+                    Ok(serde_json::from_value(file)?)
+                })
+                .collect();
+        }
         let query = "trashed = false and (name contains 'Sales' or name contains 'Marketing' \
             or name contains 'sales' or name contains 'marketing')";
         self.list(query, "id,name,mimeType,appProperties")?
