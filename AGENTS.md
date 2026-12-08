@@ -1,0 +1,9 @@
+# Instruksi proyek GRÜN AI Office
+
+## Commit, pengujian, dan publikasi GitHub
+
+- Setelah setiap tahap selesai, tinjau diff, jalankan tes yang relevan, dan commit hanya perubahan yang termasuk tahap itu. Gunakan pesan commit yang menjelaskan hasilnya. Jika tonggak operasional berhasil tanpa perubahan kode, tambahkan bukti yang layak disimpan ke catatan proyek yang sudah ada. Hindari commit kosong dan perubahan kosmetik yang hanya menambah jumlah kontribusi.
+- Gunakan identitas Git yang sudah disetujui. Pastikan email penulis terhubung dengan akun GitHub pemilik proyek atau memakai alamat noreply GitHub miliknya. Identitas Google Drive tidak menentukan identitas Git. Jaga email dan kredensial di luar log.
+- Sebelum push, verifikasi bahwa `origin` menunjuk ke repo GRÜN AI Office yang benar. Periksa visibilitas repo dan default branch aktual. Tinjau file, diff, dan riwayat yang akan dikirim. Kecualikan `.env`, token, workbook, snapshot Windsor, laporan internal, dan log yang berisi data perusahaan. Push commit yang sudah ditinjau ke branch kerja di `origin` tanpa force-push.
+- Jika branch kerja berbeda dari default branch, buat atau perbarui PR menuju default branch sesuai alur review repo. Periksa status merge dari GitHub.
+- Akhiri setiap sesi dengan ringkasan perubahan, hasil tes, SHA commit, branch yang di-push, serta tautan dan status PR jika ada. Laporkan secara terpisah perubahan yang masih lokal, yang sudah tersedia di GitHub, dan yang sudah masuk default branch.
