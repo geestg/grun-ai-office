@@ -127,3 +127,11 @@ Untuk uji Drive yang sudah diotorisasi, `pilot_drive` menerima HTML lokal dengan
 ### Hasil uji penjadwalan LinkedIn
 
 Pada 8 Desember 2026 pukul 14.53.12 WITA, Windows Task Scheduler menjalankan satu pemicu uji tanpa pengulangan. Task Scheduler dan WSL sama-sama selesai dengan kode `0`. Eksekusi memperbarui dua laporan pilot yang sudah ada. SHA-256 hasil unduhan ulang keduanya cocok dengan HTML yang dirender dalam eksekusi yang sama. Jadwal harian tidak diaktifkan selama uji.
+
+### Menyiapkan jadwal harian LinkedIn
+
+Pada Laptop 1, gunakan akun Windows operator yang mempunyai distro `Ubuntu-22.04` dan pengguna WSL `glen`. Dari PowerShell, jalankan `scripts/register-pilot-linkedin-task.ps1 -Distribution Ubuntu-22.04 -LinuxUser glen -Repository /home/glen/src/grun-ai-office` untuk meninjau XML tanpa mendaftarkan tugas. Jadwal berjalan setiap hari pukul 08.00 WITA (00.00 UTC) dengan logon `InteractiveToken`. Wrapper menjalankan WSL dari direktori Windows yang eksplisit, lalu menetapkan direktori checkout lewat `--cd`.
+
+Sebelum aktivasi, tinjau tugas harian lama, nonaktifkan tugas itu, dan tunggu jika masih berjalan. Tambahkan `-RegisterDisabled -ReplaceExisting` untuk memasang konfigurasi pengganti dengan nama yang sama dalam kondisi nonaktif. Tinjau kembali pemicu, akun, dan folder log sebelum mengaktifkan tugas dalam sesi yang diotorisasi. Saat pemicu berjalan, pengguna Windows harus memiliki sesi interaktif.
+
+Wrapper menyimpan log Windows dan keluaran WSL di `%LOCALAPPDATA%\GRUN-LinkedIn-Pilot-Daily\logs`. Log mencatat waktu WITA, pesan Windsor, tanggal laporan UTC, dan kode keluar yang juga diterima Task Scheduler. Jika Windsor belum lengkap, penjadwal keluar dengan kode nonnol dan tidak menandai tanggal itu berhasil. Pemicu harian berikutnya mencoba tanggal yang sama terlebih dahulu. Tanpa riwayat sukses, `data/pilot-linkedin-daily.retry` menyimpan tanggal awal yang tertunda. Setelah kedua laporan berhasil diunduh ulang dan isinya cocok dengan render, penjadwal memperbarui `data/pilot-linkedin-daily.last-success` secara atomik. Penjadwal memproses paling banyak tujuh tanggal per eksekusi.

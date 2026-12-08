@@ -48,9 +48,10 @@ if [[ $# -ne 0 ]]; then
     exit 2
 fi
 
-export TZ=Asia/Makassar
+export TZ=UTC
 state_dir="$repo/data"
 cursor="$state_dir/pilot-linkedin-daily.last-success"
+retry="$state_dir/pilot-linkedin-daily.retry"
 if (( ! dry_run )); then
     mkdir -p -- "$state_dir"
     exec 9>"$state_dir/pilot-linkedin-daily.lock"
@@ -61,40 +62,62 @@ if (( ! dry_run )); then
 fi
 
 if [[ -n "$as_of" ]]; then
-    local_date="$(date -d "$as_of" +%F)"
-    due_date="$(date -d "$local_date yesterday" +%F)"
+    utc_date="$(date -u -d "$as_of" +%F)"
+    due_date="$(date -u -d "$utc_date yesterday" +%F)"
 else
-    due_date="$(date -d yesterday +%F)"
+    due_date="$(date -u -d yesterday +%F)"
 fi
 if (( dry_run )); then
-    printf 'Batas tanggal laporan UTC: %s (kemarin menurut Asia/Makassar).\n' "$due_date"
+    printf 'Batas tanggal laporan UTC: %s (hari UTC sebelumnya).\n' "$due_date"
 fi
+read_date() {
+    local value
+    value="$(<"$1")"
+    if [[ ! "$value" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
+        ! date -u -d "$value" +%F >/dev/null 2>&1; then
+        printf 'Tanggal pada %s tidak valid.\n' "$1" >&2
+        return 1
+    fi
+    printf '%s\n' "$value"
+}
+
 next_date="$due_date"
 if [[ -f "$cursor" ]]; then
-    previous="$(<"$cursor")"
-    if [[ ! "$previous" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
-        ! date -d "$previous" +%F >/dev/null 2>&1; then
-        printf 'Tanggal keberhasilan terakhir pada %s tidak valid.\n' "$cursor" >&2
-        exit 1
-    fi
-    next_date="$(date -d "$previous +1 day" +%F)"
+    previous="$(read_date "$cursor")"
+    next_date="$(date -u -d "$previous +1 day" +%F)"
+elif [[ -f "$retry" ]]; then
+    next_date="$(read_date "$retry")"
 fi
 
 pending=''
 trap 'if [[ -n "$pending" ]]; then rm -f -- "$pending"; fi' EXIT
+save_date() {
+    pending="$(mktemp "$state_dir/.pilot-linkedin-daily.XXXXXX")"
+    printf '%s\n' "$2" > "$pending"
+    mv -f -- "$pending" "$1"
+    pending=''
+}
+
 # One day per report. Cap catch-up per run to avoid a burst after long downtime.
 for (( count = 0; count < 7; count++ )); do
     if [[ "$next_date" > "$due_date" ]]; then
         exit 0
     fi
     printf 'Memproses laporan LinkedIn %s (UTC).\n' "$next_date"
-    run_report "$next_date" "$next_date"
-
-    if (( ! dry_run )); then
-        pending="$(mktemp "$state_dir/.pilot-linkedin-daily.XXXXXX")"
-        printf '%s\n' "$next_date" > "$pending"
-        mv -f -- "$pending" "$cursor"
-        pending=''
+    if (( ! dry_run )) && [[ ! -f "$cursor" ]]; then
+        save_date "$retry" "$next_date"
+    fi
+    # The publisher succeeds only after downloading and comparing both reports.
+    if run_report "$next_date" "$next_date"; then
+        if (( ! dry_run )); then
+            save_date "$cursor" "$next_date"
+            if [[ -f "$retry" ]]; then rm -- "$retry"; fi
+            printf 'Berhasil: kedua laporan %s UTC terverifikasi.\n' "$next_date"
+        fi
+    else
+        status=$?
+        printf 'Gagal: laporan %s UTC belum ditandai selesai. Jadwal berikutnya mencoba tanggal ini lagi (kode %s).\n' "$next_date" "$status" >&2
+        exit "$status"
     fi
     next_date="$(date -d "$next_date +1 day" +%F)"
 done
