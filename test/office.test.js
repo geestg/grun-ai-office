@@ -18,11 +18,12 @@ const freePort = async () => {
   return port;
 };
 
-test('Roster dan direktori skill GRÜN tetap sama', () => {
-  assert.equal(AGENTS.length, 8);
+test('Roster dan direktori skill GRÜN memuat Reporting Desk', () => {
+  assert.equal(AGENTS.length, 9);
   assert.equal(DIVISIONS.length, 6);
   assert.equal(AGENTS.filter((agent) => agent.leader).length, 1);
   assert.deepEqual(discoverAgents('inbox').map((agent) => agent.id), ['grun-mail']);
+  assert.deepEqual(discoverAgents('company-reporting').map((agent) => agent.id), ['reporting-desk']);
 });
 
 test('Chat menampilkan konten pihak ketiga dengan aman', () => {

@@ -142,6 +142,8 @@ pub struct Task {
     pub history: Vec<Message>,
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reporting_evidence: Option<crate::reporting::Evidence>,
 }
 
 impl Task {
@@ -197,12 +199,22 @@ impl Store {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Task>> {
+        Self::load(&self.directory, id)
+    }
+
+    pub fn load(directory: &Path, id: &str) -> Result<Option<Task>> {
         if Uuid::parse_str(id).is_err() {
             return Ok(None);
         }
-        match fs::read(self.directory.join(format!("{id}.json"))) {
-            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        match Self::read(&directory.join(format!("{id}.json"))) {
+            Ok(task) => Ok(Some(task)),
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                Ok(None)
+            }
             Err(error) => Err(error.into()),
         }
     }

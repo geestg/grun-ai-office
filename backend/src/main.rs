@@ -1,7 +1,9 @@
+mod company_drive;
 mod config;
 mod http;
 mod ollama;
 mod planner;
+mod reporting;
 mod roster;
 mod runtime;
 mod store;
@@ -13,6 +15,43 @@ use tokio::net::TcpListener;
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = config::Config::load()?;
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [] => {}
+        [action] if action == "--company-drive-check" => {
+            let drive = company_drive::CompanyDrive::connect(&reporting::credential_path()?)?;
+            println!("{}", drive.preflight()?);
+            return Ok(());
+        }
+        [action, id] if action == "--publish-company-report" => {
+            let task = store::Store::load(&config.task_dir, id)?
+                .context("Tugas laporan tidak ditemukan.")?;
+            anyhow::ensure!(
+                task.status.state == store::Phase::Completed
+                    && task.metadata.agent_id == "coordinator",
+                "Tugas Koordinator belum selesai."
+            );
+            let evidence = task
+                .reporting_evidence
+                .as_ref()
+                .context("Tugas tidak memiliki bukti Reporting Desk.")?;
+            anyhow::ensure!(
+                evidence.publishable(),
+                "Publikasi memerlukan dokumen Drive yang dibaca dan Content yang direkonsiliasi."
+            );
+            let title = format!(
+                "GRÜN AI Office - Sales & Marketing - {}.md",
+                evidence.period.label()
+            );
+            let drive = company_drive::CompanyDrive::connect(&reporting::credential_path()?)?;
+            println!(
+                "{}",
+                drive.publish(&evidence.period.key(), &title, &task.output())?
+            );
+            return Ok(());
+        }
+        _ => anyhow::bail!("Gunakan --company-drive-check atau --publish-company-report ID_TUGAS."),
+    }
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, config.port));
     let listener = TcpListener::bind(address)
         .await

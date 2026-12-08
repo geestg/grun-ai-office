@@ -135,3 +135,26 @@ Pada Laptop 1, gunakan akun Windows operator yang mempunyai distro `Ubuntu-22.04
 Sebelum aktivasi, tinjau tugas harian lama, nonaktifkan tugas itu, dan tunggu jika masih berjalan. Tambahkan `-RegisterDisabled -ReplaceExisting` untuk memasang konfigurasi pengganti dengan nama yang sama dalam kondisi nonaktif. Tinjau kembali pemicu, akun, dan folder log sebelum mengaktifkan tugas dalam sesi yang diotorisasi. Saat pemicu berjalan, pengguna Windows harus memiliki sesi interaktif.
 
 Wrapper menyimpan log Windows dan keluaran WSL di `%LOCALAPPDATA%\GRUN-LinkedIn-Pilot-Daily\logs`. Log mencatat waktu WITA, pesan Windsor, tanggal laporan UTC, dan kode keluar yang juga diterima Task Scheduler. Jika Windsor belum lengkap, penjadwal keluar dengan kode nonnol dan tidak menandai tanggal itu berhasil. Pemicu harian berikutnya mencoba tanggal yang sama terlebih dahulu. Tanpa riwayat sukses, `data/pilot-linkedin-daily.retry` menyimpan tanggal awal yang tertunda. Setelah kedua laporan berhasil diunduh ulang dan isinya cocok dengan render, penjadwal memperbarui `data/pilot-linkedin-daily.last-success` secara atomik. Penjadwal memproses paling banyak tujuh tanggal per eksekusi.
+
+### Laporan gabungan akun perusahaan
+
+Gunakan klien OAuth Google yang sudah disetujui proyek. Jika klien bertipe Web application, tambahkan `http://127.0.0.1:42319/oauth/callback` ke daftar **Authorized redirect URIs**, lalu unduh ulang konfigurasi klien. Pertahankan redirect yang dipakai pilot. Jalankan dari root checkout, salin tautan dari terminal, lalu login di Chrome Work.
+
+```sh
+python3 scripts/company-drive-login.py --client-config /lokasi/privat/klien-google.json --account EMAIL_PERUSAHAAN
+cargo run --locked --manifest-path backend/Cargo.toml -- --company-drive-check
+```
+
+OAuth menyimpan refresh token perusahaan di `~/.config/grun-ai-office/company-drive.json`. Backend bisa membaca lokasi lain lewat `GRUN_COMPANY_DRIVE_CREDENTIALS`. Simpan konfigurasi OAuth dan tugas perusahaan di folder privat di luar checkout. Pemeriksaan Drive meminta keanggotaan Shared Drive `20 · Sales & Marketing` dan kemampuan `canAddChildren` pada folder `AI Office` yang sudah ada di root. Akses baca atau ekspor harus diberikan pada dokumen sumber yang digunakan.
+
+Sebelum menjalankan dasbor dengan Ollama lokal, arahkan `GRUN_COMPANY_LINKEDIN_EXPORT` dan `GRUN_COMPANY_LINKEDIN_WINDSOR` ke ekspor Content JSON ternormalisasi dan snapshot Windsor yang dibandingkan pada zona tanggal ekspor UTC. Windsor Followers dapat disertakan melalui `GRUN_COMPANY_LINKEDIN_FOLLOWERS`, dengan struktur `period: {start, end}` dan `accounts: [{account_id, days: [{date, organic, paid}]}]`. Followers ditandai parsial selama zona tanggal dan ekspor resminya belum diverifikasi.
+
+Di Koordinator, kirim `/laporan-perusahaan YYYY-MM-DD YYYY-MM-DD`. Reporting Desk mencari judul yang memuat Sales atau Marketing, membaca Google Docs, teks yang dapat diunduh, atau PDF dengan teks yang dapat diekstrak oleh `pdftotext` dari paket `poppler-utils`, lalu mencatat ID, waktu baca, periode, zona tanggal, dan cakupan dari isi file. Gunakan label `Periode: YYYY-MM-DD sampai YYYY-MM-DD`, `Zona tanggal:` dan `Cakupan:` pada dokumen yang memakai format laporan ini. Kegagalan membaca sumber atau metadata yang tidak ditemukan ditampilkan sebagai parsial. Ollama memilih kutipan dari sumber yang berhasil dibaca. Angka Content berasal dari rekonsiliasi harian, dan klaim silang dengan Drive memerlukan bukti pembanding tersendiri.
+
+Setelah memeriksa bukti dan isi hasil Koordinator, jalankan dengan `TASK_DATA_DIR` yang sama seperti dasbor.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml -- --publish-company-report ID_TUGAS_KOORDINATOR
+```
+
+Publikasi memerlukan dokumen Drive dengan bukti periode, zona, dan cakupan serta Content yang lolos rekonsiliasi. Laporan dibuat satu kali per periode di folder tujuan. Jalankan ulang perintah publikasi untuk memeriksa ID dan membaca isi laporan yang sama. `matchesCurrentDraft` menunjukkan apakah isi yang tersimpan identik dengan draf saat ini.

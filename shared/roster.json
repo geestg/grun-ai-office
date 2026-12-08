@@ -87,6 +87,34 @@
     },
     {
       "active": true,
+      "id": "reporting-desk",
+      "division": "coordination",
+      "name": "Reporting Desk",
+      "role": "Penyusun Laporan",
+      "focus": "cakupan data dan laporan tim",
+      "skills": [
+        {
+          "id": "company-reporting",
+          "name": "Laporan Sales & Marketing",
+          "tags": [
+            "drive",
+            "laporan",
+            "cakupan"
+          ]
+        }
+      ],
+      "quick": [
+        "/laporan-perusahaan YYYY-MM-DD YYYY-MM-DD"
+      ],
+      "gender": "F",
+      "look": {
+        "skin": 0,
+        "hair": "#462f22",
+        "style": "short"
+      }
+    },
+    {
+      "active": true,
       "id": "ota-rank",
       "division": "distribution",
       "name": "Rank OTA",
