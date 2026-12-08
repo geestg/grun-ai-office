@@ -134,6 +134,17 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   });
   const chat = (agentId, content) => post('/api/chat', { agentId, messages: [{ role: 'user', content }] });
 
+  for (const [slug, brand] of [['grun-resorts', 'GRÜN Resorts'], ['stilt-studios', 'Stilt Studios']]) {
+    const report = await fetch(base + '/api/pilot/linkedin/' + slug);
+    assert.equal(report.status, 200);
+    assert.match(report.headers.get('content-type'), /text\/html/);
+    const html = await report.text();
+    assert.ok(html.includes('<h1>' + brand + '</h1>'));
+    assert.ok(html.includes('Fixture sintetis'));
+    assert.ok(html.includes('(inklusif, UTC)'));
+  }
+  assert.equal((await fetch(base + '/api/pilot/linkedin/unknown')).status, 404);
+
   assert.equal((await fetch(base + '/api/verify')).status, 401);
   assert.equal((await fetch(base + '/api/verify', { headers })).status, 200);
   assert.equal((await fetch(base + '/api/config', { headers: { Origin: 'https://foreign.example' } })).status, 403);

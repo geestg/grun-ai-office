@@ -5,10 +5,7 @@
 #[allow(dead_code)]
 #[path = "pilot_drive.rs"]
 mod drive;
-#[path = "pilot_linkedin.rs"]
-mod linkedin;
-#[path = "pilot_linkedin_report.rs"]
-mod report;
+use grun_ai_office::{linkedin, linkedin_report as report};
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;

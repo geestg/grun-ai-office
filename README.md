@@ -95,3 +95,31 @@ npm run build
 - `src/office.js`, `src/stage.js`, dan `src/style.css` mengatur kantor, kamera, serta tema.
 
 PRD akan menetapkan dua lingkungan dengan basis kode yang sama. Pilot menggunakan Ollama pada laptop, Windsor.ai untuk penarikan data melalui API, dan Google Drive API untuk laporan pada folder uji. Versi kantor menggunakan identitas perusahaan, Shared Drive, model cloud yang disetujui, dan penjadwal 24/7. Pada fondasi saat ini, konektor produksi, izin per akun, dan opsi model cloud masih berada pada lingkup PRD.
+
+## Demo pilot lokal
+
+Di WSL, jalankan `npm ci`, lalu pakai model yang tersedia dari `ollama list`. Contoh untuk model pilot yang sudah terpasang:
+
+```sh
+MODEL_LEADER=local:qwen3.5:4b MODEL_TEAM=local:qwen3.5:4b npm run dev
+```
+
+Buka dasbor di **http://127.0.0.1:5173/**. Backend ada di **http://127.0.0.1:3001/**. Agent Card Koordinator tersedia di `/.well-known/agent-card.json` melalui kedua port. Klik **Buka Koordinator** dan kirim:
+
+```text
+/handoff mail-triage Kirim rekap booking pukul 15.00 WITA. Data booking belum dilampirkan. Ringkas dan beri tepat satu tindak lanjut.
+```
+
+Beranda menyediakan tautan laporan sintetis LinkedIn untuk kedua merek. Untuk menyimpan salinan HTML secara lokal:
+
+```sh
+mkdir -p data/pilot-demo
+cargo run --locked --manifest-path backend/Cargo.toml --example pilot_linkedin -- demo > data/pilot-demo/linkedin.json
+cargo run --locked --manifest-path backend/Cargo.toml --example pilot_linkedin_report -- data/pilot-demo < data/pilot-demo/linkedin.json
+cargo run --locked --manifest-path backend/Cargo.toml --example pilot_sheet -- demo
+cargo test --locked --manifest-path backend/Cargo.toml --example pilot_drive
+```
+
+Untuk uji ekspor resmi, ambil ekspor Page Analytics per merek untuk periode inklusif yang sama. Salin kolom **tayangan organik** harian ke JSON seperti `backend/fixtures/linkedin-organic.json` dengan tanggal ISO, ID halaman, bilangan bulat, dan `null` untuk nilai kosong. Pertahankan tanggal kosong sebagai baris yang hilang bila memang tidak ada di ekspor. Periksa zona tanggal dan definisi kolom pada kedua sumber. Mode `pilot_linkedin -- export INPUT.json` menerima JSON ternormalisasi. Hasilnya dapat dirender dengan `pilot_linkedin_report` seperti contoh di atas. Untuk rekonsiliasi, gunakan `pilot_linkedin -- compare INPUT.json WINDSOR.json` dengan snapshot dari mode `live` untuk kedua ID halaman dan periode yang sama. Rekonsiliasi memeriksa perbedaan harian per akun, termasuk saat total sama.
+
+Untuk uji Drive yang sudah diotorisasi, `pilot_drive` menerima HTML lokal dengan token uji yang sudah memiliki akses `drive.file`. Jalur publikasi LinkedIn terjadwal tetap menggunakan konfigurasi OAuth dan folder uji yang berlaku. Persetujuan terpisah diperlukan sebelum menjalankan uji yang menulis ke Drive perusahaan.

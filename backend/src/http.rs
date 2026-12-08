@@ -13,7 +13,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{
-        IntoResponse, Response, Sse,
+        Html, IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{get, post},
@@ -57,6 +57,7 @@ pub fn app(config: Config, runtime: Runtime) -> Router {
     };
     let api = Router::new()
         .route("/config", get(config_endpoint))
+        .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
         .route("/agents", get(agents))
@@ -76,6 +77,29 @@ pub fn app(config: Config, runtime: Runtime) -> Router {
         .layer(DefaultBodyLimit::max(100 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), check_origin))
         .with_state(state)
+}
+
+async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
+    use grun_ai_office::{linkedin_export, linkedin_report};
+
+    let Some(index) = linkedin_report::PAGES
+        .iter()
+        .position(|page| page.2 == brand)
+    else {
+        return error(StatusCode::NOT_FOUND, "Laporan pilot tidak ditemukan.");
+    };
+    let reports = linkedin_export::demo()
+        .and_then(|snapshot| Ok(serde_json::from_value(snapshot)?))
+        .and_then(|snapshot| linkedin_report::render_reports(&snapshot));
+    match reports {
+        Ok(reports) => {
+            Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
+        }
+        Err(_) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Fixture laporan pilot tidak valid.",
+        ),
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> Response {

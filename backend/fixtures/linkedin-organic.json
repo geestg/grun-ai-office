@@ -1,0 +1,13 @@
+{
+  "metric": "organic_impressions",
+  "start": "2026-12-01",
+  "end": "2026-12-03",
+  "rows": [
+    {"account_id":"89683553","date":"2026-12-01","organic_impressions":100},
+    {"account_id":"89683553","date":"2026-12-02","organic_impressions":120},
+    {"account_id":"89683553","date":"2026-12-03","organic_impressions":80},
+    {"account_id":"14539215","date":"2026-12-01","organic_impressions":40},
+    {"account_id":"14539215","date":"2026-12-02","organic_impressions":0},
+    {"account_id":"14539215","date":"2026-12-03","organic_impressions":60}
+  ]
+}

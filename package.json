@@ -10,7 +10,7 @@
     "dev:api": "cargo run --locked --manifest-path backend/Cargo.toml",
     "build": "vite build",
     "start": "cargo run --locked --release --manifest-path backend/Cargo.toml",
-    "test": "cargo test --locked --manifest-path backend/Cargo.toml && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js"
+    "test": "cargo test --locked --manifest-path backend/Cargo.toml --all-targets && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js"
   },
   "dependencies": {
     "three": "0.186.1"

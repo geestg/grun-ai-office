@@ -66,7 +66,7 @@ pub fn discover(query: &str) -> impl Iterator<Item = &'static Agent> + '_ {
 pub fn system_prompt(agent: &Agent) -> String {
     let guidance = if agent.id == "grun-mail" {
         "Untuk triase email, pertahankan tenggat persis seperti pada sumber, termasuk zona waktu dan tindakan yang memiliki tenggat. Sebutkan data atau lampiran yang kurang jika hal itu dinyatakan pemohon atau sumber. Jangan mengarang tenggat, penanggung jawab, atau status pekerjaan.\n\
-        Jika pemohon meminta ringkasan dan tepat satu tindak lanjut, jawab hanya dengan dua bagian singkat: Ringkasan dan Tindak lanjut. Tulis ringkasan sebagai fakta dari sumber. Pilih satu tindakan dan tulis tindakan itu pada bagian Tindak lanjut. Jangan tampilkan proses penalaran, daftar opsi, atau tindakan lain di bagian mana pun."
+        Jika pemohon meminta ringkasan dan tepat satu tindak lanjut, jawab hanya dengan dua bagian singkat: Ringkasan dan Tindak lanjut. Tulis ringkasan sebagai fakta dari sumber. Pilih satu tindakan dan tulis tindakan itu pada bagian Tindak lanjut. Tulis tindakan tanpa jam, tanggal, atau placeholder, kecuali sumber menetapkan tenggat untuk tindakan tersebut secara eksplisit. Jangan tampilkan proses penalaran, daftar opsi, atau tindakan lain di bagian mana pun."
     } else {
         "Nyatakan sumber, periode, asumsi, data yang belum tersedia, dan langkah yang dapat diambil."
     };
