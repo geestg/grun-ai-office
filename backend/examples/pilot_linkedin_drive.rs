@@ -20,14 +20,20 @@ use std::{collections::BTreeMap, env, fs, fs::OpenOptions, io::ErrorKind, path::
 
 const CHANNEL: &str = "LinkedIn Organic";
 const HTML_MIME: &str = "text/html";
-const FIELDS: &str =
-    "id,name,mimeType,parents,trashed,webViewLink,capabilities(canAddChildren,canModifyContent)";
+const FIELDS: &str = "id,name,mimeType,parents,trashed,webViewLink,sha256Checksum,capabilities(canAddChildren,canModifyContent)";
 const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let dates = match args.as_slice() {
-        [option] if option == "--check-auth" => None,
+    let (dry_run, snapshot_path, args) = match args.as_slice() {
+        [mode, flag, path, rest @ ..] if mode == "--dry-run" && flag == "--snapshot" => {
+            (true, Some(path), rest)
+        }
+        [mode, rest @ ..] if mode == "--dry-run" => (true, None, rest),
+        rest => (false, None, rest),
+    };
+    let dates = match args {
+        [option] if option == "--check-auth" && !dry_run => None,
         [start, end] => {
             let period_start = NaiveDate::parse_from_str(start, "%Y-%m-%d")?;
             let period_end = NaiveDate::parse_from_str(end, "%Y-%m-%d")?;
@@ -40,6 +46,25 @@ fn main() -> Result<()> {
         _ => anyhow::bail!(
             "Gunakan --check-auth atau berikan TANGGAL_AWAL dan TANGGAL_AKHIR (YYYY-MM-DD)."
         ),
+    };
+
+    let prepared = if let Some((start, end, _)) = dates {
+        if dry_run {
+            println!(
+                "{}",
+                json!({"status":"processing","start":start,"end":end,"timezone":"UTC"})
+            );
+        }
+        let ids = report::PAGES.map(|page| page.0).join(",");
+        let snapshot: report::Snapshot = match snapshot_path {
+            Some(path) => serde_json::from_reader(fs::File::open(path)?)
+                .context("Snapshot Windsor tidak valid.")?,
+            None => serde_json::from_value(linkedin::run(start, end, &ids)?)?,
+        };
+        let reports = report::render_period(&snapshot, start, end)?;
+        Some((snapshot, reports))
+    } else {
+        None
     };
 
     dotenvy::dotenv().ok();
@@ -87,9 +112,40 @@ fn main() -> Result<()> {
     let month = period_start.format("%Y-%m").to_string();
     let period = format!("{start} s.d. {end}");
 
-    let ids = report::PAGES.map(|page| page.0).join(",");
-    let snapshot = serde_json::from_value(linkedin::run(start, end, &ids)?)?;
-    let reports = report::render_reports(&snapshot)?;
+    let (snapshot, reports) = prepared.context("Laporan belum dirender.")?;
+    if dry_run {
+        for ((account, page, _), (filename, _)) in report::PAGES.into_iter().zip(&reports) {
+            let mut parent = Some(root.clone());
+            for part in [CHANNEL, page, &year, &month, &period] {
+                parent = match parent {
+                    Some(id) => find_child(&drive, &id, part, FOLDER_MIME)?
+                        .as_ref()
+                        .map(file_id)
+                        .transpose()?
+                        .map(str::to_owned),
+                    None => break,
+                };
+            }
+            let existing = match parent {
+                Some(id) => find_report(&drive, &id, filename)?,
+                None => None,
+            };
+            let (total, dates) = snapshot.coverage(account)?;
+            println!(
+                "{}",
+                json!({
+                    "status": "dry_run", "page": page, "account_id": account,
+                    "start": start, "end": end, "timezone": "UTC", "dates": dates,
+                    "organic_impressions": total, "filename": filename,
+                    "folder_id": root, "path": [CHANNEL, page, &year, &month, &period],
+                    "action": if existing.is_some() { "update_existing_by_id" } else { "create" },
+                    "file_id": existing.as_ref().map(file_id).transpose()?,
+                    "drive_sha256": existing.as_ref().and_then(|file| file["sha256Checksum"].as_str()),
+                })
+            );
+        }
+        return Ok(());
+    }
 
     let state_path = Path::new("data/pilot-linkedin-drive-state.json");
     fs::create_dir_all("data")?;
@@ -114,13 +170,7 @@ fn main() -> Result<()> {
             parent = find_or_create_folder(&drive, &parent, part, &mut ids, state_path)
                 .with_context(|| format!("Gagal menyiapkan folder {page} / {part}."))?;
         }
-        let existing = find_child(&drive, &parent, &filename, HTML_MIME)?;
-        if let Some(file) = &existing {
-            ensure!(
-                file["capabilities"]["canModifyContent"] == true,
-                "Akun tidak dapat memperbarui {filename}."
-            );
-        }
+        let existing = find_report(&drive, &parent, &filename)?;
         destinations.push((page, parent, filename, html, existing));
     }
 
@@ -260,6 +310,17 @@ fn find_child(drive: &Drive<'_>, parent: &str, name: &str, mime: &str) -> Result
     };
     verify_child(file, parent, name, mime)?;
     Ok(Some(file.clone()))
+}
+
+fn find_report(drive: &Drive<'_>, parent: &str, name: &str) -> Result<Option<Value>> {
+    let file = find_child(drive, parent, name, HTML_MIME)?;
+    if let Some(file) = &file {
+        ensure!(
+            file["capabilities"]["canModifyContent"] == true,
+            "Akun tidak dapat memperbarui {name}."
+        );
+    }
+    Ok(file)
 }
 
 fn reserved_id(

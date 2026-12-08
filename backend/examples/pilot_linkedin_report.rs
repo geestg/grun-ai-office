@@ -70,10 +70,45 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+impl Snapshot {
+    pub(crate) fn coverage(&self, id: &str) -> Result<(u64, Vec<&str>)> {
+        let account = self
+            .accounts
+            .iter()
+            .find(|account| account.account_id == id)
+            .context("Akun laporan tidak tersedia.")?;
+        let mut dates = account
+            .daily
+            .iter()
+            .map(|row| row.date.as_str())
+            .collect::<Vec<_>>();
+        dates.sort_unstable();
+        Ok((
+            account
+                .total_impressions
+                .context("Total tayangan tidak tersedia.")?,
+            dates,
+        ))
+    }
+}
+
+pub(crate) fn render_period(
+    snapshot: &Snapshot,
+    start: &str,
+    end: &str,
+) -> Result<Vec<(String, String)>> {
+    ensure!(
+        snapshot.start == start && snapshot.end == end,
+        "Periode snapshot berbeda dari periode yang diminta."
+    );
+    render_reports(snapshot)
+}
+
 pub(crate) fn render_reports(snapshot: &Snapshot) -> Result<Vec<(String, String)>> {
     ensure!(
         snapshot.source == "windsor_linkedin_organic" && snapshot.status == "complete",
-        "Laporan membutuhkan data LinkedIn Organic dengan status complete."
+        "Data Windsor belum lengkap atau sumber tidak valid (status: {}).",
+        snapshot.status
     );
     let start = NaiveDate::parse_from_str(&snapshot.start, "%Y-%m-%d")?;
     let end = NaiveDate::parse_from_str(&snapshot.end, "%Y-%m-%d")?;
@@ -132,7 +167,7 @@ footer {{margin-top:1.5rem}}
 <main>
 <p>GRÜN AI Office · Sales &amp; Marketing</p>
 <h1>{name}</h1>
-<p>Tayangan organik LinkedIn · {start} sampai {end}</p>
+<p>Tayangan organik LinkedIn · {start} sampai {end} (inklusif, UTC)</p>
 <table>
 <thead><tr><th scope="col">Tanggal</th><th scope="col">Tayangan</th></tr></thead>
 <tbody>{body}</tbody>
@@ -155,4 +190,48 @@ fn save(path: &Path, html: &str) -> Result<()> {
     temp.persist(path)
         .context("Gagal menyimpan laporan HTML.")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn snapshot() -> Snapshot {
+        serde_json::from_value(json!({
+            "source": "windsor_linkedin_organic", "status": "complete",
+            "start": "2026-12-03", "end": "2026-12-03",
+            "retrieved_at_utc": "2026-12-08T06:12:14Z", "rows": 2,
+            "accounts": PAGES.map(|(id, _, _)| json!({
+                "account_id": id, "daily": [{"date": "2026-12-03", "impressions": 0}],
+                "missing_days": 0, "null_days": 0, "total_impressions": 0
+            }))
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn renders_inclusive_utc_period_and_keeps_windsor_provenance() {
+        let reports = render_period(&snapshot(), "2026-12-03", "2026-12-03").unwrap();
+        for (_, html) in reports {
+            assert!(html.contains("2026-12-03 sampai 2026-12-03 (inklusif, UTC)"));
+            assert!(html.contains("Sumber data Windsor.ai"));
+            assert!(html.contains("Data diambil 2026-12-08 14:12:14 WITA"));
+            assert!(html.contains("Total tayangan</th><td>0</td>"));
+        }
+        assert!(render_period(&snapshot(), "2026-12-02", "2026-12-03").is_err());
+    }
+
+    #[test]
+    fn rejects_missing_or_null_days_instead_of_rendering_zero() {
+        let mut missing = snapshot();
+        missing.accounts[0].daily.clear();
+        missing.accounts[0].missing_days = 1;
+        assert!(render_reports(&missing).is_err());
+
+        let mut null = snapshot();
+        null.accounts[0].daily[0].impressions = None;
+        null.accounts[0].null_days = 1;
+        assert!(render_reports(&null).is_err());
+    }
 }
