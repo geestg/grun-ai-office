@@ -158,3 +158,7 @@ cargo run --locked --manifest-path backend/Cargo.toml -- --publish-company-repor
 ```
 
 Publikasi memerlukan dokumen Drive dengan bukti periode dan cakupan serta Content yang lolos rekonsiliasi. Laporan dibuat satu kali per periode di folder tujuan. Jalankan ulang perintah publikasi untuk memeriksa ID dan membaca isi laporan yang sama. `matchesCurrentDraft` menunjukkan apakah isi yang tersimpan identik dengan draf saat ini.
+
+### Hasil benchmark model pilot
+
+Pada 9 Desember 2026, benchmark shell di laptop pilot mencatat hasil berikut. `qwen3.5:4b` dengan konteks 8192 menghasilkan 6,21 token/detik saat eval dan 26 token/detik saat prompt eval. Model dimuat dalam 8,8 detik dan menyisakan RAM bebas 0,7 GB. Sebagai pembanding, `qwen3.5:9b-q4_K_M` dengan konteks 4096 hanya menghasilkan 0,90 token/detik dan dimuat dalam 31,4 detik. Model 4B hampir tujuh kali lebih cepat meskipun memakai konteks dua kali lebih besar, sehingga demo pilot memakai `qwen3.5:4b`. Default `qwen3.5:9b-q4_K_M` pada `.env.example` tetap untuk host dengan memori lebih besar. Karena sisa RAM tipis, tutup aplikasi berat lain sebelum menjalankan agen atau penjadwal di laptop ini.
