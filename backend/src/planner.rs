@@ -1,5 +1,5 @@
 use crate::{
-    ollama::{Call, ChatMessage, Ollama},
+    luna::{Call, ChatMessage, Luna},
     roster::{self, Agent},
 };
 use anyhow::Result;
@@ -71,7 +71,7 @@ fn parse_plan(text: &str, agent: &Agent) -> Option<Plan> {
 }
 
 pub async fn plan(
-    ollama: &Ollama,
+    luna: &Luna,
     agent: &Agent,
     messages: &[ChatMessage],
     cancel: &CancellationToken,
@@ -146,10 +146,9 @@ pub async fn plan(
         {team_preference}\nTulis tujuan dan hasil yang diharapkan pada setiap brief. Hanya rencanakan tindakan yang tersedia.\n{catalog}",
         roster::system_prompt(agent),
     );
-    let text = ollama
+    let text = luna
         .run(
             Call {
-                agent,
                 system,
                 messages,
                 tokens: 600,

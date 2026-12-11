@@ -11,8 +11,6 @@ pub struct Agent {
     pub skills: Vec<Skill>,
     pub quick: Vec<String>,
     pub active: bool,
-    #[serde(default)]
-    pub leader: bool,
 }
 
 #[derive(Deserialize)]

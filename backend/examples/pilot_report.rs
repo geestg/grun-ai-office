@@ -1,11 +1,11 @@
 //! Render laporan HTML dari keluaran JSON contoh pilot_sheet.
-//! Jalankan dari root repositori dengan Ollama aktif:
+//! Jalankan dari root repositori dengan key OpenAI khusus Rust:
 //! cargo run --locked --manifest-path backend/Cargo.toml --example pilot_sheet -- demo |
 //!     cargo run --locked --manifest-path backend/Cargo.toml --example pilot_report -- data/grun-pilot.html
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate};
-use reqwest::{Client, Url};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -74,56 +74,33 @@ impl Metrics {
     }
 }
 
-fn ollama_endpoint(raw: &str) -> Result<Url> {
-    let base = raw.trim_end_matches('/');
-    let base = base.strip_suffix("/v1").unwrap_or(base);
-    let url = Url::parse(base).context("LOCAL_LLM_URL tidak valid.")?;
-    ensure!(
-        url.scheme() == "http"
-            && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none(),
-        "LOCAL_LLM_URL harus menunjuk ke Ollama melalui HTTP loopback."
-    );
-    Ok(url.join("api/chat")?)
-}
+const MODEL: &str = "gpt-6-luna";
 
-fn model_tag(value: &str) -> Result<&str> {
-    let model = value.strip_prefix("local:").unwrap_or_default();
-    let lower = model.to_ascii_lowercase();
-    ensure!(
-        !model.is_empty() && !lower.ends_with(":cloud") && !lower.ends_with("-cloud"),
-        "MODEL_LEADER harus memakai tag model Ollama lokal."
-    );
-    Ok(model)
-}
-
-async fn summarize(endpoint: Url, model: &str, metrics: &Metrics) -> Result<String> {
+async fn summarize(key: &str, metrics: &Metrics) -> Result<String> {
     let mut response = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(300))
         .build()?
-        .post(endpoint)
+        .post("https://api.openai.com/v1/chat/completions")
+        .bearer_auth(key)
         .json(&json!({
-            "model": model,
+            "model": MODEL,
             "stream": false,
-            "think": false,
-            "options": {"temperature": 0, "num_predict": 180},
+            "store": false,
+            "reasoning_effort": "none",
+            "max_completion_tokens": 180,
             "messages": [
-                {"role": "system", "content": "Tulis dua kalimat bahasa Indonesia untuk laporan uji booking. Ringkas hasil hitung dan berikan satu tindak lanjut untuk memvalidasi data. Data ini sintetis. Hindari klaim tren, konversi, atau performa bisnis yang tidak dapat disimpulkan dari data pilot. Jawab dalam teks biasa."},
+                {"role": "system", "content": "Tulis dua kalimat bahasa Indonesia untuk laporan uji booking. Ringkas hasil hitung dan berikan satu tindak lanjut untuk memvalidasi data. Nyatakan apakah sumbernya sintetis sesuai metadata. Hindari klaim tren, konversi, atau performa bisnis yang tidak dapat disimpulkan dari data pilot. Jawab dalam teks biasa."},
                 {"role": "user", "content": serde_json::to_string(metrics)?}
             ]
         }))
         .send()
         .await
-        .context("Ollama tidak dapat dihubungi. Pastikan layanan lokal berjalan.")?;
+        .context("GPT-6 Luna tidak dapat dihubungi.")?;
     ensure!(
         response.status().is_success(),
-        "Ollama HTTP {}. Periksa tag model lokal.",
+        "GPT-6 Luna HTTP {}.",
         response.status()
     );
 
@@ -131,15 +108,19 @@ async fn summarize(endpoint: Url, model: &str, metrics: &Metrics) -> Result<Stri
     while let Some(chunk) = response.chunk().await? {
         ensure!(
             bytes.len() + chunk.len() <= MAX_JSON_BYTES,
-            "Respons Ollama terlalu besar."
+            "Respons GPT-6 Luna terlalu besar."
         );
         bytes.extend_from_slice(&chunk);
     }
 
     #[derive(Deserialize)]
     struct Reply {
-        done: bool,
+        choices: Vec<Choice>,
+    }
+    #[derive(Deserialize)]
+    struct Choice {
         message: Message,
+        finish_reason: String,
     }
     #[derive(Deserialize)]
     struct Message {
@@ -147,11 +128,15 @@ async fn summarize(endpoint: Url, model: &str, metrics: &Metrics) -> Result<Stri
     }
 
     let reply: Reply =
-        serde_json::from_slice(&bytes).context("Respons chat Ollama tidak valid.")?;
-    let summary = reply.message.content.trim();
+        serde_json::from_slice(&bytes).context("Respons chat GPT-6 Luna tidak valid.")?;
+    let choice = reply
+        .choices
+        .first()
+        .context("Respons GPT-6 Luna kosong.")?;
+    let summary = choice.message.content.trim();
     ensure!(
-        reply.done && !summary.is_empty(),
-        "Ringkasan Ollama kosong atau belum selesai."
+        choice.finish_reason == "stop" && !summary.is_empty(),
+        "Ringkasan GPT-6 Luna kosong atau belum selesai."
     );
     Ok(summary.to_owned())
 }
@@ -226,11 +211,12 @@ async fn main() -> Result<()> {
     );
     let metrics = Metrics::read(io::stdin().lock())?;
     dotenvy::dotenv().ok();
-    let url = env::var("LOCAL_LLM_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".to_owned());
-    let model = env::var("MODEL_LEADER").unwrap_or_else(|_| "local:qwen3.5:4b".to_owned());
-    let model = model_tag(&model)?;
-    let summary = summarize(ollama_endpoint(&url)?, model, &metrics).await?;
-    save_report(&path, &html(&metrics, model, &summary))?;
+    let key = env::var("GRUN_RUST_OPENAI_API_KEY")
+        .ok()
+        .filter(|key| !key.trim().is_empty())
+        .context("GPT-6 Luna belum dikonfigurasi untuk Rust. Atur GRUN_RUST_OPENAI_API_KEY.")?;
+    let summary = summarize(key.trim(), &metrics).await?;
+    save_report(&path, &html(&metrics, MODEL, &summary))?;
     println!("Laporan disimpan ke {}", path.display());
     Ok(())
 }
@@ -253,7 +239,7 @@ mod tests {
     fn verified_metrics_survive_render_and_summary_is_escaped() {
         let input = fixture().to_string();
         let metrics = Metrics::read(input.as_bytes()).unwrap();
-        let document = html(&metrics, "qwen3.5:4b", "<script>alert(1)</script>");
+        let document = html(&metrics, MODEL, "<script>alert(1)</script>");
         assert!(document.contains("<dd>6</dd>"));
         assert!(document.contains("Rp3.600.000"));
         assert!(document.contains("&lt;script&gt;"));
@@ -261,12 +247,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_incomplete_and_remote_model_configuration() {
+    fn rejects_incomplete_metrics() {
         let mut input = fixture();
         input["missing_days"] = json!(1);
         assert!(Metrics::read(input.to_string().as_bytes()).is_err());
-        assert!(ollama_endpoint("https://ollama.example.com").is_err());
-        assert!(model_tag("local:qwen3.5:cloud").is_err());
-        assert!(ollama_endpoint("http://127.0.0.1:11434/v1").is_ok());
     }
 }

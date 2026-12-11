@@ -2,7 +2,7 @@ mod company_drive;
 mod config;
 mod hermes;
 mod http;
-mod ollama;
+mod luna;
 mod planner;
 mod reporting;
 mod roster;
@@ -57,9 +57,9 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind(address)
         .await
         .context("Port GRÜN AI Office tidak dapat digunakan")?;
-    let ollama = ollama::Ollama::new(&config)?;
+    let luna = luna::Luna::new(&config)?;
     let store = store::Store::open(config.task_dir.clone())?;
-    let runtime = runtime::Runtime::new(store, ollama, config.max_tokens);
+    let runtime = runtime::Runtime::new(store, luna, config.max_tokens);
     let app = http::app(config, runtime);
     println!("GRÜN AI Office · Rust · http://{address}");
     axum::serve(

@@ -1,4 +1,4 @@
-use crate::{config::Config, roster::Agent};
+use crate::config::Config;
 use anyhow::{Result, bail, ensure};
 use futures_util::StreamExt;
 use reqwest::{Client, Url};
@@ -8,8 +8,8 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 
-const MAX_OLLAMA_LINE: usize = 256 * 1024;
-const MAX_OLLAMA_OUTPUT: usize = 128 * 1024;
+const MAX_LUNA_LINE: usize = 256 * 1024;
+const MAX_LUNA_OUTPUT: usize = 128 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct ChatMessage {
@@ -26,31 +26,17 @@ impl ChatMessage {
     }
 }
 
-pub struct Ollama {
+pub struct Luna {
     client: Client,
     endpoint: Url,
-    leader: String,
-    team: String,
-    context: u32,
-    think: bool,
+    key: Option<String>,
+    configured: bool,
     inference: Semaphore,
 }
 
-#[derive(Deserialize)]
-struct Chunk {
-    message: Option<ChunkMessage>,
-    #[serde(default)]
-    done: bool,
-    error: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ChunkMessage {
-    content: Option<String>,
-}
+pub const MODEL: &str = "gpt-6-luna";
 
 pub struct Call<'a> {
-    pub agent: &'a Agent,
     pub system: String,
     pub messages: &'a [ChatMessage],
     pub tokens: u32,
@@ -58,7 +44,7 @@ pub struct Call<'a> {
     pub cancel: &'a CancellationToken,
 }
 
-impl Ollama {
+impl Luna {
     pub fn new(config: &Config) -> Result<Self> {
         Ok(Self {
             client: Client::builder()
@@ -66,11 +52,9 @@ impl Ollama {
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(300))
                 .build()?,
-            endpoint: config.ollama_url.clone(),
-            leader: config.leader_model.clone(),
-            team: config.team_model.clone(),
-            context: config.model_context,
-            think: config.think,
+            endpoint: config.luna_url.clone(),
+            key: config.luna_key.clone(),
+            configured: config.luna_configured(),
             inference: Semaphore::new(1),
         })
     }
@@ -86,23 +70,31 @@ impl Ollama {
                 let _slot = self.inference.acquire().await?;
                 let mut messages = vec![ChatMessage::new("system", call.system)];
                 messages.extend_from_slice(call.messages);
-                let temperature = if call.format.is_some() { 0.0 } else { 0.5 };
+                ensure!(self.configured, "GPT-6 Luna belum dikonfigurasi untuk Rust. Atur GRUN_RUST_OPENAI_API_KEY.");
                 let mut body = json!({
-                    "model": if call.agent.leader { &self.leader } else { &self.team },
-                    "messages": messages, "stream": true, "think": self.think, "keep_alive": "5m",
-                    "options": { "num_predict": call.tokens, "num_ctx": self.context, "temperature": temperature },
+                    "model": MODEL, "messages": messages, "stream": true, "store": false,
+                    "reasoning_effort": "none", "max_completion_tokens": call.tokens,
                 });
-                if let Some(format) = call.format { body["format"] = format; }
-                let response = self.client.post(self.endpoint.clone()).json(&body).send().await
-                    .map_err(|_| anyhow::anyhow!("Ollama tidak dapat dihubungi atau melewati batas 5 menit."))?;
-                ensure!(response.status().is_success(), "Ollama HTTP {}. Periksa layanan dan model lokal.", response.status().as_u16());
+                if let Some(schema) = call.format {
+                    body["response_format"] = json!({
+                        "type": "json_schema",
+                        "json_schema": {"name": "grun_result", "schema": schema}
+                    });
+                }
+                let mut request = self.client.post(self.endpoint.clone()).json(&body);
+                if let Some(key) = &self.key {
+                    request = request.bearer_auth(key);
+                }
+                let response = request.send().await
+                    .map_err(|_| anyhow::anyhow!("GPT-6 Luna tidak dapat dihubungi atau melewati batas 5 menit."))?;
+                ensure!(response.status().is_success(), "GPT-6 Luna HTTP {}.", response.status().as_u16());
                 let mut bytes = response.bytes_stream();
                 let mut line = Vec::new();
                 let mut output = String::new();
                 while let Some(chunk) = bytes.next().await {
                     let chunk = chunk?;
                     for part in chunk.split_inclusive(|&byte| byte == b'\n') {
-                        ensure!(line.len() + part.len() <= MAX_OLLAMA_LINE, "Baris respons Ollama terlalu besar.");
+                        ensure!(line.len() + part.len() <= MAX_LUNA_LINE, "Baris respons Luna terlalu besar.");
                         line.extend(part);
                         if part.ends_with(b"\n") {
                             if parse(&line, &mut output, events).await? { return Ok(output); }
@@ -111,7 +103,7 @@ impl Ollama {
                     }
                 }
                 if parse(&line, &mut output, events).await? { return Ok(output); }
-                bail!("Respons Ollama terputus. Silakan ulangi.")
+                bail!("Respons Luna terputus. Silakan ulangi.")
             } => response,
         }
     }
@@ -122,27 +114,29 @@ async fn parse(
     output: &mut String,
     events: Option<&mpsc::Sender<Value>>,
 ) -> Result<bool> {
-    if line.iter().all(u8::is_ascii_whitespace) {
+    let Some(data) = std::str::from_utf8(line)?.trim_end().strip_prefix("data:") else {
         return Ok(false);
+    };
+    if data.trim_start() == "[DONE]" {
+        return Ok(true);
     }
-    let chunk: Chunk = serde_json::from_slice(line)?;
+    let chunk: Value = serde_json::from_str(data)?;
     ensure!(
-        chunk.error.is_none(),
-        "Ollama mengembalikan kesalahan saat inferensi."
+        chunk.get("error").is_none(),
+        "GPT-6 Luna mengembalikan kesalahan saat inferensi."
     );
-    if let Some(text) = chunk
-        .message
-        .and_then(|m| m.content)
+    if let Some(text) = chunk["choices"][0]["delta"]["content"]
+        .as_str()
         .filter(|s| !s.is_empty())
     {
         ensure!(
-            output.len() + text.len() <= MAX_OLLAMA_OUTPUT,
-            "Respons Ollama terlalu besar."
+            output.len() + text.len() <= MAX_LUNA_OUTPUT,
+            "Respons Luna terlalu besar."
         );
         output.push_str(&text);
         if let Some(events) = events {
             let _ = events.send(json!({ "t": text })).await;
         }
     }
-    Ok(chunk.done)
+    Ok(false)
 }

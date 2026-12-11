@@ -1,23 +1,22 @@
 # GRÜN AI Office
 
-Kantor AI lokal Sales & Marketing untuk GRÜN Resorts dan Stilt Studios. Delapan agen berbagi satu dasbor, antrean inferensi Ollama, direktori kemampuan, dan penyimpanan tugas. Antarmuka 3D tetap dapat digunakan melalui tombol agen pada perangkat tanpa WebGL.
+Kantor AI lokal Sales & Marketing untuk GRÜN Resorts dan Stilt Studios. Delapan agen berbagi satu dasbor, antrean inferensi GPT-6 Luna, direktori kemampuan, dan penyimpanan tugas. Antarmuka 3D tetap dapat digunakan melalui tombol agen pada perangkat tanpa WebGL.
 
 ## Jalankan setelah clone
 
-Prasyarat **Rust 1.88+** dengan Cargo, **Node.js 22.12+** untuk frontend Vite, dan Ollama. Pada Windows, target Rust MSVC memerlukan Visual Studio Build Tools dengan workload **Desktop development with C++**. Untuk Windows, jalankan berikut di PowerShell.
+Prasyarat **Rust 1.88+** dengan Cargo, **Node.js 22.12+** untuk frontend Vite. Pada Windows, target Rust MSVC memerlukan Visual Studio Build Tools dengan workload **Desktop development with C++**. Untuk Windows, jalankan berikut di PowerShell.
 
 ```powershell
 git clone https://github.com/geestg/grun-ai-office.git
 cd grun-ai-office
 Copy-Item .env.example .env
 npm ci
-ollama pull qwen3.5:9b-q4_K_M
 npm run dev
 ```
 
-Buka **http://127.0.0.1:5173**. Jika model sudah terpasang, cocokkan `MODEL_LEADER` dan `MODEL_TEAM` dengan `ollama list`. Pertahankan prefiks `local:`. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
+Buka **http://127.0.0.1:5173**. Untuk inferensi Rust, atur `GRUN_RUST_OPENAI_API_KEY` dengan key khusus backend di luar Git. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
 
-Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend dan Ollama berjalan di loopback. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
+Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend mendengarkan di loopback. Inferensi memanggil API OpenAI jika key backend tersedia. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
 
 ## Direktori agen
 
@@ -36,7 +35,7 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 
 ## Cara agen berbagi tugas
 
-- Ketik permintaan biasa dari agen mana pun. Planner Ollama menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
+- Ketik permintaan biasa dari agen mana pun. Planner GPT-6 Luna menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
 - **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
 - **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga penggunaan model lokal dan mencegah siklus.
 - Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
@@ -87,21 +86,21 @@ npm test
 npm run build
 ```
 
-`npm test` menjalankan tes Rust dan pengujian integrasi HTTP terhadap binari Rust. Pengujian memakai Ollama tiruan untuk memeriksa alur HTTP, struktur prompt, discovery, rute otomatis, handoff, hasil parsial, pembatalan, klarifikasi, dan persistensi. Akurasi dan kecepatan model Qwen aktual diukur saat instalasi pilot.
+`npm test` menjalankan tes Rust dan pengujian integrasi HTTP terhadap binari Rust. Pengujian memakai endpoint OpenAI tiruan untuk memeriksa alur HTTP, struktur prompt, discovery, rute otomatis, handoff, hasil parsial, pembatalan, klarifikasi, dan persistensi.
 
 - `shared/roster.json` menyimpan identitas, ruang, dan kemampuan agen yang dibaca frontend dan backend.
 - `backend/` berisi layanan Rust memakai Axum dan Tokio. `planner.rs` memvalidasi delegasi, `runtime.rs` menjalankan tugas, dan `store.rs` menyimpan statusnya.
-- `backend/src/http.rs` menyediakan chat SSE, Agent Card, dan operasi JSON-RPC. `ollama.rs` menjaga antrean inferensi lokal.
+- `backend/src/http.rs` menyediakan chat SSE, Agent Card, dan operasi JSON-RPC. `luna.rs` menjaga antrean inferensi GPT-6 Luna.
 - `src/office.js`, `src/stage.js`, dan `src/style.css` mengatur kantor, kamera, serta tema.
 
-PRD akan menetapkan dua lingkungan dengan basis kode yang sama. Pilot menggunakan Ollama pada laptop, Windsor.ai untuk penarikan data melalui API, dan Google Drive API untuk laporan pada folder uji. Versi kantor menggunakan identitas perusahaan, Shared Drive, model cloud yang disetujui, dan penjadwal 24/7. Pada fondasi saat ini, konektor produksi, izin per akun, dan opsi model cloud masih berada pada lingkup PRD.
+PRD akan menetapkan dua lingkungan dengan basis kode yang sama. Pilot menggunakan GPT-6 Luna, Windsor.ai untuk penarikan data melalui API, dan Google Drive API untuk laporan pada folder uji. Versi kantor menggunakan identitas perusahaan, Shared Drive, model cloud yang disetujui, dan penjadwal 24/7. Pada fondasi saat ini, konektor produksi dan izin per akun masih berada pada lingkup PRD.
 
 ## Demo pilot lokal
 
-Di WSL, jalankan `npm ci`, lalu pakai model yang tersedia dari `ollama list`. Contoh untuk model pilot yang sudah terpasang:
+Di WSL, jalankan `npm ci`, siapkan key khusus backend, lalu jalankan:
 
 ```sh
-MODEL_LEADER=local:qwen3.5:4b MODEL_TEAM=local:qwen3.5:4b npm run dev
+npm run dev
 ```
 
 Buka dasbor di **http://127.0.0.1:5173/**. Backend ada di **http://127.0.0.1:3001/**. Agent Card Koordinator tersedia di `/.well-known/agent-card.json` melalui kedua port. Klik **Buka Koordinator** dan kirim:
@@ -147,9 +146,9 @@ cargo run --locked --manifest-path backend/Cargo.toml -- --company-drive-check
 
 OAuth menyimpan refresh token perusahaan di `~/.config/grun-ai-office/company-drive.json`. Backend bisa membaca lokasi lain lewat `GRUN_COMPANY_DRIVE_CREDENTIALS`. Simpan konfigurasi OAuth dan tugas perusahaan di folder privat di luar checkout. Pemeriksaan Drive meminta keanggotaan Shared Drive `20 · Sales & Marketing` dan kemampuan `canAddChildren` pada folder `AI Office` yang sudah ada di root. Akses baca atau ekspor harus diberikan pada dokumen sumber yang digunakan.
 
-Sebelum menjalankan dasbor dengan Ollama lokal, arahkan `GRUN_COMPANY_LINKEDIN_EXPORT` dan `GRUN_COMPANY_LINKEDIN_WINDSOR` ke ekspor Content JSON ternormalisasi dan snapshot Windsor yang dibandingkan pada zona tanggal ekspor UTC. Windsor Followers dapat disertakan melalui `GRUN_COMPANY_LINKEDIN_FOLLOWERS`, dengan struktur `period: {start, end}` dan `accounts: [{account_id, days: [{date, organic, paid}]}]`. Followers ditandai parsial selama zona tanggal dan ekspor resminya belum diverifikasi.
+Sebelum menjalankan dasbor, arahkan `GRUN_COMPANY_LINKEDIN_EXPORT` dan `GRUN_COMPANY_LINKEDIN_WINDSOR` ke ekspor Content JSON ternormalisasi dan snapshot Windsor yang dibandingkan pada zona tanggal ekspor UTC. Windsor Followers dapat disertakan melalui `GRUN_COMPANY_LINKEDIN_FOLLOWERS`, dengan struktur `period: {start, end}` dan `accounts: [{account_id, days: [{date, organic, paid}]}]`. Followers ditandai parsial selama zona tanggal dan ekspor resminya belum diverifikasi.
 
-Di Koordinator, kirim `/laporan-perusahaan YYYY-MM-DD YYYY-MM-DD`. Reporting Desk mencari judul yang memuat Sales atau Marketing, membaca Google Docs, teks yang dapat diunduh, atau PDF dengan teks yang dapat diekstrak oleh `pdftotext` dari paket `poppler-utils`, lalu mencatat ID, waktu baca, periode, zona tanggal, dan cakupan dari isi file. Gunakan label `Periode: YYYY-MM-DD sampai YYYY-MM-DD`, `Zona tanggal:` dan `Cakupan:` pada dokumen yang memakai format laporan ini. Bila perlu, gunakan `GRUN_COMPANY_DRIVE_SOURCE_IDS` untuk membatasi pencarian ke ID dokumen yang sudah dipilih pada Shared Drive. Kegagalan membaca sumber atau metadata yang tidak ditemukan ditampilkan sebagai parsial. Ollama memilih kutipan dari sumber yang berhasil dibaca. Angka Content berasal dari rekonsiliasi harian, dan klaim silang dengan Drive memerlukan bukti pembanding tersendiri.
+Di Koordinator, kirim `/laporan-perusahaan YYYY-MM-DD YYYY-MM-DD`. Reporting Desk mencari judul yang memuat Sales atau Marketing, membaca Google Docs, teks yang dapat diunduh, atau PDF dengan teks yang dapat diekstrak oleh `pdftotext` dari paket `poppler-utils`, lalu mencatat ID, waktu baca, periode, zona tanggal, dan cakupan dari isi file. Gunakan label `Periode: YYYY-MM-DD sampai YYYY-MM-DD`, `Zona tanggal:` dan `Cakupan:` pada dokumen yang memakai format laporan ini. Bila perlu, gunakan `GRUN_COMPANY_DRIVE_SOURCE_IDS` untuk membatasi pencarian ke ID dokumen yang sudah dipilih pada Shared Drive. Kegagalan membaca sumber atau metadata yang tidak ditemukan ditampilkan sebagai parsial. GPT-6 Luna dapat memilih kutipan dari sumber yang berhasil dibaca. Angka Content berasal dari rekonsiliasi harian, dan klaim silang dengan Drive memerlukan bukti pembanding tersendiri.
 
 Setelah memeriksa bukti dan isi hasil Koordinator, jalankan dengan `TASK_DATA_DIR` yang sama seperti dasbor.
 
@@ -158,10 +157,6 @@ cargo run --locked --manifest-path backend/Cargo.toml -- --publish-company-repor
 ```
 
 Publikasi memerlukan dokumen Drive dengan bukti periode dan cakupan serta Content yang lolos rekonsiliasi. Laporan dibuat satu kali per periode di folder tujuan. Jalankan ulang perintah publikasi untuk memeriksa ID dan membaca isi laporan yang sama. `matchesCurrentDraft` menunjukkan apakah isi yang tersimpan identik dengan draf saat ini.
-
-### Hasil benchmark model pilot
-
-Pada 9 Desember 2026, benchmark shell di laptop pilot mencatat hasil berikut. `qwen3.5:4b` dengan konteks 8192 menghasilkan 6,21 token/detik saat eval dan 26 token/detik saat prompt eval. Model dimuat dalam 8,8 detik dan menyisakan RAM bebas 0,7 GB. Sebagai pembanding, `qwen3.5:9b-q4_K_M` dengan konteks 4096 hanya menghasilkan 0,90 token/detik dan dimuat dalam 31,4 detik. Model 4B hampir tujuh kali lebih cepat meskipun memakai konteks dua kali lebih besar, sehingga demo pilot memakai `qwen3.5:4b`. Default `qwen3.5:9b-q4_K_M` pada `.env.example` tetap untuk host dengan memori lebih besar. Karena sisa RAM tipis, tutup aplikasi berat lain sebelum menjalankan agen atau penjadwal di laptop ini.
 
 ## Integrasi Hermes Webapp (WIP)
 
@@ -187,15 +182,9 @@ python3 hermes/configure.py "$HOME/.local/share/grun-hermes"
 
 Muat variabel dari `rust.env` pada shell backend Rust. Jalankan Rust dengan `GRUN_HERMES_FIXTURE=1` untuk contoh sintetis kedua ruang. Untuk Sales & Marketing aktual, isi `GRUN_HERMES_SALES_REPORT_ID` dengan ID berkas hasil publikasi Sales & Marketing di folder AI Office dan gunakan konfigurasi OAuth perusahaan yang sudah disetujui. Rust memverifikasi folder, drive, dan kunci publikasi sebelum membuka teks. Endpoint Hermes hanya menerima permintaan baca dan memverifikasi token ruang untuk setiap permintaan. Operations & Performance memakai Morning Board sintetis.
 
-Hermes memerlukan konteks Ollama minimal 64.000 token. Buat tag khusus untuk kedua profil dari model dasar yang sudah terpasang:
+Kedua profil memakai `gpt-6-luna` melalui `openai-api`. Simpan `OPENAI_API_KEY` masing-masing di `.env` dalam home profilnya (mode 0600). Gunakan key Operations tersendiri. Launcher menampilkan status **GPT-6 Luna belum dikonfigurasi** untuk ruang yang belum punya key. Inferensi dasbor Rust memakai `GRUN_RUST_OPENAI_API_KEY` khusus backend. Alat pembacaan MCP → Rust dapat bekerja tanpa key inferensi Rust.
 
-```sh
-ollama create grun-hermes-qwen3.5:4b -f hermes/Modelfile
-```
-
-Tag ini memasang konteks 65.536 token di sisi Ollama. Periksa kolom `CONTEXT` pada `ollama ps` ketika Hermes sedang memakai model. Pada uji Asus, konfigurasi Hermes saja meminta 65.536 token tetapi Ollama memuat 4.096 token untuk tag dasar dan menolak giliran setelah alat membaca laporan.
-
-Untuk profil yang sudah dibuat, sesuaikan `model.default` ke tag khusus dan ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Pertahankan home dan token ruang yang sudah ada. Untuk profil Sales yang dibuat sebelum plugin ditambahkan, salin direktori `hermes/plugins/grun-report-evidence` ke subdirektori `plugins` dalam home Sales. Tambahkan `grun-report-evidence` ke `plugins.enabled`, atur `tools.tool_search.enabled` ke `"off"` agar skema alat tunggal tersedia langsung, lalu mulai ulang gateway profil Sales.
+Launcher memigrasikan konfigurasi model lama saat dijalankan. Pertahankan home, riwayat, dan token ruang yang sudah ada. Jika perlu, ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Untuk profil Sales yang dibuat sebelum plugin ditambahkan, salin direktori `hermes/plugins/grun-report-evidence` ke subdirektori `plugins` dalam home Sales. Tambahkan `grun-report-evidence` ke `plugins.enabled`, atur `tools.tool_search.enabled` ke `"off"` agar skema alat tunggal tersedia langsung, lalu mulai ulang gateway profil Sales.
 
 Jalankan **satu** launcher per laptop dari root GRÜN. Pakai kembali direktori state privat yang berisi kedua home agar riwayat, kredensial, dan token tetap tersedia. Untuk instalasi lama, hentikan gateway ruang yang masih berjalan sendiri sebelum memulai launcher bersama. Terapkan kembali patch branding dan build renderer sebelum upgrade.
 
@@ -210,6 +199,8 @@ bash hermes/launch.sh "$HERMES_CHECKOUT" "$GRUN_HERMES_STATE" lenovo
 Setel `HERMES_CHECKOUT` ke checkout upstream yang sudah dibangun dan `GRUN_HERMES_STATE` ke direktori privat yang dibuat oleh `configure.py`. Untuk state yang sudah ada, salin versi terkini plugin `grun-report-evidence` ke home Sales sebelum menjalankan launcher, termasuk ketika Sales menjadi profil kedua di Lenovo.
 
 Launcher mendaftarkan home ruang lain sebagai profil Hermes bawaan lewat symlink di bawah `profiles/` dan mengaktifkan gateway multiplex. Buka tautan masuk lokal sekali pakai, lalu pilih ruang dari daftar agen di sidebar Chats. Hermes menampilkan pesan koneksi apabila agen yang dipilih sedang tidak dilayani gateway. Kedua ruang tetap mempunyai home, riwayat, token MCP, dan izin Rust masing-masing. Dashboard loopback di satu akun OS memberikan akun tersebut akses ke kedua ruang.
+
+Pada Asus, Opera GX membuka profil Sales & Marketing di port 9120. `gpt-6-luna` menjawab `SIAP` dan satu panggilan `read_room_report` menampilkan laporan sintetis melalui Rust. Uji memblokir akses ke port Ollama untuk gateway dan backend fixture. Launcher menampilkan status belum dikonfigurasi untuk Operations yang belum memiliki key.
 
 Verifikasi di perangkat Lenovo masih tertunda.
 

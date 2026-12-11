@@ -7,12 +7,9 @@ pub struct Config {
     pub access_code: String,
     pub origins: HashSet<String>,
     pub public_url: String,
-    pub ollama_url: Url,
-    pub leader_model: String,
-    pub team_model: String,
+    pub luna_url: Url,
+    pub luna_key: Option<String>,
     pub max_tokens: u32,
-    pub model_context: u32,
-    pub think: bool,
     pub rate_limit: usize,
     pub daily_limit: usize,
     pub task_dir: PathBuf,
@@ -48,23 +45,40 @@ impl Config {
                 && public.fragment().is_none(),
             "A2A_PUBLIC_URL harus berupa URL HTTP(S) yang valid"
         );
+        let luna_key = env::var("GRUN_RUST_OPENAI_API_KEY")
+            .ok()
+            .map(|key| key.trim().to_owned())
+            .filter(|key| !key.is_empty());
+        let mock = env::var("GRUN_RUST_OPENAI_MOCK_URL")
+            .ok()
+            .filter(|url| !url.is_empty());
+        ensure!(
+            luna_key.is_none() || mock.is_none(),
+            "Gunakan kredensial Rust atau endpoint mock secara terpisah."
+        );
+        let luna_url = match mock {
+            Some(url) => mock_url(&url)?,
+            None => Url::parse(LUNA_ENDPOINT)?,
+        };
         Ok(Self {
             port,
             origins,
             public_url: public_url.trim_end_matches('/').into(),
             access_code: env::var("ACCESS_CODE").unwrap_or_default(),
-            ollama_url: ollama_url(&setting("LOCAL_LLM_URL", "http://127.0.0.1:11434"))?,
-            leader_model: local_model("MODEL_LEADER")?,
-            team_model: local_model("MODEL_TEAM")?,
+            luna_url,
+            luna_key,
             max_tokens: positive("MAX_TOKENS", 1500)?,
-            model_context: positive("OLLAMA_CONTEXT", 8192)?,
-            think: env::var("OLLAMA_THINK").as_deref() == Ok("true"),
             rate_limit: positive("RATE_PER_MINUTE", 15)?,
             daily_limit: positive("DAILY_MAX_REQUESTS", 300)?,
             task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
         })
     }
+    pub fn luna_configured(&self) -> bool {
+        self.luna_key.is_some() || self.luna_url.scheme() == "http"
+    }
 }
+
+pub const LUNA_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
 
 fn setting(key: &str, default: &str) -> String {
     env::var(key)
@@ -83,32 +97,19 @@ where
     }
 }
 
-fn local_model(name: &str) -> Result<String> {
-    let full = setting(name, "local:qwen3.5:9b-q4_K_M");
-    let model = full.strip_prefix("local:").unwrap_or("");
-    let lowercase = model.to_ascii_lowercase();
-    ensure!(
-        !model.is_empty() && !lowercase.ends_with(":cloud") && !lowercase.ends_with("-cloud"),
-        "{name} harus memakai model Ollama lokal"
-    );
-    Ok(model.into())
-}
-
-fn ollama_url(input: &str) -> Result<Url> {
-    let base = input.trim_end_matches('/');
-    let base = base.strip_suffix("/v1").unwrap_or(base);
-    let url = Url::parse(base).context("LOCAL_LLM_URL tidak valid")?;
+fn mock_url(input: &str) -> Result<Url> {
+    let url = Url::parse(input).context("GRUN_RUST_OPENAI_MOCK_URL tidak valid")?;
     ensure!(
         url.scheme() == "http"
-            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
             && url.username().is_empty()
             && url.password().is_none()
-            && url.path() == "/"
+            && url.path() == "/v1/chat/completions"
             && url.query().is_none()
             && url.fragment().is_none(),
-        "Endpoint Ollama harus menggunakan HTTP loopback"
+        "Endpoint mock harus menggunakan HTTP loopback"
     );
-    Ok(url.join("api/chat")?)
+    Ok(url)
 }
 
 #[cfg(test)]
@@ -116,12 +117,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provider_keeps_requests_on_loopback() {
-        assert_eq!(
-            ollama_url("http://127.0.0.1:11434/v1/").unwrap().as_str(),
-            "http://127.0.0.1:11434/api/chat"
-        );
-        assert!(ollama_url("https://api.example.com").is_err());
-        assert!(ollama_url("http://localhost:11434?forward=x").is_err());
+    fn mock_requires_a_loopback_chat_endpoint() {
+        assert!(mock_url("http://127.0.0.1:3002/v1/chat/completions").is_ok());
+        assert!(mock_url("https://api.example.com/v1/chat/completions").is_err());
+        assert!(mock_url("http://127.0.0.1:3002/v1/chat/completions?forward=x").is_err());
     }
 }

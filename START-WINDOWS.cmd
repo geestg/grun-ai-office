@@ -21,7 +21,7 @@ if not exist node_modules (
 call npm run build
 if errorlevel 1 goto gagal
 echo Buka http://127.0.0.1:3001 atau port yang diatur di .env.
-echo Pastikan Ollama aktif dan model sudah tersedia. Tutup dengan Ctrl+C.
+echo Untuk inferensi Rust, atur GRUN_RUST_OPENAI_API_KEY di luar Git. Tutup dengan Ctrl+C.
 call npm start
 if errorlevel 1 goto gagal
 exit /b 0

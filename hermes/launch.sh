@@ -23,6 +23,8 @@ if [[ ! -f "$HERMES_HOME/config.yaml" || ! -f "$HERMES_WEBAPP_DIST/index.html" |
     exit 1
 fi
 
+# Resolve OpenAI credentials only inside each Hermes home.
+unset OPENAI_API_KEY OPENAI_BASE_URL OPENAI_API_BASE OLLAMA_API_KEY OLLAMA_HOST LOCAL_LLM_URL
 "$upstream/.venv/bin/python" "$launcher_dir/register_rooms.py" "$state" "$default_room"
 cd "$upstream"
 exec .venv/bin/hermes webapp --no-open --skip-build

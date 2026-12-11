@@ -1,6 +1,6 @@
 use crate::{
     config::Config,
-    ollama::ChatMessage,
+    luna::ChatMessage,
     roster::{self, Agent},
     runtime::{ApiError, ApiResult, Runtime, emit},
     store::{Message, Phase, Task},
@@ -228,7 +228,9 @@ impl App {
 }
 
 async fn config_endpoint(State(state): State<App>) -> Json<Value> {
-    Json(json!({"needsCode": !state.config.access_code.is_empty(), "provider": "ollama"}))
+    Json(
+        json!({"needsCode": !state.config.access_code.is_empty(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
+    )
 }
 
 async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {

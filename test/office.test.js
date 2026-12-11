@@ -39,10 +39,14 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
+    assert.equal(req.url, '/v1/chat/completions');
+    assert.equal(req.headers.authorization, undefined);
+    assert.equal(body.model, 'gpt-6-luna');
+    assert.equal(body.store, false);
     calls.push(body);
     const system = body.messages[0].content;
     const input = body.messages.at(-1).content;
-    if (input === 'gagal Ollama' || (input.includes('Gagal khusus') && system.includes('Kamu GRÜN Mail'))) {
+    if (input === 'gagal Luna' || (input.includes('Gagal khusus') && system.includes('Kamu GRÜN Mail'))) {
       res.writeHead(404);
       res.end('Model not found');
       return;
@@ -63,7 +67,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       text = 'Ringkasan: Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan.\nTindak lanjut: Minta lampiran data booking kepada pengirim.';
     }
     if (system.includes('MODE PERENCANAAN')) {
-      assert.equal(body.format.type, 'object');
+      assert.equal(body.response_format.json_schema.schema.type, 'object');
       let plan = { action: 'reply', question: '', tasks: [] };
       if (input === 'Kapan?') plan = { action: 'clarify', question: 'Periode berapa?', tasks: [] };
       if (input.includes('koordinasi lintas')) plan = {
@@ -75,14 +79,14 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     if (system.includes('Rangkum hasil agen')) {
       const summary = JSON.parse(input);
       assert.equal(summary.results.length, 2);
-      assert.match(summary.results[0].result, /Draf triage|Ollama HTTP/);
+      assert.match(summary.results[0].result, /Draf triage|Luna HTTP/);
       text = 'Ringkasan Koordinator.';
     }
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-    const line = JSON.stringify({ message: { content: text } }) + '\n';
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const line = 'data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n';
     res.write(line.slice(0, 9));
     res.write(line.slice(9));
-    res.end(JSON.stringify({ done: true, prompt_eval_count: 4, eval_count: 5 }));
+    res.end('data: [DONE]\n\n');
   });
   const directory = await mkdtemp(join(tmpdir(), 'grun-office-test-'));
   // Rekaman dari backend Node.js yang tertinggal saat upgrade.
@@ -94,7 +98,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     status: { state: state('WORKING'), timestamp },
   };
   await writeFile(join(directory, legacyId + '.json'), JSON.stringify(legacy));
-  const ollamaPort = await listen(mock);
+  const lunaPort = await listen(mock);
   const port = await freePort();
   const root = fileURLToPath(new URL('..', import.meta.url));
   const executable = process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office';
@@ -102,7 +106,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const child = spawn(binary, [], {
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
-      LOCAL_LLM_URL: `http://127.0.0.1:${ollamaPort}`, ACCESS_CODE: 'test-secret',
+      GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
       RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '9' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -203,7 +207,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(stream, /"fromAgentId":"coordinator"/);
   assert.match(stream, /Ringkasan Koordinator/);
   assert.match(stream, /"done":true/);
-  const failed = (await submit('grun-mail', 'gagal Ollama')).result.task;
+  const failed = (await submit('grun-mail', 'gagal Luna')).result.task;
   assert.equal(failed.status.state, state('FAILED'));
   const recovered = JSON.parse(await readFile(join(directory, delegated.id + '.json'), 'utf8'));
   assert.equal(recovered.status.state, state('COMPLETED'));
