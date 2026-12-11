@@ -51,6 +51,82 @@ def main():
             f'return _handoff_page(request, "{BRAND}", "Membuka {BRAND}…", _LAUNCH_SCRIPT)')
     replace(desktop / "src/store/browser-tab-title.ts", "const APP_NAME = 'Hermes'",
             f"const APP_NAME = '{BRAND}'")
+    tab_title = desktop / "src/store/browser-tab-title.ts"
+    replace(tab_title, "import { normalizeProfileKey } from './profile'",
+            "import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel } from './profile'")
+    replace(tab_title,
+            "[$focusedStoredSessionId, $sessions, $sessionTiles, $workspaceOwnerLabels],\n  (focused, sessions, tiles) => {\n    if (!focused) {\n      return ''\n    }",
+            "[$focusedStoredSessionId, $sessions, $sessionTiles, $workspaceOwnerLabels, $activeGatewayProfile, $profiles],\n"
+            "  (focused, sessions, tiles, _labels, active, profiles) => {\n"
+            "    const label = (key?: string | null) => {\n"
+            "      const match = profiles.find(entry => normalizeProfileKey(entry.name) === normalizeProfileKey(key))\n"
+            "      return match?.display_name?.trim() ? profileLabel(match) : ''\n"
+            "    }\n"
+            "    if (!focused) return label(active)")
+    replace(tab_title, "      return ''\n    }\n\n    const caption",
+            "      return label(row?.profile ?? tile?.ownerProfile ?? active)\n    }\n\n    const caption")
+    replace(tab_title, "return caption === title && profile !== 'default' ? `${caption} — ${profile}` : caption",
+            "const room = label(row?.profile ?? tile?.ownerProfile ?? active)\n"
+            "    if (room) return caption.includes(room) ? caption : `${caption} — ${room}`\n"
+            "    return caption === title && profile !== 'default' ? `${caption} — ${profile}` : caption")
+    composer = desktop / "src/app/chat/composer/hooks/use-composer-placeholder.ts"
+    replace(composer, "import { $activeGatewayProfile } from '@/store/profile'",
+            "import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel } from '@/store/profile'")
+    replace(composer, "  const transition = useStore($backendTransitions)",
+            "  const rooms = useStore($profiles)\n"
+            "  const room = rooms.find(entry => normalizeProfileKey(entry.name) === normalizeProfileKey(profile ?? activeProfile))\n"
+            "  const roomPlaceholder = redesign && room?.display_name?.trim() ? `Ask ${profileLabel(room)}` : null\n"
+            "  const transition = useStore($backendTransitions)")
+    replace(composer, ": (newcomerPlaceholder ?? restingPlaceholder)",
+            ": (roomPlaceholder ?? newcomerPlaceholder ?? restingPlaceholder)")
+    profile_store = desktop / "src/store/profile.ts"
+    replace(profile_store,
+            "  if (connectionId === LOCAL_CONNECTION_ID) {\n    const key = normalizeProfileKey(profile ?? $newChatProfile.get())",
+            "  if (hostHas('tabStartupProfile')) return LOCAL_CONNECTION_ID\n\n"
+            "  if (connectionId === LOCAL_CONNECTION_ID) {\n    const key = normalizeProfileKey(profile ?? $newChatProfile.get())")
+    sessions = desktop / "src/app/session/hooks/use-session-actions/index.ts"
+    replace(sessions, "          $connection.get()?.mode !== 'remote' &&\n          $profiles.get().filter",
+            "          ($connection.get()?.mode !== 'remote' || window.hermesDesktop?.profile?.remember !== undefined) &&\n"
+            "          $profiles.get().filter")
+    canonical = desktop / "src/api/canonical-protocol.ts"
+    replace(canonical, "  private creates = new Map<string, string>()",
+            "  private grunSessionRoutes = new Map<string, string>()\n"
+            "  private creates = new Map<string, string>()")
+    replace(canonical,
+            "    const prepared = this.preparePayload(method, params)",
+            "    if ((method === 'prompt.submit' || method === 'session.resume' || method === 'session.activate') &&\n"
+            "        typeof params.session_id === 'string') {\n"
+            "      const owner = this.grunSessionRoutes.get(params.session_id)\n"
+            "      if (owner && (!params.profile || params.profile === 'default')) params = { ...params, profile: owner }\n"
+            "    }\n"
+            "    const prepared = this.preparePayload(method, params)")
+    replace(canonical,
+            "    if (method === 'session.resume' || method === 'session.create' || method === 'session.activate') { return this.snapshotResult(value, params.profile) }",
+            "    const room = canonicalProfile(params.profile)\n"
+            "    if (room === 'sales-marketing' || room === 'operations-performance') {\n"
+            "      const ids = method === 'session.active_list' && Array.isArray(value.sessions)\n"
+            "        ? value.sessions.map((session: { id?: unknown }) => session.id)\n"
+            "        : ['session.create', 'session.resume', 'session.activate'].includes(method)\n"
+            "          ? [value.session_id, value.stored_session_id] : []\n"
+            "      for (const id of ids) {\n"
+            "        if (typeof id !== 'string' || this.grunSessionRoutes.has(id)) continue\n"
+            "        if (this.grunSessionRoutes.size >= 2048) {\n"
+            "          const oldest = this.grunSessionRoutes.keys().next().value\n"
+            "          if (oldest) this.grunSessionRoutes.delete(oldest)\n"
+            "        }\n"
+            "        this.grunSessionRoutes.set(id, room)\n"
+            "      }\n"
+            "    }\n"
+            "    if (method === 'session.resume' || method === 'session.create' || method === 'session.activate') { return this.snapshotResult(value, params.profile) }")
+    agent_row = desktop / "src/app/chat/sidebar/portal/portal-agent-groups.tsx"
+    replace(agent_row, "import { $activeGatewayProfile } from '@/store/profile'",
+            "import { $activeGatewayProfile, selectProfile } from '@/store/profile'")
+    replace(agent_row, "            fallbackSummary={summary}\n            summary={collapsedRollup}",
+            "            fallbackSummary={summary}\n"
+            "            onOpen={['Sales & Marketing', 'Operations & Performance'].includes(agent.label)\n"
+            "              ? () => selectProfile(agent.targetProfile || agent.profile)\n"
+            "              : undefined}\n"
+            "            summary={collapsedRollup}")
     nav = desktop / "src/app/chat/sidebar/simplified-global-nav.tsx"
     replace(nav, '>Hermes Agent</span>', f'>{BRAND}</span>')
     replace(desktop / "src/i18n/en.ts", "appName: 'Hermes', // Update-status",

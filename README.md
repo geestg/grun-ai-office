@@ -197,13 +197,20 @@ Tag ini memasang konteks 65.536 token di sisi Ollama. Periksa kolom `CONTEXT` pa
 
 Untuk profil yang sudah dibuat, sesuaikan `model.default` ke tag khusus dan ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Pertahankan home dan token ruang yang sudah ada. Untuk profil Sales yang dibuat sebelum plugin ditambahkan, salin direktori `hermes/plugins/grun-report-evidence` ke subdirektori `plugins` dalam home Sales. Tambahkan `grun-report-evidence` ke `plugins.enabled`, atur `tools.tool_search.enabled` ke `"off"` agar skema alat tunggal tersedia langsung, lalu mulai ulang gateway profil Sales.
 
-Dari root GRÜN, jalankan launcher untuk masing-masing ruang melalui terminal terpisah:
+Jalankan **satu** launcher per laptop dari root GRÜN. Pakai kembali direktori state privat yang berisi kedua home agar riwayat, kredensial, dan token tetap tersedia. Untuk instalasi lama, hentikan gateway ruang yang masih berjalan sendiri sebelum memulai launcher bersama. Terapkan kembali patch branding dan build renderer sebelum upgrade.
 
 ```sh
-bash hermes/launch.sh "$HERMES_CHECKOUT" "$HOME/.local/share/grun-hermes" sales-marketing
-bash hermes/launch.sh "$HERMES_CHECKOUT" "$HOME/.local/share/grun-hermes" operations-performance
+# Asus, default Sales & Marketing, port 9120
+bash hermes/launch.sh "$HERMES_CHECKOUT" "$GRUN_HERMES_STATE" asus
+
+# Lenovo, default Operations & Performance, port 9121
+bash hermes/launch.sh "$HERMES_CHECKOUT" "$GRUN_HERMES_STATE" lenovo
 ```
 
-Setel `HERMES_CHECKOUT` ke path checkout upstream yang sudah dibangun. Buka tautan masuk di browser pada laptop yang menjalankan gateway. Listener hanya di loopback dan memakai port 9120 serta 9121. Tautan masuk sekali pakai bersifat lokal. Simpan home, token, OAuth, riwayat, dan laporan aktual di luar Git. Profil lokal berjalan di satu akun OS. Pisahkan akun OS untuk pengguna yang tidak boleh berbagi akses administratif ke kedua profil.
+Setel `HERMES_CHECKOUT` ke checkout upstream yang sudah dibangun dan `GRUN_HERMES_STATE` ke direktori privat yang dibuat oleh `configure.py`. Untuk state yang sudah ada, salin versi terkini plugin `grun-report-evidence` ke home Sales sebelum menjalankan launcher, termasuk ketika Sales menjadi profil kedua di Lenovo.
+
+Launcher mendaftarkan home ruang lain sebagai profil Hermes bawaan lewat symlink di bawah `profiles/` dan mengaktifkan gateway multiplex. Buka tautan masuk lokal sekali pakai, lalu pilih ruang dari daftar agen di sidebar Chats. Hermes menampilkan pesan koneksi apabila agen yang dipilih sedang tidak dilayani gateway. Kedua ruang tetap mempunyai home, riwayat, token MCP, dan izin Rust masing-masing. Dashboard loopback di satu akun OS memberikan akun tersebut akses ke kedua ruang.
+
+Verifikasi di perangkat Lenovo masih tertunda.
 
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.

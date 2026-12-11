@@ -3,7 +3,6 @@ import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import tempfile
 
 TOOL = "mcp__grun_reports__read_room_report"
@@ -29,7 +28,9 @@ def report_reply(result):
 def register(ctx):
     # Hermes can reload plugins mid-turn. The held output hook may come from
     # an older registration than the tool hook, so both use private turn files.
-    directory = Path(os.environ["HERMES_HOME"]) / "state" / f"grun-report-evidence-{os.getpid()}"
+    from hermes_constants import get_hermes_home
+
+    directory = get_hermes_home() / "state" / f"grun-report-evidence-{os.getpid()}"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def session_key(session_id):

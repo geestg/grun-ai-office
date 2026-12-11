@@ -1,10 +1,10 @@
 """Replay the observed ungrounded reply against the Rust sales fixture."""
 import json
-import os
 from pathlib import Path
 import runpy
 import sys
 import tempfile
+from types import SimpleNamespace
 
 plugin = runpy.run_path(str(Path("hermes/plugins/grun-report-evidence/__init__.py")))
 fixture = json.load(sys.stdin)
@@ -42,5 +42,5 @@ def check():
 
 
 with tempfile.TemporaryDirectory() as home:
-    os.environ["HERMES_HOME"] = home
+    sys.modules["hermes_constants"] = SimpleNamespace(get_hermes_home=lambda: Path(home))
     check()
