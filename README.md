@@ -162,3 +162,40 @@ Publikasi memerlukan dokumen Drive dengan bukti periode dan cakupan serta Conten
 ### Hasil benchmark model pilot
 
 Pada 9 Desember 2026, benchmark shell di laptop pilot mencatat hasil berikut. `qwen3.5:4b` dengan konteks 8192 menghasilkan 6,21 token/detik saat eval dan 26 token/detik saat prompt eval. Model dimuat dalam 8,8 detik dan menyisakan RAM bebas 0,7 GB. Sebagai pembanding, `qwen3.5:9b-q4_K_M` dengan konteks 4096 hanya menghasilkan 0,90 token/detik dan dimuat dalam 31,4 detik. Model 4B hampir tujuh kali lebih cepat meskipun memakai konteks dua kali lebih besar, sehingga demo pilot memakai `qwen3.5:4b`. Default `qwen3.5:9b-q4_K_M` pada `.env.example` tetap untuk host dengan memori lebih besar. Karena sisa RAM tipis, tutup aplikasi berat lain sebelum menjalankan agen atau penjadwal di laptop ini.
+
+## Integrasi Hermes Webapp (WIP)
+
+Build Webapp GRÜN, login lokal, reload, dan akses MCP → Rust dengan fixture sudah diuji. Uji chat Sales & Marketing dari browser sampai jawaban berbasis laporan Rust masih tertunda. Runtime Ollama pada uji Asus melaporkan konteks di bawah minimum Hermes, dan uji dengan konteks yang lebih besar mencapai batas waktu.
+
+Renderer menggunakan Hermes Webapp bawaan dari commit pada `hermes/config.example.yaml`. Tema GRÜN diterapkan dengan `python3 hermes/branding/apply.py LOKASI_HERMES`. Gunakan checkout Hermes terpisah. Pertahankan lisensi MIT upstream.
+
+Untuk checkout Hermes di Lenovo, clone `https://github.com/NousResearch/hermes-agent.git`, checkout SHA pada `hermes/config.example.yaml`, lalu jalankan patch branding dari repo GRÜN sebelum build.
+
+Dengan Node 26, Corepack, Python 3.14, dan uv, jalankan dari checkout Hermes:
+
+```sh
+corepack pnpm@12.15.0 install --frozen-lockfile --filter hermes...
+uv sync --locked --python 3.14 --no-dev --extra mcp --extra web
+node scripts/build/webapp.mjs --source "$PWD" --out "$PWD/apps/desktop/dist-webapp"
+```
+
+Dari root GRÜN, buat dua home lokal di direktori privat baru di luar checkout:
+
+```sh
+python3 hermes/configure.py "$HOME/.local/share/grun-hermes"
+```
+
+Muat variabel dari `rust.env` pada shell backend Rust. Jalankan Rust dengan `GRUN_HERMES_FIXTURE=1` untuk contoh sintetis kedua ruang. Untuk Sales & Marketing aktual, isi `GRUN_HERMES_SALES_REPORT_ID` dengan ID berkas hasil publikasi Sales & Marketing di folder AI Office dan gunakan konfigurasi OAuth perusahaan yang sudah disetujui. Rust memverifikasi folder, drive, dan kunci publikasi sebelum membuka teks. Endpoint Hermes hanya menerima permintaan baca dan memverifikasi token ruang untuk setiap permintaan. Operations & Performance memakai Morning Board sintetis.
+
+Hermes memerlukan konteks Ollama minimal 64.000 token. Profil meminta 65.536 token; pastikan runtime Ollama benar-benar dapat memuat konteks tersebut.
+
+Dari root GRÜN, jalankan launcher untuk masing-masing ruang melalui terminal terpisah:
+
+```sh
+bash hermes/launch.sh "$HERMES_CHECKOUT" "$HOME/.local/share/grun-hermes" sales-marketing
+bash hermes/launch.sh "$HERMES_CHECKOUT" "$HOME/.local/share/grun-hermes" operations-performance
+```
+
+Setel `HERMES_CHECKOUT` ke path checkout upstream yang sudah dibangun. Buka tautan masuk di browser pada laptop yang menjalankan gateway. Listener hanya di loopback dan memakai port 9120 serta 9121. Tautan masuk sekali pakai bersifat lokal. Simpan home, token, OAuth, riwayat, dan laporan aktual di luar Git. Profil lokal berjalan di satu akun OS. Pisahkan akun OS untuk pengguna yang tidak boleh berbagi akses administratif ke kedua profil.
+
+Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.

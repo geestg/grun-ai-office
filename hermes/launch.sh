@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 3 ]]; then
+    echo "Usage: $0 HERMES_CHECKOUT PRIVATE_STATE_DIR {sales-marketing|operations-performance}" >&2
+    exit 2
+fi
+case "$3" in
+    sales-marketing|operations-performance) ;;
+    *) echo "Unknown room: $3" >&2; exit 2 ;;
+esac
+
+upstream=$(realpath -- "$1")
+export HERMES_HOME
+HERMES_HOME=$(realpath -- "$2/$3")
+export HERMES_WEBAPP_DIST="$upstream/apps/desktop/dist-webapp"
+
+if [[ ! -f "$HERMES_HOME/config.yaml" || ! -f "$HERMES_WEBAPP_DIST/index.html" || ! -x "$upstream/.venv/bin/hermes" ]]; then
+    echo "Set up the room, Hermes Python environment, and Webapp renderer first." >&2
+    exit 1
+fi
+
+cd "$upstream"
+exec .venv/bin/hermes webapp --no-open --skip-build

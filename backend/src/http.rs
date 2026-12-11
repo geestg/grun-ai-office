@@ -57,6 +57,7 @@ pub fn app(config: Config, runtime: Runtime) -> Router {
     };
     let api = Router::new()
         .route("/config", get(config_endpoint))
+        .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))

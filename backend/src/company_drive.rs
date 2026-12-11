@@ -233,6 +233,50 @@ impl CompanyDrive {
         Ok(json!({ "account": self.account, "driveId": self.drive_id, "folderId": folder }))
     }
 
+    pub fn read_published(&self, id: &str) -> Result<(String, String, String)> {
+        ensure!(valid_id(id), "ID laporan tidak valid");
+        let folder = self.folder()?;
+        let path = format!("{API}/{id}");
+        let item = get(
+            &self.api(),
+            &path,
+            &[
+                ("supportsAllDrives", "true"),
+                (
+                    "fields",
+                    "id,name,driveId,mimeType,parents,webViewLink,appProperties,trashed",
+                ),
+            ],
+        )?
+        .json("membaca metadata laporan AI Office")?;
+        ensure!(
+            item["id"] == id
+                && item["driveId"] == self.drive_id
+                && item["mimeType"] == "text/plain"
+                && item["trashed"] == false
+                && item["parents"]
+                    .as_array()
+                    .is_some_and(|p| p.contains(&json!(folder)))
+                && item["appProperties"]["grunReportKey"]
+                    .as_str()
+                    .is_some_and(|key| key.starts_with("grun-sales-marketing-v1-")),
+            "Laporan tidak termasuk publikasi Sales & Marketing di folder AI Office"
+        );
+        let title = item["name"]
+            .as_str()
+            .context("Judul laporan tidak tersedia")?;
+        let link = item["webViewLink"]
+            .as_str()
+            .context("Tautan laporan tidak tersedia")?;
+        let bytes = get(
+            &self.api(),
+            &path,
+            &[("supportsAllDrives", "true"), ("alt", "media")],
+        )?
+        .checked("membaca isi laporan AI Office")?;
+        Ok((title.into(), link.into(), String::from_utf8(bytes)?))
+    }
+
     pub fn publish(&self, key: &str, title: &str, text: &str) -> Result<Value> {
         let target = self.preflight()?;
         let folder = checked_id(&target["folderId"])?;

@@ -1,5 +1,6 @@
 mod company_drive;
 mod config;
+mod hermes;
 mod http;
 mod ollama;
 mod planner;

@@ -1,0 +1,9 @@
+{
+  "upstream_commit": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+  "node_major": 26,
+  "pnpm_version": "12.15.0",
+  "model": "qwen3.5:4b",
+  "ollama_url": "http://127.0.0.1:11434/v1",
+  "rust_url": "http://127.0.0.1:3001",
+  "ollama_num_ctx": 65536
+}
