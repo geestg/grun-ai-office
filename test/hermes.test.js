@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -67,5 +67,12 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
     const payload = JSON.parse(JSON.parse(rpc).result.content[0].text);
     assert.equal(payload.room, room);
     assert.match(JSON.stringify(payload), new RegExp(expected));
+    if (room === 'sales-marketing') {
+      const check = spawnSync(process.env.PYTHON ?? 'python3', ['-B', 'test/hermes_report_evidence.py'], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+      });
+      assert.equal(check.status, 0, check.stderr || check.error?.message);
+    }
   }
 });

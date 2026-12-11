@@ -165,7 +165,7 @@ Pada 9 Desember 2026, benchmark shell di laptop pilot mencatat hasil berikut. `q
 
 ## Integrasi Hermes Webapp (WIP)
 
-Build Webapp GRÜN, login lokal, reload, dan akses MCP → Rust dengan fixture sudah diuji. Di Opera GX pada Asus, profil Sales & Marketing menjawab pesan sederhana dan membaca laporan Drive melalui MCP → Rust. Jawaban final menampilkan kedua total tayangan organik yang cocok dengan laporan, tautan sumber, status zona waktu Followers yang belum terverifikasi, dan rekonsiliasi Revenue yang parsial. Detail tambahan yang dibuat model di luar empat pemeriksaan ini belum menjadi bukti audit.
+Build Webapp GRÜN, login lokal, reload, dan akses MCP → Rust dengan fixture sudah diuji. Di Opera GX pada Asus, profil Sales & Marketing menjawab pesan sederhana dan membaca laporan Drive melalui MCP → Rust. Jawaban final menampilkan kedua total tayangan organik yang cocok dengan laporan, tautan sumber, status zona waktu Followers yang belum terverifikasi, dan rekonsiliasi Revenue yang parsial. Replay fixture menunjukkan bahwa klaim tambahan dari keluaran model bisa berbeda dari bukti Rust. Profil Sales & Marketing kini memasang plugin `grun-report-evidence`. Jika alat laporan dipanggil, plugin menahan jawaban model dan menampilkan isi serta tautan sumber dari hasil alat pada giliran yang sama. Jejak ini adalah pembacaan laporan melalui MCP → Rust, dengan status terbit yang sudah ada di Drive. Alur ini tidak membuat tugas induk atau anak Reporting Desk di Rust. Dua percobaan ulang di Opera GX lulus dalam 210 dan 116 detik setelah pengaman diperbaiki agar bukti tetap tersedia saat Hermes memuat ulang plugin.
 
 Renderer menggunakan Hermes Webapp bawaan dari commit pada `hermes/config.example.yaml`. Tema GRÜN diterapkan dengan `python3 hermes/branding/apply.py LOKASI_HERMES`. Gunakan checkout Hermes terpisah. Pertahankan lisensi MIT upstream.
 
@@ -195,7 +195,7 @@ ollama create grun-hermes-qwen3.5:4b -f hermes/Modelfile
 
 Tag ini memasang konteks 65.536 token di sisi Ollama. Periksa kolom `CONTEXT` pada `ollama ps` ketika Hermes sedang memakai model. Pada uji Asus, konfigurasi Hermes saja meminta 65.536 token tetapi Ollama memuat 4.096 token untuk tag dasar dan menolak giliran setelah alat membaca laporan.
 
-Untuk profil yang sudah dibuat, sesuaikan `model.default` ke tag khusus dan ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Pertahankan home dan token ruang yang sudah ada.
+Untuk profil yang sudah dibuat, sesuaikan `model.default` ke tag khusus dan ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Pertahankan home dan token ruang yang sudah ada. Untuk profil Sales yang dibuat sebelum plugin ditambahkan, salin direktori `hermes/plugins/grun-report-evidence` ke subdirektori `plugins` dalam home Sales. Tambahkan `grun-report-evidence` ke `plugins.enabled`, atur `tools.tool_search.enabled` ke `"off"` agar skema alat tunggal tersedia langsung, lalu mulai ulang gateway profil Sales.
 
 Dari root GRÜN, jalankan launcher untuk masing-masing ruang melalui terminal terpisah:
 

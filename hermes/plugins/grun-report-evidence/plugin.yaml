@@ -1,0 +1,7 @@
+name: grun-report-evidence
+version: 1.0.0
+description: Render the Sales room report directly from the current turn's Rust evidence
+provides_hooks:
+  - transform_tool_result
+  - transform_llm_output
+  - on_session_end

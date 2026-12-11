@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import sys
 
 REPO = Path(__file__).resolve().parent.parent
@@ -45,6 +46,12 @@ def main():
                         "GRUN_HERMES_RUST_URL": shared["rust_url"]},
             }},
         }
+        if room == "sales-marketing":
+            plugin = "grun-report-evidence"
+            shutil.copytree(REPO / "hermes/plugins" / plugin, home / "plugins" / plugin,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            cfg["plugins"] = {"enabled": [plugin]}
+            cfg["tools"] = {"tool_search": {"enabled": "off"}}
         write_new(home / "config.yaml", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
         write_new(home / "SOUL.md", f"# {info['label']}\n\n{info['soul']}\n")
     write_new(state / "rust.env", "\n".join(rust) + "\n")
