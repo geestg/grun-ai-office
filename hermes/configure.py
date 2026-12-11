@@ -37,7 +37,7 @@ def main():
             "model": {"provider": "custom", "default": shared["model"], "base_url": shared["ollama_url"],
                       "ollama_num_ctx": shared["ollama_num_ctx"]},
             "webapp": {"enabled": True, "host": "127.0.0.1", "port": info["webapp_port"]},
-            "platform_toolsets": {p: ["mcp"] for p in ("cli", "api_server", "webapp")},
+            "platform_toolsets": {p: ["grun_reports"] for p in ("cli", "api_server", "webapp")},
             "mcp_servers": {"grun_reports": {
                 "command": sys.executable,
                 "args": [str(REPO / "hermes/report_mcp.py")],

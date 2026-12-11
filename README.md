@@ -165,7 +165,7 @@ Pada 9 Desember 2026, benchmark shell di laptop pilot mencatat hasil berikut. `q
 
 ## Integrasi Hermes Webapp (WIP)
 
-Build Webapp GRÜN, login lokal, reload, dan akses MCP → Rust dengan fixture sudah diuji. Uji chat Sales & Marketing dari browser sampai jawaban berbasis laporan Rust masih tertunda. Runtime Ollama pada uji Asus melaporkan konteks di bawah minimum Hermes, dan uji dengan konteks yang lebih besar mencapai batas waktu.
+Build Webapp GRÜN, login lokal, reload, dan akses MCP → Rust dengan fixture sudah diuji. Di Opera GX pada Asus, profil Sales & Marketing menjawab pesan sederhana dan membaca laporan Drive melalui MCP → Rust. Jawaban final menampilkan kedua total tayangan organik yang cocok dengan laporan, tautan sumber, status zona waktu Followers yang belum terverifikasi, dan rekonsiliasi Revenue yang parsial. Detail tambahan yang dibuat model di luar empat pemeriksaan ini belum menjadi bukti audit.
 
 Renderer menggunakan Hermes Webapp bawaan dari commit pada `hermes/config.example.yaml`. Tema GRÜN diterapkan dengan `python3 hermes/branding/apply.py LOKASI_HERMES`. Gunakan checkout Hermes terpisah. Pertahankan lisensi MIT upstream.
 
@@ -187,7 +187,15 @@ python3 hermes/configure.py "$HOME/.local/share/grun-hermes"
 
 Muat variabel dari `rust.env` pada shell backend Rust. Jalankan Rust dengan `GRUN_HERMES_FIXTURE=1` untuk contoh sintetis kedua ruang. Untuk Sales & Marketing aktual, isi `GRUN_HERMES_SALES_REPORT_ID` dengan ID berkas hasil publikasi Sales & Marketing di folder AI Office dan gunakan konfigurasi OAuth perusahaan yang sudah disetujui. Rust memverifikasi folder, drive, dan kunci publikasi sebelum membuka teks. Endpoint Hermes hanya menerima permintaan baca dan memverifikasi token ruang untuk setiap permintaan. Operations & Performance memakai Morning Board sintetis.
 
-Hermes memerlukan konteks Ollama minimal 64.000 token. Profil meminta 65.536 token; pastikan runtime Ollama benar-benar dapat memuat konteks tersebut.
+Hermes memerlukan konteks Ollama minimal 64.000 token. Buat tag khusus untuk kedua profil dari model dasar yang sudah terpasang:
+
+```sh
+ollama create grun-hermes-qwen3.5:4b -f hermes/Modelfile
+```
+
+Tag ini memasang konteks 65.536 token di sisi Ollama. Periksa kolom `CONTEXT` pada `ollama ps` ketika Hermes sedang memakai model. Pada uji Asus, konfigurasi Hermes saja meminta 65.536 token tetapi Ollama memuat 4.096 token untuk tag dasar dan menolak giliran setelah alat membaca laporan.
+
+Untuk profil yang sudah dibuat, sesuaikan `model.default` ke tag khusus dan ubah daftar di `platform_toolsets` dari `mcp` ke `grun_reports` di setiap profil Hermes lokal. Pertahankan home dan token ruang yang sudah ada.
 
 Dari root GRÜN, jalankan launcher untuk masing-masing ruang melalui terminal terpisah:
 
