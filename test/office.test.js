@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { AGENTS, DIVISIONS, agentById, discoverAgents } from '../shared/roster.js';
-import { parsePlan } from '../server/delegate.js';
-import { TaskStore, state } from '../server/tasks.js';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AGENTS, DIVISIONS, discoverAgents } from '../shared/roster.js';
+const state = (name) => `TASK_STATE_${name}`;
 import { renderMarkdown } from '../src/md.js';
 
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -18,15 +18,12 @@ const freePort = async () => {
   return port;
 };
 
-test('Roster, direktori skill, dan validasi sasaran delegasi', () => {
-  assert.equal(AGENTS.length, 8);
+test('Roster dan direktori skill GRÜN memuat Reporting Desk', () => {
+  assert.equal(AGENTS.length, 9);
   assert.equal(DIVISIONS.length, 6);
   assert.equal(AGENTS.filter((agent) => agent.leader).length, 1);
   assert.deepEqual(discoverAgents('inbox').map((agent) => agent.id), ['grun-mail']);
-  const tasks = ['unknown', 'coordinator', 'grun-mail', 'grun-mail', 'social-media'].map((target) => ({ target, brief: 'Analisis' }));
-  assert.deepEqual(parsePlan(JSON.stringify({ action: 'delegate', tasks }), agentById('coordinator')).tasks.map((task) => task.target),
-    ['grun-mail', 'social-media']);
-  assert.equal(parsePlan('invalid', agentById('coordinator')), null);
+  assert.deepEqual(discoverAgents('company-reporting').map((agent) => agent.id), ['reporting-desk']);
 });
 
 test('Chat menampilkan konten pihak ketiga dengan aman', () => {
@@ -42,10 +39,14 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
+    assert.equal(req.url, '/v1/chat/completions');
+    assert.equal(req.headers.authorization, undefined);
+    assert.equal(body.model, 'gpt-6-luna');
+    assert.equal(body.store, false);
     calls.push(body);
     const system = body.messages[0].content;
     const input = body.messages.at(-1).content;
-    if (input === 'gagal Ollama' || (input.includes('Gagal khusus') && system.includes('Kamu GRÜN Mail'))) {
+    if (input === 'gagal Luna' || (input.includes('Gagal khusus') && system.includes('Kamu GRÜN Mail'))) {
       res.writeHead(404);
       res.end('Model not found');
       return;
@@ -56,8 +57,17 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       return;
     }
     let text = system.includes('Kamu GRÜN Mail') ? 'Draf triage dari GRÜN Mail.' : 'Jawaban terverifikasi dari fixture.';
+    if (input.includes('Email sintetis untuk uji tenggat booking')) {
+      assert.match(system, /pertahankan tenggat persis/);
+      assert.match(system, /hanya dengan dua bagian singkat: Ringkasan dan Tindak lanjut/);
+      assert.match(system, /daftar opsi, atau tindakan lain di bagian mana pun/);
+      assert.doesNotMatch(system, /Nyatakan sumber, periode, asumsi/);
+      assert.match(input, /Kirim rekap booking pukul 15\.00 WITA/);
+      assert.match(input, /Data booking belum dilampirkan/);
+      text = 'Ringkasan: Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan.\nTindak lanjut: Minta lampiran data booking kepada pengirim.';
+    }
     if (system.includes('MODE PERENCANAAN')) {
-      assert.equal(body.format.type, 'object');
+      assert.equal(body.response_format.json_schema.schema.type, 'object');
       let plan = { action: 'reply', question: '', tasks: [] };
       if (input === 'Kapan?') plan = { action: 'clarify', question: 'Periode berapa?', tasks: [] };
       if (input.includes('koordinasi lintas')) plan = {
@@ -69,22 +79,34 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     if (system.includes('Rangkum hasil agen')) {
       const summary = JSON.parse(input);
       assert.equal(summary.results.length, 2);
-      assert.match(summary.results[0].result, /Draf triage|Ollama HTTP/);
+      assert.match(summary.results[0].result, /Draf triage|Luna HTTP/);
       text = 'Ringkasan Koordinator.';
     }
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-    const line = JSON.stringify({ message: { content: text } }) + '\n';
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const line = 'data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n';
     res.write(line.slice(0, 9));
     res.write(line.slice(9));
-    res.end(JSON.stringify({ done: true, prompt_eval_count: 4, eval_count: 5 }));
+    res.end('data: [DONE]\n\n');
   });
   const directory = await mkdtemp(join(tmpdir(), 'grun-office-test-'));
-  const ollamaPort = await listen(mock);
+  // Rekaman dari backend Node.js yang tertinggal saat upgrade.
+  const legacyId = '8a12f381-debc-499f-80c3-7f4b9d354983';
+  const timestamp = '2026-12-01T10:00:00.000Z';
+  const legacy = {
+    id: legacyId, contextId: 'legacy-context', history: [], artifacts: [],
+    metadata: { agentId: 'coordinator', rootTaskId: legacyId, createdAt: timestamp },
+    status: { state: state('WORKING'), timestamp },
+  };
+  await writeFile(join(directory, legacyId + '.json'), JSON.stringify(legacy));
+  const lunaPort = await listen(mock);
   const port = await freePort();
-  const child = spawn(process.execPath, ['server/index.js'], {
-    cwd: new URL('..', import.meta.url),
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const executable = process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office';
+  const binary = resolve(root, process.env.CARGO_TARGET_DIR || 'backend/target', 'debug', executable);
+  const child = spawn(binary, [], {
+    cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
-      LOCAL_LLM_URL: `http://127.0.0.1:${ollamaPort}`, ACCESS_CODE: 'test-secret',
+      GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
       RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '9' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -101,7 +123,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const base = `http://127.0.0.1:${port}`;
   for (let attempt = 0; ; attempt++) {
     if (await fetch(base + '/api/config').then((response) => response.ok, () => false)) break;
-    if (attempt === 99) throw new Error(logs);
+    if (attempt === 150) throw new Error(logs);
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer test-secret', 'A2A-Version': '1.0' };
@@ -117,6 +139,17 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   });
   const chat = (agentId, content) => post('/api/chat', { agentId, messages: [{ role: 'user', content }] });
 
+  for (const [slug, brand] of [['grun-resorts', 'GRÜN Resorts'], ['stilt-studios', 'Stilt Studios']]) {
+    const report = await fetch(base + '/api/pilot/linkedin/' + slug);
+    assert.equal(report.status, 200);
+    assert.match(report.headers.get('content-type'), /text\/html/);
+    const html = await report.text();
+    assert.ok(html.includes('<h1>' + brand + '</h1>'));
+    assert.ok(html.includes('Fixture sintetis'));
+    assert.ok(html.includes('(inklusif, UTC)'));
+  }
+  assert.equal((await fetch(base + '/api/pilot/linkedin/unknown')).status, 404);
+
   assert.equal((await fetch(base + '/api/verify')).status, 401);
   assert.equal((await fetch(base + '/api/verify', { headers })).status, 200);
   assert.equal((await fetch(base + '/api/config', { headers: { Origin: 'https://foreign.example' } })).status, 403);
@@ -126,6 +159,11 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const registry = await fetch(base + '/api/agents?skill=mail-triage').then((response) => response.json());
   assert.equal(registry.agents[0].id, 'grun-mail');
   assert.equal((await rpc('coordinator', 'GetTask', {}, { ...headers, 'A2A-Version': '0.3' })).error.code, -32009);
+
+  const migrated = (await rpc('coordinator', 'GetTask', { id: legacyId })).result;
+  assert.equal(migrated.status.state, state('FAILED'));
+  assert.match(migrated.status.message.parts[0].text, /Server berhenti/);
+  assert.equal(migrated.contextId, legacy.contextId);
 
   const delegated = (await submit('coordinator', 'Tolong koordinasi lintas untuk Social dan Mail.')).result.task;
   assert.equal(delegated.status.state, state('COMPLETED'));
@@ -139,8 +177,22 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.equal(partial.status.state, state('COMPLETED'));
   assert.equal(partial.metadata.partial, true);
 
-  const handed = (await submit('social-media', '/handoff mail-triage Triage email ini')).result.task;
-  assert.match(handed.artifacts[0].parts[0].text, /Draf triage/);
+  const handed = (await submit('coordinator', [
+    '/handoff mail-triage Ringkas email ini dan beri tepat satu tindak lanjut.',
+    'Email sintetis untuk uji tenggat booking.',
+    'Kirim rekap booking pukul 15.00 WITA.',
+    'Data booking belum dilampirkan.',
+  ].join('\n'))).result.task;
+  assert.equal(handed.status.state, state('COMPLETED'));
+  const mailResult = handed.artifacts[0].parts[0].text;
+  assert.match(mailResult, /Tenggat kirim rekap: 15\.00 WITA/);
+  assert.match(mailResult, /Data booking belum dilampirkan/);
+  const mailChildren = (await rpc('grun-mail', 'ListTasks', { contextId: handed.contextId })).result.tasks;
+  assert.equal(mailChildren.length, 1);
+  assert.equal(mailChildren[0].metadata.parentTaskId, handed.id);
+  assert.equal(mailChildren[0].metadata.fromAgentId, 'coordinator');
+  assert.equal(mailChildren[0].status.state, state('COMPLETED'));
+  assert.equal(mailChildren[0].artifacts[0].parts[0].text, mailResult);
   const waiting = (await submit('coordinator', 'Kapan?')).result.task;
   assert.equal(waiting.status.state, state('INPUT_REQUIRED'));
   const continued = (await submit('coordinator', 'November', { task: waiting })).result.task;
@@ -155,9 +207,9 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(stream, /"fromAgentId":"coordinator"/);
   assert.match(stream, /Ringkasan Koordinator/);
   assert.match(stream, /"done":true/);
-  const failed = (await submit('grun-mail', 'gagal Ollama')).result.task;
+  const failed = (await submit('grun-mail', 'gagal Luna')).result.task;
   assert.equal(failed.status.state, state('FAILED'));
-  const recovered = new TaskStore(directory).records.get(delegated.id);
+  const recovered = JSON.parse(await readFile(join(directory, delegated.id + '.json'), 'utf8'));
   assert.equal(recovered.status.state, state('COMPLETED'));
   assert.ok(calls.length >= 12);
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());

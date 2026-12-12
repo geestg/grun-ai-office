@@ -1,0 +1,11 @@
+{
+  "upstream_commit": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+  "node_major": 26,
+  "pnpm_version": "12.15.0",
+  "model": {
+    "provider": "openai-api",
+    "default": "gpt-6-luna",
+    "base_url": "https://api.openai.com/v1"
+  },
+  "rust_url": "http://127.0.0.1:3001"
+}

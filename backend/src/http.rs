@@ -1,0 +1,529 @@
+use crate::{
+    config::Config,
+    luna::ChatMessage,
+    roster::{self, Agent},
+    runtime::{ApiError, ApiResult, Runtime, emit},
+    store::{Message, Phase, Task},
+};
+use axum::{
+    Json, Router,
+    extract::{
+        ConnectInfo, DefaultBodyLimit, Path, Query, Request, State, rejection::JsonRejection,
+    },
+    http::{HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{
+        Html, IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use chrono::{FixedOffset, NaiveDate, Utc};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, VecDeque},
+    convert::Infallible,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::sync::mpsc;
+use tokio_stream::{StreamExt, wrappers::ReceiverStream};
+use tower_http::services::{ServeDir, ServeFile};
+
+#[derive(Clone)]
+struct App {
+    config: Arc<Config>,
+    runtime: Arc<Runtime>,
+    limits: Arc<Mutex<Limits>>,
+}
+
+struct Limits {
+    visits: HashMap<IpAddr, VecDeque<Instant>>,
+    prune_at: Instant,
+    daily: Option<(NaiveDate, usize)>,
+}
+
+pub fn app(config: Config, runtime: Runtime) -> Router {
+    let state = App {
+        config: Arc::new(config),
+        runtime: Arc::new(runtime),
+        limits: Arc::new(Mutex::new(Limits {
+            visits: HashMap::new(),
+            prune_at: Instant::now(),
+            daily: None,
+        })),
+    };
+    let api = Router::new()
+        .route("/config", get(config_endpoint))
+        .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
+        .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
+        .route("/verify", get(verify))
+        .route("/chat", post(chat))
+        .route("/agents", get(agents))
+        .route("/a2a/{agent}/agent-card.json", get(card))
+        .route("/a2a/{agent}", post(rpc))
+        .fallback(|| async { error(StatusCode::NOT_FOUND, "Endpoint tidak ditemukan.") });
+    Router::new()
+        .nest("/api", api)
+        .route("/.well-known/agent-card.json", get(coordinator_card))
+        .nest(
+            "/.well-known",
+            Router::new().fallback(|| async {
+                error(StatusCode::NOT_FOUND, "Dokumen discovery tidak ditemukan.")
+            }),
+        )
+        .fallback_service(ServeDir::new("dist").fallback(ServeFile::new("dist/index.html")))
+        .layer(DefaultBodyLimit::max(100 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), check_origin))
+        .with_state(state)
+}
+
+async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
+    use grun_ai_office::{linkedin_export, linkedin_report};
+
+    let Some(index) = linkedin_report::PAGES
+        .iter()
+        .position(|page| page.2 == brand)
+    else {
+        return error(StatusCode::NOT_FOUND, "Laporan pilot tidak ditemukan.");
+    };
+    let reports = linkedin_export::demo()
+        .and_then(|snapshot| Ok(serde_json::from_value(snapshot)?))
+        .and_then(|snapshot| linkedin_report::render_reports(&snapshot));
+    match reports {
+        Ok(reports) => {
+            Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
+        }
+        Err(_) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Fixture laporan pilot tidak valid.",
+        ),
+    }
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({"error": message}))).into_response()
+}
+
+async fn check_origin(State(state): State<App>, request: Request, next: Next) -> Response {
+    let allowed = request.headers().get("origin").is_none_or(|header| {
+        header
+            .to_str()
+            .is_ok_and(|origin| state.config.origins.contains(origin))
+    });
+    let mut response = if allowed {
+        next.run(request).await
+    } else {
+        error(StatusCode::FORBIDDEN, "Origin ditolak.")
+    };
+    response.headers_mut().insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+        .headers_mut()
+        .insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    response
+}
+
+impl App {
+    fn authorization_error(&self, headers: &HeaderMap) -> Option<Response> {
+        let stored = &self.config.access_code;
+        if stored.is_empty() {
+            return None;
+        }
+        let bearer = headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+            .map(|(_, token)| token);
+        let token = headers
+            .get("x-access-code")
+            .and_then(|value| value.to_str().ok())
+            .filter(|token| !token.is_empty())
+            .or(bearer)
+            .unwrap_or_default();
+        if bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
+            return None;
+        }
+        let mut response = error(
+            StatusCode::UNAUTHORIZED,
+            "Kode akses salah atau belum diisi.",
+        );
+        response
+            .headers_mut()
+            .insert("www-authenticate", HeaderValue::from_static("Bearer"));
+        Some(response)
+    }
+
+    fn rate_error(&self, ip: IpAddr) -> Option<Response> {
+        let now = Instant::now();
+        let minute = Duration::from_secs(60);
+        let mut limits = self.limits.lock().expect("mutex batas penggunaan");
+        if now >= limits.prune_at {
+            limits.visits.retain(|_, visits| {
+                visits
+                    .back()
+                    .is_some_and(|time| now.duration_since(*time) < minute)
+            });
+            limits.prune_at = now + Duration::from_secs(300);
+        }
+        let visits = limits.visits.entry(ip).or_default();
+        while visits
+            .front()
+            .is_some_and(|time| now.duration_since(*time) >= minute)
+        {
+            visits.pop_front();
+        }
+        if visits.len() >= self.config.rate_limit {
+            return Some(error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Terlalu cepat. Tunggu sebentar lalu coba lagi.",
+            ));
+        }
+        visits.push_back(now);
+        None
+    }
+
+    fn daily_error(&self) -> Option<Response> {
+        let today = Utc::now()
+            .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
+            .date_naive();
+        let mut limits = self.limits.lock().expect("mutex batas penggunaan");
+        let (day, count) = limits.daily.get_or_insert((today, 0));
+        if *day != today {
+            (*day, *count) = (today, 0);
+        }
+        if *count >= self.config.daily_limit {
+            return Some(error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Batas pemakaian harian tercapai. Coba lagi besok.",
+            ));
+        }
+        *count += 1;
+        None
+    }
+
+    fn agent_card(&self, agent: &Agent) -> Value {
+        let mut card = json!({
+            "name": agent.name, "description": agent.focus, "version": "1.0.0",
+            "provider": { "organization": roster::office_name(), "url": self.config.public_url },
+            "supportedInterfaces": [{ "url": format!("{}/api/a2a/{}", self.config.public_url, agent.id),
+                "protocolBinding": "JSONRPC", "protocolVersion": "1.0" }],
+            "capabilities": {}, "defaultInputModes": ["text/plain"], "defaultOutputModes": ["text/plain"],
+            "skills": agent.skills.iter().map(|skill| json!({
+                "id": skill.id, "name": skill.name, "tags": skill.tags, "description": agent.focus, "examples": agent.quick,
+            })).collect::<Vec<_>>()
+        });
+        if !self.config.access_code.is_empty() {
+            card["securitySchemes"] =
+                json!({ "token": { "httpAuthSecurityScheme": { "scheme": "Bearer" } } });
+            card["securityRequirements"] = json!([{ "schemes": { "token": { "list": [] } } }]);
+        }
+        card
+    }
+}
+
+async fn config_endpoint(State(state): State<App>) -> Json<Value> {
+    Json(
+        json!({"needsCode": !state.config.access_code.is_empty(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
+    )
+}
+
+async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {
+    state
+        .authorization_error(&headers)
+        .unwrap_or_else(|| Json(json!({"ok": true})).into_response())
+}
+
+async fn card(State(state): State<App>, Path(agent): Path<String>) -> Response {
+    match roster::find(&agent) {
+        Some(agent) => Json(state.agent_card(agent)).into_response(),
+        None => error(StatusCode::NOT_FOUND, "Agen tidak ditemukan."),
+    }
+}
+
+async fn coordinator_card(State(state): State<App>) -> Response {
+    card(State(state), Path("coordinator".into())).await
+}
+
+async fn agents(
+    State(state): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Json<Value> {
+    let skill = query
+        .get("skill")
+        .map_or("", String::as_str)
+        .chars()
+        .take(100)
+        .collect::<String>();
+    let agents = roster::discover(&skill)
+        .map(|agent| {
+            json!({
+                "id": agent.id, "division": agent.division, "card": state.agent_card(agent),
+            })
+        })
+        .collect::<Vec<_>>();
+    Json(json!({ "agents": agents }))
+}
+
+fn body_error(rejection: JsonRejection) -> Response {
+    let status = if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        StatusCode::PAYLOAD_TOO_LARGE
+    } else {
+        StatusCode::BAD_REQUEST
+    };
+    error(status, "Format permintaan tidak valid atau terlalu besar.")
+}
+
+fn clean_messages(raw: &Value) -> Vec<ChatMessage> {
+    let Some(raw) = raw.as_array() else {
+        return Vec::new();
+    };
+    let mut messages = raw
+        .iter()
+        .rev()
+        .filter_map(|item| {
+            let role = item["role"].as_str()?;
+            let text = item["content"].as_str()?.trim();
+            (!text.is_empty() && matches!(role, "user" | "assistant"))
+                .then(|| ChatMessage::new(role, text.chars().take(4000).collect()))
+        })
+        .take(20)
+        .collect::<Vec<_>>();
+    while messages.last().is_some_and(|m| m.role != "user") {
+        messages.pop();
+    }
+    messages.reverse();
+    messages
+}
+
+async fn chat(
+    State(state): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    if let Some(response) = state
+        .authorization_error(&headers)
+        .or_else(|| state.rate_error(peer.ip()))
+    {
+        return response;
+    }
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(cause) => return body_error(cause),
+    };
+    let Some(agent) = body["agentId"].as_str().and_then(roster::find) else {
+        return error(StatusCode::BAD_REQUEST, "Agen tidak ditemukan.");
+    };
+    let messages = clean_messages(&body["messages"]);
+    let Some(last) = messages.last().filter(|m| m.role == "user") else {
+        return error(StatusCode::BAD_REQUEST, "Pesan kosong.");
+    };
+    let mut message = Message::new("ROLE_USER", last.content.clone());
+    if let Some(id) = body.get("taskId") {
+        let Some(text) = id.as_str().filter(|text| text.chars().count() <= 128) else {
+            return error(StatusCode::BAD_REQUEST, "ID tugas tidak valid.");
+        };
+        if !text.is_empty() {
+            message.task_id = Some(text.into());
+        }
+    }
+    if let Some(response) = state.daily_error() {
+        return response;
+    }
+    let (tx, rx) = mpsc::channel(32);
+    let events = Some(tx);
+    let task = match state
+        .runtime
+        .submit(agent, message, Some(messages), events.clone())
+    {
+        Ok(task) => task,
+        Err(ApiError(code, text)) => {
+            return error(
+                match code {
+                    -32001 => StatusCode::NOT_FOUND,
+                    -32602 => StatusCode::CONFLICT,
+                    _ => StatusCode::SERVICE_UNAVAILABLE,
+                },
+                text,
+            );
+        }
+    };
+    tokio::spawn(async move {
+        let value = match task.done.await {
+            Ok(Ok(task)) if matches!(task.status.state, Phase::Failed | Phase::Canceled) => {
+                json!({"error": task.output()})
+            }
+            Ok(Ok(_)) => json!({"done": true}),
+            _ => json!({"error": "Status tugas tidak dapat disimpan atau dipulihkan."}),
+        };
+        emit(&events, value).await;
+    });
+    let stream = ReceiverStream::new(rx)
+        .map(|value| Ok::<_, Infallible>(Event::default().data(value.to_string())));
+    let mut response = Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response();
+    response.headers_mut().insert(
+        "cache-control",
+        HeaderValue::from_static("no-cache, no-transform"),
+    );
+    response
+        .headers_mut()
+        .insert("x-accel-buffering", HeaderValue::from_static("no"));
+    response
+}
+
+async fn rpc(
+    State(state): State<App>,
+    Path(agent): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    if let Some(response) = state
+        .authorization_error(&headers)
+        .or_else(|| state.rate_error(peer.ip()))
+    {
+        return response;
+    }
+    let Some(agent) = roster::find(&agent) else {
+        return error(StatusCode::NOT_FOUND, "Agen tidak ditemukan.");
+    };
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(cause) => return body_error(cause),
+    };
+    let id = body["id"]
+        .as_str()
+        .map(|_| &body["id"])
+        .or_else(|| body["id"].is_number().then_some(&body["id"]));
+    let reply = |result: ApiResult<Value>| {
+        Json(match result {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err(ApiError(code, message)) => {
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+            }
+        })
+        .into_response()
+    };
+    let Some(method) = body["method"]
+        .as_str()
+        .filter(|_| body["jsonrpc"] == "2.0" && id.is_some())
+    else {
+        return reply(Err(ApiError(-32600, "Permintaan JSON-RPC tidak valid.")));
+    };
+    let version = headers
+        .get("a2a-version")
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| query.get("A2A-Version").map(String::as_str));
+    if version != Some("1.0") {
+        return reply(Err(ApiError(-32009, "Gunakan header A2A-Version: 1.0.")));
+    }
+    let defaults = json!({});
+    let params = body.get("params").unwrap_or(&defaults);
+    if !params.is_object() {
+        return reply(Err(ApiError(-32602, "params harus objek.")));
+    }
+    if method == "SendMessage" {
+        if params["configuration"]
+            .get("pushNotificationConfig")
+            .is_some_and(|config| !config.is_null())
+        {
+            return reply(Err(ApiError(-32003, "Push notifications tidak tersedia.")));
+        }
+        let message = match serde_json::from_value::<Message>(params["message"].clone()) {
+            Ok(message) if message.valid_user_message() => message,
+            _ => {
+                return reply(Err(ApiError(
+                    -32602,
+                    "Kirim messageId, role ROLE_USER, dan parts teks hingga 4.000 karakter.",
+                )));
+            }
+        };
+        if let Some(response) = state.daily_error() {
+            return response;
+        }
+        let task = match state.runtime.submit(agent, message, None, None) {
+            Ok(task) => task,
+            Err(cause) => return reply(Err(cause)),
+        };
+        if params["configuration"]["returnImmediately"] == true {
+            return reply(Ok(json!({"task": task.task})));
+        }
+        return reply(
+            task.done
+                .await
+                .map_err(|_| ApiError(-32603, "Pemrosesan permintaan gagal."))
+                .and_then(|result| result)
+                .map(|task| json!({"task": task})),
+        );
+    }
+
+    let history = params["historyLength"].as_u64().unwrap_or_default().min(19) as usize;
+    let task_id = params["id"].as_str().unwrap_or_default();
+    let runtime = state.runtime;
+    let response = match method {
+        "GetTask" => runtime
+            .get(&agent.id, task_id)
+            .map(|task| response_task(task, history)),
+        "CancelTask" => runtime.cancel(&agent.id, task_id).map(|task| json!(task)),
+        "ListTasks" => list_tasks(&runtime, agent, params, history),
+        _ => Err(ApiError(-32601, "Metode tidak didukung.")),
+    };
+    reply(response)
+}
+
+fn response_task(mut task: Task, count: usize) -> Value {
+    task.history
+        .drain(..task.history.len().saturating_sub(count));
+    let mut value = json!(task);
+    if count == 0 {
+        value
+            .as_object_mut()
+            .expect("tugas berupa objek")
+            .remove("history");
+    }
+    value
+}
+
+fn list_tasks(
+    runtime: &Runtime,
+    agent: &Agent,
+    params: &Value,
+    history: usize,
+) -> ApiResult<Value> {
+    let keys = runtime.list(&agent.id, params)?;
+    let size = params["pageSize"].as_u64().unwrap_or(25).clamp(1, 100) as usize;
+    let cursor = match params["pageToken"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+    {
+        Some(token) => {
+            keys.iter()
+                .position(|(_, id)| id == token)
+                .ok_or(ApiError(-32602, "pageToken tidak valid."))?
+                + 1
+        }
+        None => 0,
+    };
+    let end = cursor.saturating_add(size).min(keys.len());
+    let items = keys[cursor..end]
+        .iter()
+        .map(|(_, id)| {
+            runtime
+                .get(&agent.id, id)
+                .map(|task| response_task(task, history))
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+    Ok(json!({
+        "tasks": items, "totalSize": keys.len(), "pageSize": size,
+        "nextPageToken": if end < keys.len() { &keys[end - 1].1 } else { "" },
+    }))
+}
