@@ -202,6 +202,19 @@ Launcher mendaftarkan home ruang lain sebagai profil Hermes bawaan lewat symlink
 
 Pada Asus, Opera GX membuka profil Sales & Marketing di port 9120. `gpt-6-luna` menjawab `SIAP` dan satu panggilan `read_room_report` menampilkan laporan sintetis melalui Rust. Uji memblokir akses ke port Ollama untuk gateway dan backend fixture. Launcher menampilkan status belum dikonfigurasi untuk Operations yang belum memiliki key.
 
+### Bukti uji Sales & Marketing dengan fixture
+
+Di chat baru Opera GX pada port 9120, pertanyaan uji berbunyi “Berapa tayangan organik tiap merek pada laporan Sales 1–3 Desember? Sebutkan sumbernya dan status rekonsiliasi Revenue.” Jejak Hermes mencatat model efektif `openai-api: gpt-6-luna`. Kedua jawaban menampilkan Merek A **12** dan Merek B **8** tayangan organik untuk 1–3 Desember 2026 UTC, sumber **Fixture sintetis**, serta rekonsiliasi **Revenue parsial**.
+
+| Uji | Waktu hingga jawaban tampil | Permintaan tool Luna | Pembacaan Rust yang terukur |
+| --- | --- | --- | --- |
+| Awal | 14,1 detik | 2 × `read_room_report` | Log Rust awal hanya mencatat startup. Hermes mencatat hasil tersedia untuk kedua panggilan. |
+| Satu pengulangan | 9,44 detik | 2 × `read_room_report` | 2 respons HTTP 200 berisi fixture Sales, dicocokkan menurut urutan dan waktu hasil tool. |
+
+ID panggilan awal adalah `call_2428d24eb1684dffb92ae790d5db9a99` dan `call_0808f325e868401ba17bc02ae162bddb`. ID pengulangan adalah `call_91831594137d4a8484653836a8c5274c` dan `call_77f7745f515b463f9824ea49efb326b0`. Pada pengulangan, masing-masing respons Rust mendahului hasil tool Hermes sekitar 13 ms dan 9 ms.
+
+Indeks Graphify 0.9.129 dibuat di luar checkout dari `git archive` dengan `GRAPHIFY_BACKEND=none graphify extract . --code-only`. Indeks membantu menelusuri `respond()` → `read_report()` di MCP dan cabang fixture di handler Rust. Kode menunjukkan satu GET per pemanggilan MCP. Plugin menyimpan bukti laporan untuk ditampilkan dan mengirim status ketersediaan ke model. Pengulangan membuktikan bahwa dua permintaan model menghasilkan dua pembacaan Rust. Alasan model meminta pembacaan kedua masih belum terverifikasi.
+
 Verifikasi di perangkat Lenovo masih tertunda.
 
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.
