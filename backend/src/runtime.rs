@@ -1,5 +1,6 @@
 use crate::{
     luna::{Call, ChatMessage, Luna},
+    parity,
     planner::{self, Plan},
     reporting::{self, Period},
     roster::{self, Agent},
@@ -196,13 +197,21 @@ impl Runtime {
                     .collect()
             });
             let request = &messages.last().expect("tugas memiliki pesan").content;
-            let output = match reporting::requested_by(&agent.id, request) {
-                Some(Some(period)) => self.report(&mut task, agent, period, events, cancel).await,
-                Some(None) => Ok(Output::Question(format!(
-                    "Gunakan {} TANGGAL_AWAL TANGGAL_AKHIR (YYYY-MM-DD).",
-                    reporting::COMMAND
-                ))),
-                None => self.execute(&task, agent, &messages, events, cancel).await,
+            let output = if agent.id == parity::AGENT {
+                let text = parity::answer(request);
+                emit(events, json!({"t": text})).await;
+                Ok(Output::answer(text))
+            } else {
+                match reporting::requested_by(&agent.id, request) {
+                    Some(Some(period)) => {
+                        self.report(&mut task, agent, period, events, cancel).await
+                    }
+                    Some(None) => Ok(Output::Question(format!(
+                        "Gunakan {} TANGGAL_AWAL TANGGAL_AKHIR (YYYY-MM-DD).",
+                        reporting::COMMAND
+                    ))),
+                    None => self.execute(&task, agent, &messages, events, cancel).await,
+                }
             };
             if let Ok(Output::Question(question)) = &output
                 && !cancel.is_cancelled()
@@ -468,21 +477,25 @@ impl Runtime {
         self.start(child, cancel)?;
         if child.status.state == Phase::Working {
             emit_status(events, child).await;
-            let result = match reporting::requested_by(&agent.id, &brief) {
-                Some(Some(period)) => self.read_report(child, period, cancel).await,
-                Some(None) => Ok(Output::Question(format!(
-                    "Tentukan periode dengan {} TANGGAL_AWAL TANGGAL_AKHIR (YYYY-MM-DD).",
-                    reporting::COMMAND
-                ))),
-                None => self
-                    .generate(
-                        &[ChatMessage::new("user", brief)],
-                        roster::system_prompt(agent),
-                        &None,
-                        cancel,
-                    )
-                    .await
-                    .map(Output::answer),
+            let result = if agent.id == parity::AGENT {
+                Ok(Output::answer(parity::answer(&brief)))
+            } else {
+                match reporting::requested_by(&agent.id, &brief) {
+                    Some(Some(period)) => self.read_report(child, period, cancel).await,
+                    Some(None) => Ok(Output::Question(format!(
+                        "Tentukan periode dengan {} TANGGAL_AWAL TANGGAL_AKHIR (YYYY-MM-DD).",
+                        reporting::COMMAND
+                    ))),
+                    None => self
+                        .generate(
+                            &[ChatMessage::new("user", brief)],
+                            roster::system_prompt(agent),
+                            &None,
+                            cancel,
+                        )
+                        .await
+                        .map(Output::answer),
+                }
             };
             self.finish(child, agent, result, cancel)?;
         }

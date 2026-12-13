@@ -3,6 +3,7 @@ mod config;
 mod hermes;
 mod http;
 mod luna;
+mod parity;
 mod planner;
 mod reporting;
 mod roster;
