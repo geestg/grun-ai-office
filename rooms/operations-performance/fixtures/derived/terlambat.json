@@ -1,0 +1,256 @@
+{
+  "fixture_id": "OPS-UL-FX-TERLAMBAT",
+  "synthetic": true,
+  "title": "Briefing Operations demo — sumber terlambat",
+  "source": "Fixture sintetis",
+  "room": "operations-performance",
+  "property": "GRÜN Uluwatu",
+  "business_date": "2026-12-21",
+  "read_at": "2026-12-21T07:40:00+08:00",
+  "sources": {
+    "SRC-GOS-INSIDEN": {
+      "title": "Catatan insiden GOS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T07:15:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-PMS": {
+      "title": "Ringkasan PMS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T06:10:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-CHECKOUT-SKOR": {
+      "title": "Skor check-out (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T07:00:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-REVIEW-DB": {
+      "title": "Review Database (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-16T18:00:00+08:00",
+      "max_age_hours": 48,
+      "derived": {
+        "freshness": "terlambat"
+      }
+    },
+    "SRC-REPORT-WB": {
+      "title": "Report workbook harian (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-18T06:00:00+08:00",
+      "data_date": "2026-12-17",
+      "max_age_hours": 48,
+      "derived": {
+        "freshness": "terlambat"
+      }
+    },
+    "SRC-ROSTER": {
+      "title": "Jadwal petugas (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-06T10:00:00+08:00",
+      "covers_until": "2026-12-13",
+      "derived": {
+        "freshness": "terlambat"
+      }
+    },
+    "SRC-WA-SCAN": {
+      "title": "Pindaian WhatsApp yang disetujui (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-19T14:45:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terlambat"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "GH-UL-011",
+      "room_code": "K-02",
+      "category": "AC rusak",
+      "in_house": true,
+      "departure": "2026-12-22",
+      "incidents": [
+        {
+          "id": "INC-UL-011",
+          "logged_at": "2026-12-21T07:00:00+08:00",
+          "open": true,
+          "source": "SRC-GOS-INSIDEN",
+          "in_gos": true
+        }
+      ],
+      "system_score": 9,
+      "reported_score": null,
+      "whatsapp_complaints": 0,
+      "score_by_role": null,
+      "handled_by_role": "Engineering",
+      "senior_owner": "FO Manager",
+      "deadline": null,
+      "solved_by": null,
+      "checkout_by": null,
+      "followup_by": null,
+      "closure_evidence": null,
+      "actions_recorded": [
+        "Teknisi dijadwalkan 2026-12-21 08:00 (GOS)"
+      ],
+      "derived": {
+        "base_score": 9,
+        "whatsapp_penalty": 0,
+        "effective_score": 6,
+        "band": "unhappy",
+        "cap_applied": true,
+        "open_incidents": 1,
+        "referee_conflict": false,
+        "priority_group": 1,
+        "priority_rank": 1,
+        "status": "masih terbuka",
+        "departs_today": false,
+        "missing": [
+          "deadline",
+          "solved_by",
+          "checkout_by",
+          "followup_by",
+          "closure_evidence"
+        ],
+        "senior_owner_overdue": false,
+        "claim_without_evidence": false,
+        "escalation": [
+          "Ops Manager atau GM secara langsung, sebelum berangkat atau dalam 24 jam"
+        ]
+      }
+    }
+  ],
+  "checkouts": [],
+  "readiness": {
+    "source": "SRC-PMS",
+    "roster_source": "SRC-ROSTER",
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast_guests": 40,
+        "servers": 5,
+        "rooms_out": 8,
+        "desk_agents": 4,
+        "rooms_to_clean": 15,
+        "stylists": 4,
+        "staff_from": "minggu sebelumnya (jadwal tidak mencakup tanggal)",
+        "derived": {
+          "breakfast_per_server": 8,
+          "desk_per_agent": 2,
+          "housekeeping_per_stylist": 3.75,
+          "level": "ketat"
+        }
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "source": [
+        "SRC-REVIEW-DB",
+        "SRC-PMS"
+      ],
+      "period": "2026-12-01/2026-12-16",
+      "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
+      "reviews": 10,
+      "checkouts": 100,
+      "unit": "%",
+      "target": 30
+    },
+    "spend_per_guest_day": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-11/2026-12-17",
+      "formula": "(F&B + aktivitas) ÷ malam tamu",
+      "spend_idr": 25200000,
+      "guest_nights": 90,
+      "unit": "IDR",
+      "target": 280000
+    },
+    "meals_per_guest_night": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-11/2026-12-17",
+      "formula": "jumlah makan ÷ malam tamu",
+      "meals": 99,
+      "guest_nights": 90,
+      "unit": "makan",
+      "target": 1.2
+    },
+    "low_reviews": {
+      "source": "SRC-REVIEW-DB",
+      "period": "2026-12-10/2026-12-16",
+      "definition": "≤3★ atau ≤6/10, semua platform",
+      "count": 2,
+      "unanswered": 1,
+      "confirmed_zero": true
+    },
+    "incidents_logged": {
+      "source": "SRC-GOS-INSIDEN",
+      "period": "2026-12-14/2026-12-20",
+      "count": 5,
+      "without_solved_by": 2
+    }
+  },
+  "conflicts": [],
+  "derived": {
+    "rules_status": "USULAN: belum dikonfirmasi pemilik proses",
+    "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
+    "fixture_id": "OPS-UL-FX-TERLAMBAT",
+    "cases_section": "ada",
+    "priority": [
+      "GH-UL-011"
+    ],
+    "readiness": {
+      "in_house": 20,
+      "arrivals": 6,
+      "departures": 5,
+      "roster": "terlambat"
+    },
+    "indicators": {
+      "review_rate": {
+        "value": 10,
+        "status": "historis"
+      },
+      "spend_per_guest_day": {
+        "value": 280000,
+        "status": "historis"
+      },
+      "meals_per_guest_night": {
+        "value": 1.1,
+        "status": "historis"
+      },
+      "low_reviews": {
+        "value": {
+          "count": 2,
+          "unanswered": 1
+        },
+        "status": "historis"
+      },
+      "incidents_logged": {
+        "value": {
+          "count": 5,
+          "without_solved_by": 2
+        },
+        "status": "terkini"
+      }
+    },
+    "gaps": [
+      "SRC-REVIEW-DB: terlambat",
+      "SRC-REPORT-WB: terlambat",
+      "SRC-ROSTER: terlambat",
+      "SRC-WA-SCAN: terlambat"
+    ],
+    "conflicts": []
+  }
+}

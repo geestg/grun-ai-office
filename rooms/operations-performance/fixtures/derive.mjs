@@ -29,16 +29,19 @@ export function scoreCase(c) {
   const openIncidents = (c.incidents || []).filter((i) => i.open).length;
   const refereeConflict = Boolean(c.score_by_role && c.score_by_role === c.handled_by_role); // aturan 4.2
   const reported = refereeConflict ? null : c.reported_score;
-  let score = reported ?? c.system_score ?? null; // aturan 7.4
+  const base = reported ?? c.system_score ?? null; // aturan 7.4
+  const penalty = base != null && (c.whatsapp_complaints || 0) > 0 ? 1 : 0; // aturan 7.3 (interpretasi: sekali)
+  let score = base;
   let capApplied = false;
   if (score != null) {
-    if ((c.whatsapp_complaints || 0) > 0) score -= 1; // aturan 7.3 (interpretasi: sekali)
+    score -= penalty;
     if (openIncidents > 0 && score > 6) { score = 6; capApplied = true; } // aturan 7.2
     score = Math.max(0, score);
   }
   let band = score == null ? 'not sure' : score <= 6 ? 'unhappy' : score <= 8 ? 'not sure' : 'happy'; // 7.1, 4.3
   if ((c.incidents || []).length >= 2) band = 'unhappy'; // aturan 1.3
-  return { effective_score: score, band, cap_applied: capApplied, open_incidents: openIncidents, referee_conflict: refereeConflict };
+  return { base_score: base, whatsapp_penalty: penalty, effective_score: score, band, cap_applied: capApplied,
+    open_incidents: openIncidents, referee_conflict: refereeConflict };
 }
 
 export function caseStatus(c, conflictIds) {
@@ -55,11 +58,11 @@ export function followupStatus(c) { // aturan 6.3
 
 const CASE_FIELDS = ['senior_owner', 'deadline', 'solved_by', 'checkout_by', 'followup_by', 'closure_evidence'];
 
-function priorityGroup(c, s) { // aturan 3.1–3.3
-  if (c.in_house && s.band === 'unhappy') return 0;
-  if (!c.in_house && s.band !== 'happy') return 1;
-  if (c.in_house && s.band === 'not sure') return 2;
-  return 3;
+function priorityGroup(c, s) { // aturan 3.1–3.3; grup 1 paling mendesak
+  if (c.in_house && s.band === 'unhappy') return 1;
+  if (!c.in_house && s.band !== 'happy') return 2;
+  if (c.in_house && s.band === 'not sure') return 3;
+  return 4;
 }
 
 function level(ratio, [tight, choke]) {
@@ -94,19 +97,18 @@ export function derive(fx) {
       senior_owner_overdue: ownerOverdue,
       claim_without_evidence: (c.status_claims || []).some((x) => x.status === 'selesai') && !c.closure_evidence,
       escalation,
-      _group: priorityGroup(c, s),
+      priority_group: priorityGroup(c, s),
     };
   });
 
   const priority = cases
     .filter((c) => c.status !== 'selesai')
-    .sort((a, b) => a._group - b._group
+    .sort((a, b) => a.priority_group - b.priority_group
       || (a.effective_score ?? 7) - (b.effective_score ?? 7)
       || Number(b.departs_today) - Number(a.departs_today)
       || b.open_incidents - a.open_incidents
       || a.id.localeCompare(b.id))
     .map((c) => c.id);
-  cases.forEach((c) => delete c._group);
 
   const byId = Object.fromEntries((fx.cases || []).map((c) => [c.id, c]));
   const checkouts = fx.checkouts == null ? BELUM : Object.fromEntries(fx.checkouts.map((co) => {

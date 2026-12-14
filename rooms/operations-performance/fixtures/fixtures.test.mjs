@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { derive } from './derive.mjs';
+import { MAX_BYTES, OUT_DIR, render } from './build-derived.mjs';
 
 const dir = new URL('./', import.meta.url);
 const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
@@ -47,5 +48,38 @@ for (const name of names) {
     assert.deepEqual(got.indicators, exp.indicators, 'indikator');
     assert.deepEqual(got.gaps, exp.gaps, 'kekosongan data');
     assert.deepEqual(got.conflicts, exp.conflicts, 'konflik');
+  });
+}
+
+// Fixture turunan (derived/): dibangkitkan build-derived.mjs dan dibaca Rust lewat GRUN_HERMES_OPERATIONS_FIXTURE_FILE.
+test('derived/ berisi tepat keenam skenario', () => {
+  const files = readdirSync(OUT_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
+  assert.deepEqual(files, names);
+});
+
+for (const name of names) {
+  test(`derived ${name}`, () => {
+    const text = readFileSync(new URL(`${name}.json`, OUT_DIR), 'utf8');
+    // (a) sama persis dengan hasil build-derived.mjs: jalankan ulang skrip bila aturan atau fixture berubah
+    assert.equal(text, render(name), 'derived/ tidak sinkron; jalankan build-derived.mjs');
+    // (b) lolos validasi Rust opsi B
+    const fx = JSON.parse(text);
+    assert.ok(Buffer.byteLength(text) <= MAX_BYTES, `${Buffer.byteLength(text)} B > ${MAX_BYTES} B`);
+    assert.equal(fx.synthetic, true);
+    assert.equal(fx.room, 'operations-performance');
+    assert.equal(fx.derived.rules_status, 'USULAN: belum dikonfirmasi pemilik proses');
+    // (c) priority_rank sesuai urutan expected
+    const exp = load(`expected/${name}.json`);
+    const cases = fx.cases || [];
+    const ranked = cases.filter((c) => c.derived.priority_rank != null)
+      .sort((a, b) => a.derived.priority_rank - b.derived.priority_rank);
+    assert.deepEqual(ranked.map((c) => c.id), exp.priority, 'urutan priority_rank');
+    assert.deepEqual(ranked.map((c) => c.derived.priority_rank), exp.priority.map((_, i) => i + 1), 'rank berurutan 1..n');
+    assert.deepEqual(fx.derived.priority, exp.priority, 'derived.priority');
+    for (const c of cases) {
+      const want = exp.cases[c.id];
+      assert.equal(c.derived.effective_score, want.effective_score, `${c.id} effective_score`);
+      assert.equal(c.derived.band, want.band, `${c.id} band`);
+    }
   });
 }
