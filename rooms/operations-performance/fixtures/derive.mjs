@@ -1,0 +1,175 @@
+// Turunan briefing Operations dari fixture sintetis. Aturan: ../docs/aturan-untuk-konfirmasi.md (masih usulan).
+// Hanya membaca; tidak ada I/O jaringan. Dipakai tes fixture dan, bila disetujui, jalur baca Tahap 2.5.
+
+export const BELUM = 'belum tersedia';
+const HOUR = 3600e3;
+const LEVELS = ['aman', 'ketat', 'titik macet'];
+// Ambang hari sibuk (aturan §9): [batas ketat, batas titik macet]
+const THRESHOLDS = { breakfast: [8, 10], desk: [2, 3.5], housekeeping: [4, 5] };
+
+const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
+
+export function sourceStatus(src, readAt, businessDate) {
+  if (src.read_status === 'error') return 'gagal dibaca';
+  if (src.read_status === 'no_report') return 'tidak ada laporan';
+  if (src.covers_until && src.covers_until < businessDate) return 'terlambat';
+  if (src.last_updated && src.max_age_hours != null
+      && Date.parse(readAt) - Date.parse(src.last_updated) > src.max_age_hours * HOUR) return 'terlambat';
+  return 'terkini';
+}
+
+// Nilai tampil: null -> belum tersedia; 0 hanya bila dikonfirmasi (aturan Goal §4).
+export function show(value, confirmedZero = false) {
+  if (value == null) return BELUM;
+  if (value === 0 && !confirmedZero) return `${BELUM} (nol tidak dikonfirmasi)`;
+  return value;
+}
+
+export function scoreCase(c) {
+  const openIncidents = (c.incidents || []).filter((i) => i.open).length;
+  const refereeConflict = Boolean(c.score_by_role && c.score_by_role === c.handled_by_role); // aturan 4.2
+  const reported = refereeConflict ? null : c.reported_score;
+  let score = reported ?? c.system_score ?? null; // aturan 7.4
+  let capApplied = false;
+  if (score != null) {
+    if ((c.whatsapp_complaints || 0) > 0) score -= 1; // aturan 7.3 (interpretasi: sekali)
+    if (openIncidents > 0 && score > 6) { score = 6; capApplied = true; } // aturan 7.2
+    score = Math.max(0, score);
+  }
+  let band = score == null ? 'not sure' : score <= 6 ? 'unhappy' : score <= 8 ? 'not sure' : 'happy'; // 7.1, 4.3
+  if ((c.incidents || []).length >= 2) band = 'unhappy'; // aturan 1.3
+  return { effective_score: score, band, cap_applied: capApplied, open_incidents: openIncidents, referee_conflict: refereeConflict };
+}
+
+export function caseStatus(c, conflictIds) {
+  if (conflictIds.has(c.id)) return 'perlu verifikasi';
+  const closed = c.solved_by && c.checkout_by && c.followup_by && c.closure_evidence; // aturan 6.1
+  return closed ? 'selesai' : 'masih terbuka';
+}
+
+export function followupStatus(c) { // aturan 6.3
+  if (c.solved_by && c.checkout_by && c.followup_by && c.closure_evidence) return 'selesai';
+  if (c.followup_by || c.followup_started) return 'masih terbuka';
+  return 'belum tercatat';
+}
+
+const CASE_FIELDS = ['senior_owner', 'deadline', 'solved_by', 'checkout_by', 'followup_by', 'closure_evidence'];
+
+function priorityGroup(c, s) { // aturan 3.1–3.3
+  if (c.in_house && s.band === 'unhappy') return 0;
+  if (!c.in_house && s.band !== 'happy') return 1;
+  if (c.in_house && s.band === 'not sure') return 2;
+  return 3;
+}
+
+function level(ratio, [tight, choke]) {
+  if (ratio == null) return null;
+  return ratio >= choke ? 'titik macet' : ratio >= tight ? 'ketat' : 'aman';
+}
+
+const ratio = (a, b) => (a == null || !b ? null : round(a / b, 2));
+
+export function derive(fx) {
+  const date = fx.business_date;
+  const sources = Object.fromEntries(Object.entries(fx.sources)
+    .map(([id, s]) => [id, sourceStatus(s, fx.read_at, date)]));
+  const conflicts = fx.conflicts || [];
+  const conflictIds = new Set(conflicts.map((k) => k.subject));
+
+  const cases = (fx.cases || []).map((c) => {
+    const s = scoreCase(c);
+    const firstLog = (c.incidents || []).map((i) => i.logged_at).sort()[0];
+    const ownerOverdue = !c.senior_owner && firstLog
+      ? Date.parse(fx.read_at) - Date.parse(firstLog) > 30 * 60e3 : false; // aturan 2.1
+    const escalation = [];
+    if (c.category === 'kesehatan-makanan') escalation.push('pemilik + restaurant lead; kasus kedua dalam 48 jam ke GM'); // 5.5
+    if (s.band === 'unhappy') escalation.push('Ops Manager atau GM secara langsung, sebelum berangkat atau dalam 24 jam'); // 5.2
+    else if (s.band === 'not sure') escalation.push('naik satu level, follow-up dalam 24 jam'); // 5.1
+    return {
+      id: c.id, ...s,
+      status: caseStatus(c, conflictIds),
+      departs_today: c.departure === date,
+      in_house: c.in_house,
+      missing: CASE_FIELDS.filter((f) => c[f] == null),
+      senior_owner_overdue: ownerOverdue,
+      claim_without_evidence: (c.status_claims || []).some((x) => x.status === 'selesai') && !c.closure_evidence,
+      escalation,
+      _group: priorityGroup(c, s),
+    };
+  });
+
+  const priority = cases
+    .filter((c) => c.status !== 'selesai')
+    .sort((a, b) => a._group - b._group
+      || (a.effective_score ?? 7) - (b.effective_score ?? 7)
+      || Number(b.departs_today) - Number(a.departs_today)
+      || b.open_incidents - a.open_incidents
+      || a.id.localeCompare(b.id))
+    .map((c) => c.id);
+  cases.forEach((c) => delete c._group);
+
+  const byId = Object.fromEntries((fx.cases || []).map((c) => [c.id, c]));
+  const checkouts = fx.checkouts == null ? BELUM : Object.fromEntries(fx.checkouts.map((co) => {
+    const c = byId[co.case_id];
+    return [co.id, c ? followupStatus(c) : 'belum tercatat'];
+  }));
+
+  const r = fx.readiness;
+  const rosterId = r?.roster_source;
+  const readiness = r == null ? BELUM : {
+    in_house: show(r.in_house, (r.confirmed_zero || []).includes('in_house')),
+    arrivals: show(r.arrivals, (r.confirmed_zero || []).includes('arrivals')),
+    departures: conflictIds.has('readiness.departures') ? 'perlu verifikasi'
+      : show(r.departures, (r.confirmed_zero || []).includes('departures')),
+    roster: rosterId ? sources[rosterId] : BELUM,
+    days: (r.days || []).length === 0 ? BELUM : r.days.map((d) => {
+      const rs = { breakfast: ratio(d.breakfast_guests, d.servers), desk: ratio(d.rooms_out, d.desk_agents),
+        housekeeping: ratio(d.rooms_to_clean, d.stylists) };
+      const lv = Object.entries(rs).map(([k, v]) => level(v, THRESHOLDS[k])).filter(Boolean);
+      return { date: d.date, ...rs, level: lv.length ? LEVELS[Math.max(...lv.map((x) => LEVELS.indexOf(x)))] : BELUM };
+    }),
+  };
+
+  const ind = fx.indicators || {};
+  const indStatus = (key, src) => {
+    const ids = [].concat(src);
+    if (conflictIds.has(`indicators.${key}`)) return 'perlu verifikasi';
+    const st = ids.map((i) => sources[i]);
+    if (st.includes('gagal dibaca')) return 'gagal dibaca';
+    if (st.includes('tidak ada laporan')) return BELUM;
+    if (st.includes('terlambat')) return 'historis';
+    return 'terkini';
+  };
+  const indicators = {};
+  const put = (key, compute) => {
+    const x = ind[key];
+    if (!x) { indicators[key] = { value: BELUM, status: BELUM }; return; }
+    const status = indStatus(key, x.source);
+    const value = status === 'gagal dibaca' || status === BELUM ? BELUM : compute(x);
+    indicators[key] = { value, status };
+  };
+  put('review_rate', (x) => (x.reviews == null || !x.checkouts ? BELUM : round((x.reviews / x.checkouts) * 100, 1)));
+  put('spend_per_guest_day', (x) => (x.spend_idr == null || !x.guest_nights ? BELUM : Math.round(x.spend_idr / x.guest_nights)));
+  put('meals_per_guest_night', (x) => (x.meals == null || !x.guest_nights ? BELUM : round(x.meals / x.guest_nights, 2)));
+  put('low_reviews', (x) => (x.count == null ? BELUM : { count: show(x.count, x.confirmed_zero), unanswered: show(x.unanswered, x.confirmed_zero) }));
+  put('incidents_logged', (x) => (x.count == null ? BELUM : { count: show(x.count, x.confirmed_zero), without_solved_by: show(x.without_solved_by, x.confirmed_zero) }));
+
+  const gaps = [
+    ...Object.entries(sources).filter(([, st]) => st !== 'terkini').map(([id, st]) => `${id}: ${st}`),
+    ...(fx.cases || []).flatMap((c) => (c.incidents || []).filter((i) => i.in_gos === false)
+      .map((i) => `${i.id}: tidak ada di catatan insiden GOS`)),
+  ];
+
+  return {
+    fixture_id: fx.fixture_id,
+    sources,
+    cases_section: (fx.cases || []).length === 0 ? (fx.cases_confirmed_zero ? 0 : BELUM) : 'ada',
+    priority,
+    cases: Object.fromEntries(cases.map(({ id, ...rest }) => [id, rest])),
+    checkouts,
+    readiness,
+    indicators,
+    gaps,
+    conflicts: conflicts.map((k) => k.subject),
+  };
+}

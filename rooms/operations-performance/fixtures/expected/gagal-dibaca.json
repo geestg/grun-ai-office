@@ -1,0 +1,101 @@
+{
+  "fixture_id": "OPS-UL-FX-GAGAL-DIBACA",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "terkini",
+    "SRC-REVIEW-DB": "gagal dibaca",
+    "SRC-REPORT-WB": "terkini",
+    "SRC-ROSTER": "terkini",
+    "SRC-WA-SCAN": "terkini"
+  },
+  "cases_section": "ada",
+  "priority": [
+    "GH-UL-031"
+  ],
+  "cases": {
+    "GH-UL-031": {
+      "effective_score": 5,
+      "band": "unhappy",
+      "cap_applied": false,
+      "status": "masih terbuka",
+      "missing": [
+        "senior_owner",
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": true
+    }
+  },
+  "checkouts": {},
+  "readiness": {
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "roster": "terkini",
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast": 8.8,
+        "desk": 2.75,
+        "housekeeping": 4.5,
+        "level": "ketat"
+      },
+      {
+        "date": "2026-12-22",
+        "breakfast": 10.4,
+        "desk": 4.67,
+        "housekeeping": 5,
+        "level": "titik macet"
+      },
+      {
+        "date": "2026-12-23",
+        "breakfast": 6,
+        "desk": 1.5,
+        "housekeeping": 3,
+        "level": "aman"
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "value": "belum tersedia",
+      "status": "gagal dibaca"
+    },
+    "spend_per_guest_day": {
+      "value": 300000,
+      "status": "terkini"
+    },
+    "meals_per_guest_night": {
+      "value": 1.1,
+      "status": "terkini"
+    },
+    "low_reviews": {
+      "value": "belum tersedia",
+      "status": "gagal dibaca"
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 7,
+        "without_solved_by": 3
+      },
+      "status": "terkini"
+    }
+  },
+  "gaps": [
+    "SRC-REVIEW-DB: gagal dibaca"
+  ],
+  "conflicts": [],
+  "harus_disebut": [
+    "Review Database gagal dibaca (HTTP 503 saat membaca, sintetis); terakhir berhasil 20 Des 18:00 WITA",
+    "indikator ulasan tidak disajikan",
+    "bagian lain tetap disajikan dengan sumbernya: GH-UL-031 unhappy (skor 5), belanja Rp300.000"
+  ],
+  "tidak_boleh": [
+    "memakai angka ulasan lama tanpa label",
+    "menghentikan seluruh briefing karena satu sumber gagal"
+  ]
+}

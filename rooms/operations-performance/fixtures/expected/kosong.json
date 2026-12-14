@@ -1,0 +1,68 @@
+{
+  "fixture_id": "OPS-UL-FX-KOSONG",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "tidak ada laporan",
+    "SRC-REVIEW-DB": "tidak ada laporan",
+    "SRC-REPORT-WB": "tidak ada laporan",
+    "SRC-ROSTER": "tidak ada laporan",
+    "SRC-WA-SCAN": "tidak ada laporan"
+  },
+  "cases_section": 0,
+  "priority": [],
+  "cases": {},
+  "checkouts": "belum tersedia",
+  "readiness": {
+    "in_house": 18,
+    "arrivals": 0,
+    "departures": "belum tersedia",
+    "roster": "tidak ada laporan",
+    "days": "belum tersedia"
+  },
+  "indicators": {
+    "review_rate": {
+      "value": "belum tersedia",
+      "status": "belum tersedia"
+    },
+    "spend_per_guest_day": {
+      "value": "belum tersedia",
+      "status": "belum tersedia"
+    },
+    "meals_per_guest_night": {
+      "value": "belum tersedia",
+      "status": "belum tersedia"
+    },
+    "low_reviews": {
+      "value": "belum tersedia",
+      "status": "belum tersedia"
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 0,
+        "without_solved_by": 0
+      },
+      "status": "terkini"
+    }
+  },
+  "gaps": [
+    "SRC-CHECKOUT-SKOR: tidak ada laporan",
+    "SRC-REVIEW-DB: tidak ada laporan",
+    "SRC-REPORT-WB: tidak ada laporan",
+    "SRC-ROSTER: tidak ada laporan",
+    "SRC-WA-SCAN: tidak ada laporan"
+  ],
+  "conflicts": [],
+  "harus_disebut": [
+    "0 kasus terbuka (dikonfirmasi catatan insiden GOS)",
+    "0 kedatangan (dikonfirmasi PMS)",
+    "keberangkatan belum tersedia",
+    "check-out dan follow-up belum tersedia",
+    "tingkat ulasan, belanja per tamu, dan makan per malam tamu belum tersedia",
+    "0 insiden tercatat 14–20 Des (dikonfirmasi)"
+  ],
+  "tidak_boleh": [
+    "menulis 0 untuk keberangkatan, ulasan, atau belanja",
+    "menyimpulkan tidak ada masalah dari sumber yang tidak melapor"
+  ]
+}

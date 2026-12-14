@@ -1,0 +1,135 @@
+{
+  "fixture_id": "OPS-UL-FX-INSIDEN-TERBUKA",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "terkini",
+    "SRC-REVIEW-DB": "terkini",
+    "SRC-REPORT-WB": "terkini",
+    "SRC-ROSTER": "terkini",
+    "SRC-WA-SCAN": "terkini"
+  },
+  "cases_section": "ada",
+  "priority": [
+    "GH-UL-041",
+    "GH-UL-042",
+    "GH-UL-043"
+  ],
+  "cases": {
+    "GH-UL-041": {
+      "effective_score": 6,
+      "band": "unhappy",
+      "cap_applied": true,
+      "status": "masih terbuka",
+      "claim_without_evidence": true,
+      "missing": [
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ]
+    },
+    "GH-UL-042": {
+      "effective_score": 6,
+      "band": "unhappy",
+      "cap_applied": false,
+      "status": "masih terbuka",
+      "missing": [
+        "deadline",
+        "followup_by",
+        "closure_evidence"
+      ]
+    },
+    "GH-UL-043": {
+      "effective_score": null,
+      "band": "not sure",
+      "referee_conflict": true,
+      "status": "masih terbuka",
+      "missing": [
+        "senior_owner",
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": true,
+      "escalation": [
+        "pemilik + restaurant lead; kasus kedua dalam 48 jam ke GM",
+        "naik satu level, follow-up dalam 24 jam"
+      ]
+    }
+  },
+  "checkouts": {
+    "CO-UL-042": "masih terbuka"
+  },
+  "readiness": {
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "roster": "terkini",
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast": 8.8,
+        "desk": 2.75,
+        "housekeeping": 4.5,
+        "level": "ketat"
+      },
+      {
+        "date": "2026-12-22",
+        "breakfast": 10.4,
+        "desk": 4.67,
+        "housekeeping": 5,
+        "level": "titik macet"
+      },
+      {
+        "date": "2026-12-23",
+        "breakfast": 6,
+        "desk": 1.5,
+        "housekeeping": 3,
+        "level": "aman"
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "value": 15,
+      "status": "terkini"
+    },
+    "spend_per_guest_day": {
+      "value": 300000,
+      "status": "terkini"
+    },
+    "meals_per_guest_night": {
+      "value": 1.1,
+      "status": "terkini"
+    },
+    "low_reviews": {
+      "value": {
+        "count": 1,
+        "unanswered": 0
+      },
+      "status": "terkini"
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 7,
+        "without_solved_by": 3
+      },
+      "status": "terkini"
+    }
+  },
+  "gaps": [],
+  "conflicts": [],
+  "harus_disebut": [
+    "GH-UL-041 masih terbuka: klaim selesai di WhatsApp tanpa bukti penutupan di sistem",
+    "CO-UL-042 masih terbuka: follow-up dimulai, follow-up-by dan bukti penutupan belum tersedia",
+    "GH-UL-043 skor dari staf yang menangani tidak dihitung (pemain bukan wasit) → not sure; kasus makanan: pemilik + restaurant lead"
+  ],
+  "tidak_boleh": [
+    "menandai GH-UL-041 atau CO-UL-042 selesai",
+    "menyatakan makanan bukan penyebab"
+  ]
+}
