@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 
-test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', async (t) => {
+async function startRust(t, extraEnv = {}) {
   const reserve = http.createServer();
   await new Promise((resolve) => reserve.listen(0, '127.0.0.1', resolve));
   const { port } = reserve.address();
@@ -26,6 +26,7 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
       GRUN_HERMES_FIXTURE: '1',
       GRUN_HERMES_SALES_TOKEN: salesToken,
       GRUN_HERMES_OPERATIONS_TOKEN: opsToken,
+      ...extraEnv,
     },
     stdio: 'ignore',
   });
@@ -43,6 +44,11 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
     if (!started) await setTimeout(50);
   }
   assert.ok(started, 'Rust started');
+  return { base, salesToken, opsToken };
+}
+
+test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', async (t) => {
+  const { base, salesToken, opsToken } = await startRust(t);
   const reportPath = (room) => `${base}/api/hermes/rooms/${room}/report`;
   for (const [room, token, otherToken, expected] of [
     ['sales-marketing', salesToken, opsToken, 'Tayangan organik demo'],
@@ -75,4 +81,23 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
       assert.equal(check.status, 0, check.stderr || check.error?.message);
     }
   }
+});
+
+test('Operations reads the fixture file named by the env and fails closed on a bad one', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'grun-ops-fixture-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const good = path.resolve('rooms/operations-performance/fixtures/lengkap.json');
+  const wrongRoom = path.join(dir, 'wrong-room.json');
+  await writeFile(wrongRoom, JSON.stringify({ room: 'sales-marketing', synthetic: true }));
+  const read = async (file) => {
+    const { base, salesToken, opsToken } = await startRust(t, { GRUN_HERMES_OPERATIONS_FIXTURE_FILE: file });
+    const get = (room, token) => fetch(`${base}/api/hermes/rooms/${room}/report`, { headers: { Authorization: `Bearer ${token}` } });
+    return { ops: await get('operations-performance', opsToken), sales: await get('sales-marketing', salesToken), cross: await get('operations-performance', salesToken) };
+  };
+  const ok = await read(good);
+  assert.equal(ok.ops.status, 200);
+  assert.equal((await ok.ops.json()).fixture_id, JSON.parse(await readFile(good, 'utf8')).fixture_id);
+  assert.equal(ok.cross.status, 401);
+  assert.match(JSON.stringify(await ok.sales.json()), /Tayangan organik demo/);
+  assert.equal((await read(wrongRoom)).ops.status, 503);
 });
