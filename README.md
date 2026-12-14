@@ -231,3 +231,15 @@ Indeks Graphify 0.9.129 dibuat di luar checkout dari `git archive` dengan `GRAPH
 Verifikasi di perangkat Lenovo masih tertunda.
 
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.
+
+
+## Pilot rank OTA (Agent 1)
+
+Observasi publik Booking.com untuk Grün Uluwatu. Kedua pencarian memakai destinasi Uluwatu, urutan bawaan **Our top picks**, IDR, satu kamar untuk dua dewasa dan dua malam, tanpa login.
+
+| Diambil (WITA) | Menginap | Posisi tampil | Kartu yang diperiksa | Promo |
+|---|---|---:|---:|---|
+| 14 Desember 2026, 09.19.49 | 18–20 Desember 2026 | 1 | 15 | Late Escape Deal |
+| 14 Desember 2026, 09.26.01 | 25–27 Desember 2026 | 9 | 20 | Late Escape Deal |
+
+Label sponsor tidak terlihat pada kartu Grün di kedua observasi. Baseline diambil melalui sesi privat pada Asus. Pengamatan kedua memakai browser cloud tanpa login. Mode privat dan kesetaraan lokasi jaringan untuk browser cloud belum terverifikasi. Kedua baris adalah observasi terpisah untuk tanggal menginap dan lingkungan browser yang berbeda. Bukti baseline disimpan di luar Git.
