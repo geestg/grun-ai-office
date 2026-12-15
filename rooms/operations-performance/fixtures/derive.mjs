@@ -10,8 +10,8 @@ const THRESHOLDS = { breakfast: [8, 10], desk: [2, 3.5], housekeeping: [4, 5] };
 const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
 // "2026-12-16T18:00:00+08:00" -> "2026-12-16 18:00 WITA" (fixture memakai +08:00)
 export const wita = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} WITA` : BELUM);
-// Status sumber yang angkanya tidak boleh disajikan sebagai angka indikator.
-export const UNAVAILABLE = ['gagal dibaca', 'terlambat', 'tidak ada laporan'];
+// Status sumber yang angkanya tidak disajikan (value null). Sumber terlambat tetap disajikan sebagai historis.
+export const UNAVAILABLE = ['gagal dibaca', 'tidak ada laporan'];
 
 export function sourceStatus(src, readAt, businessDate) {
   if (src.read_status === 'error') return 'gagal dibaca';
@@ -140,28 +140,32 @@ export function derive(fx) {
     }),
   };
 
-  // Indikator hanya dihitung dari sumber terkini. Sumber gagal dibaca, terlambat, atau tanpa laporan:
-  // value null + reason yang menyebut judul sumbernya, sehingga angka mentahnya tidak ikut disajikan.
+  // Sumber gagal dibaca atau tanpa laporan: value null + reason yang menyebut judul sumbernya, sehingga angka
+  // mentahnya tidak ikut disajikan. Sumber terlambat: value dihitung, status "historis", reason dengan waktu terakhir.
   const ind = fx.indicators || {};
   const title = (id) => `"${fx.sources[id]?.title ?? id}"`;
   const indicators = {};
   const put = (key, compute) => {
     const x = ind[key];
     if (!x) { indicators[key] = { value: null, status: BELUM, reason: 'indikator tidak ada di data' }; return; }
-    const bad = [].concat(x.source).filter((i) => UNAVAILABLE.includes(sources[i]));
+    const ids = [].concat(x.source);
+    const bad = ids.filter((i) => UNAVAILABLE.includes(sources[i]));
     if (bad.length) {
-      const reason = bad.map((i) => `sumber ${sources[i]}: ${title(i)}`
-        + (sources[i] === 'terlambat' ? `, terakhir ${wita(fx.sources[i].last_updated)}` : '')).join('; ');
-      indicators[key] = { value: null, status: sources[bad[0]], reason };
+      indicators[key] = { value: null, status: sources[bad[0]],
+        reason: bad.map((i) => `sumber ${sources[i]}: ${title(i)}`).join('; ') };
       return;
     }
     const value = compute(x);
     if (value == null) {
-      indicators[key] = { value: null, status: BELUM,
-        reason: `data belum tersedia di ${[].concat(x.source).map(title).join(' dan ')}` };
+      indicators[key] = { value: null, status: BELUM, reason: `data belum tersedia di ${ids.map(title).join(' dan ')}` };
       return;
     }
-    indicators[key] = { value, status: conflictIds.has(`indicators.${key}`) ? 'perlu verifikasi' : 'terkini', reason: null };
+    // Sumber terlambat: angka tetap disajikan, berlabel historis (aturan §A, Goal §4).
+    const late = ids.filter((i) => sources[i] === 'terlambat');
+    const reason = late.length
+      ? late.map((i) => `sumber terlambat: ${title(i)}, terakhir ${wita(fx.sources[i].last_updated)}`).join('; ') : null;
+    const status = conflictIds.has(`indicators.${key}`) ? 'perlu verifikasi' : late.length ? 'historis' : 'terkini';
+    indicators[key] = { value, status, reason };
   };
   put('review_rate', (x) => (x.reviews == null || !x.checkouts ? null : round((x.reviews / x.checkouts) * 100, 1)));
   put('spend_per_guest_day', (x) => (x.spend_idr == null || !x.guest_nights ? null : Math.round(x.spend_idr / x.guest_nights)));

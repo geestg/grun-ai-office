@@ -166,8 +166,8 @@
       ],
       "period": "2026-12-01/2026-12-16",
       "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
-      "reviews": null,
-      "checkouts": null,
+      "reviews": 10,
+      "checkouts": 100,
       "unit": "%",
       "target": 30
     },
@@ -175,8 +175,8 @@
       "source": "SRC-REPORT-WB",
       "period": "2026-12-11/2026-12-17",
       "formula": "(F&B + aktivitas) ÷ malam tamu",
-      "spend_idr": null,
-      "guest_nights": null,
+      "spend_idr": 25200000,
+      "guest_nights": 90,
       "unit": "IDR",
       "target": 280000
     },
@@ -184,8 +184,8 @@
       "source": "SRC-REPORT-WB",
       "period": "2026-12-11/2026-12-17",
       "formula": "jumlah makan ÷ malam tamu",
-      "meals": null,
-      "guest_nights": null,
+      "meals": 99,
+      "guest_nights": 90,
       "unit": "makan",
       "target": 1.2
     },
@@ -193,8 +193,8 @@
       "source": "SRC-REVIEW-DB",
       "period": "2026-12-10/2026-12-16",
       "definition": "≤3★ atau ≤6/10, semua platform",
-      "count": null,
-      "unanswered": null,
+      "count": 2,
+      "unanswered": 1,
       "confirmed_zero": true
     },
     "incidents_logged": {
@@ -221,23 +221,26 @@
     },
     "indicators": {
       "review_rate": {
-        "value": null,
-        "status": "terlambat",
+        "value": 10,
+        "status": "historis",
         "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
       },
       "spend_per_guest_day": {
-        "value": null,
-        "status": "terlambat",
+        "value": 280000,
+        "status": "historis",
         "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
       },
       "meals_per_guest_night": {
-        "value": null,
-        "status": "terlambat",
+        "value": 1.1,
+        "status": "historis",
         "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
       },
       "low_reviews": {
-        "value": null,
-        "status": "terlambat",
+        "value": {
+          "count": 2,
+          "unanswered": 1
+        },
+        "status": "historis",
         "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
       },
       "incidents_logged": {

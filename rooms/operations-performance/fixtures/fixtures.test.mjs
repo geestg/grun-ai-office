@@ -105,6 +105,22 @@ test('gagal-dibaca: tidak ada nilai indikator dari sumber yang gagal dibaca', ()
   assert.doesNotMatch(JSON.stringify(fx.indicators.review_rate), /\b(18|120)\b/);
 });
 
+test('terlambat: angka tetap disajikan sebagai historis dengan alasan', () => {
+  const fx = JSON.parse(readFileSync(new URL('terlambat.json', OUT_DIR), 'utf8'));
+  const late = Object.keys(fx.sources).filter((id) => fx.sources[id].derived.freshness === 'terlambat');
+  const fromLate = Object.entries(fx.indicators).filter(([, x]) => [].concat(x.source).some((s) => late.includes(s)));
+  assert.deepEqual(fromLate.map(([k]) => k).sort(), ['low_reviews', 'meals_per_guest_night', 'review_rate', 'spend_per_guest_day']);
+  for (const [key, x] of fromLate) {
+    const di = fx.derived.indicators[key];
+    assert.notEqual(di.value, null, `${key} value`);
+    assert.equal(di.status, 'historis', `${key} status`);
+    assert.match(di.reason, /^sumber terlambat: ".+ \(sintetis\)", terakhir \d{4}-\d{2}-\d{2} \d{2}:\d{2} WITA$/, key);
+    assert.ok(Object.values(x).some((v) => typeof v === 'number'), `${key}: angka mentah hilang`);
+  }
+  assert.equal(fx.derived.indicators.review_rate.value, 10);
+  assert.equal(fx.derived.indicators.spend_per_guest_day.value, 280000);
+});
+
 test('alasan yang bisa dibaca: referee_conflict dan petugas dari minggu sebelumnya', () => {
   const ins = JSON.parse(readFileSync(new URL('insiden-terbuka-tanpa-bukti.json', OUT_DIR), 'utf8'));
   for (const c of ins.cases) {
