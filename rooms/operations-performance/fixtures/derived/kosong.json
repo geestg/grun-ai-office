@@ -1,0 +1,191 @@
+{
+  "fixture_id": "OPS-UL-FX-KOSONG",
+  "synthetic": true,
+  "title": "Briefing Operations demo — data kosong",
+  "source": "Fixture sintetis",
+  "room": "operations-performance",
+  "property": "GRÜN Uluwatu",
+  "business_date": "2026-12-21",
+  "read_at": "2026-12-21T07:40:00+08:00",
+  "sources": {
+    "SRC-GOS-INSIDEN": {
+      "title": "Catatan insiden GOS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T07:15:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-PMS": {
+      "title": "Ringkasan PMS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T06:10:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-CHECKOUT-SKOR": {
+      "title": "Skor check-out (sintetis)",
+      "read_status": "no_report",
+      "last_updated": null,
+      "derived": {
+        "freshness": "tidak ada laporan"
+      }
+    },
+    "SRC-REVIEW-DB": {
+      "title": "Review Database (sintetis)",
+      "read_status": "no_report",
+      "last_updated": null,
+      "derived": {
+        "freshness": "tidak ada laporan"
+      }
+    },
+    "SRC-REPORT-WB": {
+      "title": "Report workbook harian (sintetis)",
+      "read_status": "no_report",
+      "last_updated": null,
+      "derived": {
+        "freshness": "tidak ada laporan"
+      }
+    },
+    "SRC-ROSTER": {
+      "title": "Jadwal petugas (sintetis)",
+      "read_status": "no_report",
+      "last_updated": null,
+      "derived": {
+        "freshness": "tidak ada laporan"
+      }
+    },
+    "SRC-WA-SCAN": {
+      "title": "Pindaian WhatsApp yang disetujui (sintetis)",
+      "read_status": "no_report",
+      "last_updated": null,
+      "derived": {
+        "freshness": "tidak ada laporan"
+      }
+    }
+  },
+  "cases": [],
+  "checkouts": null,
+  "readiness": {
+    "source": "SRC-PMS",
+    "roster_source": "SRC-ROSTER",
+    "in_house": 18,
+    "arrivals": 0,
+    "departures": null,
+    "confirmed_zero": [
+      "arrivals"
+    ],
+    "days": []
+  },
+  "indicators": {
+    "review_rate": {
+      "source": [
+        "SRC-REVIEW-DB",
+        "SRC-PMS"
+      ],
+      "period": "2026-12-01/2026-12-20",
+      "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
+      "reviews": null,
+      "checkouts": null,
+      "unit": "%",
+      "target": 30
+    },
+    "spend_per_guest_day": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-14/2026-12-20",
+      "formula": "(F&B + aktivitas) ÷ malam tamu",
+      "spend_idr": null,
+      "guest_nights": null,
+      "unit": "IDR",
+      "target": 280000
+    },
+    "meals_per_guest_night": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-14/2026-12-20",
+      "formula": "jumlah makan ÷ malam tamu",
+      "meals": null,
+      "guest_nights": null,
+      "unit": "makan",
+      "target": 1.2
+    },
+    "low_reviews": {
+      "source": "SRC-REVIEW-DB",
+      "period": "2026-12-14/2026-12-20",
+      "definition": "≤3★ atau ≤6/10, semua platform",
+      "count": null,
+      "unanswered": null,
+      "confirmed_zero": false
+    },
+    "incidents_logged": {
+      "source": "SRC-GOS-INSIDEN",
+      "period": "2026-12-14/2026-12-20",
+      "count": 0,
+      "without_solved_by": 0,
+      "confirmed_zero": true
+    }
+  },
+  "conflicts": [],
+  "cases_confirmed_zero": true,
+  "derived": {
+    "rules_status": "USULAN: belum dikonfirmasi pemilik proses",
+    "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
+    "fixture_id": "OPS-UL-FX-KOSONG",
+    "cases_section": 0,
+    "cases_confirmed_note": "0 kasus terbuka (terkonfirmasi)",
+    "priority": [],
+    "readiness": {
+      "in_house": 18,
+      "arrivals": 0,
+      "departures": "belum tersedia",
+      "roster": "tidak ada laporan",
+      "confirmed_note": {
+        "arrivals": "0 (dikonfirmasi \"Ringkasan PMS (sintetis)\")"
+      }
+    },
+    "indicators": {
+      "review_rate": {
+        "value": null,
+        "status": "tidak ada laporan",
+        "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
+      },
+      "spend_per_guest_day": {
+        "value": null,
+        "status": "tidak ada laporan",
+        "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
+      },
+      "meals_per_guest_night": {
+        "value": null,
+        "status": "tidak ada laporan",
+        "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
+      },
+      "low_reviews": {
+        "value": null,
+        "status": "tidak ada laporan",
+        "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
+      },
+      "incidents_logged": {
+        "value": {
+          "count": 0,
+          "without_solved_by": 0
+        },
+        "status": "terkini",
+        "reason": null,
+        "confirmed_note": {
+          "count": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")",
+          "without_solved_by": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
+        }
+      }
+    },
+    "gaps": [
+      "SRC-CHECKOUT-SKOR: tidak ada laporan",
+      "SRC-REVIEW-DB: tidak ada laporan",
+      "SRC-REPORT-WB: tidak ada laporan",
+      "SRC-ROSTER: tidak ada laporan",
+      "SRC-WA-SCAN: tidak ada laporan"
+    ],
+    "conflicts": []
+  }
+}

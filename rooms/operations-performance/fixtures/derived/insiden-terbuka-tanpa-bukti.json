@@ -1,0 +1,427 @@
+{
+  "fixture_id": "OPS-UL-FX-INSIDEN-TERBUKA",
+  "synthetic": true,
+  "title": "Briefing Operations demo — insiden terbuka tanpa bukti",
+  "source": "Fixture sintetis",
+  "room": "operations-performance",
+  "property": "GRÜN Uluwatu",
+  "business_date": "2026-12-21",
+  "read_at": "2026-12-21T07:40:00+08:00",
+  "sources": {
+    "SRC-GOS-INSIDEN": {
+      "title": "Catatan insiden GOS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T07:15:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-PMS": {
+      "title": "Ringkasan PMS (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T06:10:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-CHECKOUT-SKOR": {
+      "title": "Skor check-out (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T07:00:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-REVIEW-DB": {
+      "title": "Review Database (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-20T18:00:00+08:00",
+      "max_age_hours": 48,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-REPORT-WB": {
+      "title": "Report workbook harian (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T06:00:00+08:00",
+      "data_date": "2026-12-20",
+      "max_age_hours": 48,
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-ROSTER": {
+      "title": "Jadwal petugas (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-19T10:00:00+08:00",
+      "covers_until": "2026-12-27",
+      "derived": {
+        "freshness": "terkini"
+      }
+    },
+    "SRC-WA-SCAN": {
+      "title": "Pindaian WhatsApp yang disetujui (sintetis)",
+      "read_status": "ok",
+      "last_updated": "2026-12-21T06:55:00+08:00",
+      "max_age_hours": 24,
+      "derived": {
+        "freshness": "terkini"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "GH-UL-041",
+      "room_code": "K-04",
+      "category": "bocor saat hujan",
+      "in_house": true,
+      "departure": "2026-12-22",
+      "incidents": [
+        {
+          "id": "INC-UL-041",
+          "logged_at": "2026-12-20T19:30:00+08:00",
+          "open": true,
+          "source": "SRC-GOS-INSIDEN",
+          "in_gos": true
+        }
+      ],
+      "system_score": 8,
+      "reported_score": 8,
+      "whatsapp_complaints": 0,
+      "score_by_role": "Tamu (WhatsApp)",
+      "handled_by_role": "Engineering",
+      "senior_owner": "Ops Manager",
+      "deadline": null,
+      "solved_by": null,
+      "checkout_by": null,
+      "followup_by": null,
+      "closure_evidence": null,
+      "actions_recorded": [
+        "Ember dan handuk disediakan 2026-12-20 19:45 (GOS)"
+      ],
+      "status_claims": [
+        {
+          "source": "SRC-WA-SCAN",
+          "status": "selesai",
+          "at": "2026-12-21T06:40:00+08:00"
+        }
+      ],
+      "derived": {
+        "base_score": 8,
+        "whatsapp_penalty": 0,
+        "effective_score": 6,
+        "band": "unhappy",
+        "cap_applied": true,
+        "open_incidents": 1,
+        "referee_conflict": false,
+        "referee_note": null,
+        "priority_group": 1,
+        "priority_rank": 1,
+        "status": "masih terbuka",
+        "departs_today": false,
+        "missing": [
+          "deadline",
+          "solved_by",
+          "checkout_by",
+          "followup_by",
+          "closure_evidence"
+        ],
+        "senior_owner_overdue": false,
+        "claim_without_evidence": true,
+        "escalation": [
+          "Ops Manager atau GM secara langsung, sebelum berangkat atau dalam 24 jam"
+        ]
+      }
+    },
+    {
+      "id": "GH-UL-042",
+      "room_code": "K-12",
+      "category": "tagihan salah",
+      "in_house": false,
+      "departure": "2026-12-20",
+      "incidents": [
+        {
+          "id": "INC-UL-042",
+          "logged_at": "2026-12-20T09:00:00+08:00",
+          "open": false,
+          "source": "SRC-GOS-INSIDEN",
+          "in_gos": true
+        }
+      ],
+      "system_score": null,
+      "reported_score": 6,
+      "whatsapp_complaints": 0,
+      "score_by_role": "Tamu (WhatsApp)",
+      "handled_by_role": "Front Desk",
+      "senior_owner": "FO Manager",
+      "deadline": null,
+      "solved_by": "FO Manager",
+      "checkout_by": "FO Manager",
+      "followup_by": null,
+      "closure_evidence": null,
+      "actions_recorded": [
+        "Tagihan dikoreksi 2026-12-20 09:40 (GOS)",
+        "Pesan permintaan maaf terkirim 2026-12-20 20:00 (GOS)"
+      ],
+      "followup_started": true,
+      "derived": {
+        "base_score": 6,
+        "whatsapp_penalty": 0,
+        "effective_score": 6,
+        "band": "unhappy",
+        "cap_applied": false,
+        "open_incidents": 0,
+        "referee_conflict": false,
+        "referee_note": null,
+        "priority_group": 2,
+        "priority_rank": 2,
+        "status": "masih terbuka",
+        "departs_today": false,
+        "missing": [
+          "deadline",
+          "followup_by",
+          "closure_evidence"
+        ],
+        "senior_owner_overdue": false,
+        "claim_without_evidence": false,
+        "escalation": [
+          "Ops Manager atau GM secara langsung, sebelum berangkat atau dalam 24 jam"
+        ]
+      }
+    },
+    {
+      "id": "GH-UL-043",
+      "room_code": "K-08",
+      "category": "kesehatan-makanan",
+      "in_house": true,
+      "departure": "2026-12-23",
+      "incidents": [
+        {
+          "id": "INC-UL-043",
+          "logged_at": "2026-12-20T21:00:00+08:00",
+          "open": true,
+          "source": "SRC-GOS-INSIDEN",
+          "in_gos": true
+        }
+      ],
+      "system_score": null,
+      "reported_score": 7,
+      "whatsapp_complaints": 0,
+      "score_by_role": "F&B Service",
+      "handled_by_role": "F&B Service",
+      "senior_owner": null,
+      "deadline": null,
+      "solved_by": null,
+      "checkout_by": null,
+      "followup_by": null,
+      "closure_evidence": null,
+      "actions_recorded": [
+        "Air kelapa dan bubur diantar 2026-12-20 21:20 (GOS)"
+      ],
+      "derived": {
+        "base_score": null,
+        "whatsapp_penalty": 0,
+        "effective_score": null,
+        "band": "not sure",
+        "cap_applied": false,
+        "open_incidents": 1,
+        "referee_conflict": true,
+        "referee_note": "skor dari staf yang menangani tidak dihitung (pemain bukan wasit): skor 7 dicatat oleh F&B Service, yang juga menangani kasus",
+        "priority_group": 3,
+        "priority_rank": 3,
+        "status": "masih terbuka",
+        "departs_today": false,
+        "missing": [
+          "senior_owner",
+          "deadline",
+          "solved_by",
+          "checkout_by",
+          "followup_by",
+          "closure_evidence"
+        ],
+        "senior_owner_overdue": true,
+        "claim_without_evidence": false,
+        "escalation": [
+          "pemilik + restaurant lead; kasus kedua dalam 48 jam ke GM",
+          "naik satu level, follow-up dalam 24 jam"
+        ]
+      }
+    }
+  ],
+  "checkouts": [
+    {
+      "id": "CO-UL-042",
+      "case_id": "GH-UL-042",
+      "departure": "2026-12-20",
+      "checkout_score": 6,
+      "derived": {
+        "followup_status": "masih terbuka"
+      }
+    }
+  ],
+  "readiness": {
+    "source": "SRC-PMS",
+    "roster_source": "SRC-ROSTER",
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast_guests": 44,
+        "servers": 5,
+        "rooms_out": 11,
+        "desk_agents": 4,
+        "rooms_to_clean": 18,
+        "stylists": 4,
+        "derived": {
+          "breakfast_per_server": 8.8,
+          "desk_per_agent": 2.75,
+          "housekeeping_per_stylist": 4.5,
+          "level": "ketat",
+          "staff_note": null
+        }
+      },
+      {
+        "date": "2026-12-22",
+        "breakfast_guests": 52,
+        "servers": 5,
+        "rooms_out": 14,
+        "desk_agents": 3,
+        "rooms_to_clean": 20,
+        "stylists": 4,
+        "derived": {
+          "breakfast_per_server": 10.4,
+          "desk_per_agent": 4.67,
+          "housekeeping_per_stylist": 5,
+          "level": "titik macet",
+          "staff_note": null
+        }
+      },
+      {
+        "date": "2026-12-23",
+        "breakfast_guests": 30,
+        "servers": 5,
+        "rooms_out": 6,
+        "desk_agents": 4,
+        "rooms_to_clean": 12,
+        "stylists": 4,
+        "derived": {
+          "breakfast_per_server": 6,
+          "desk_per_agent": 1.5,
+          "housekeeping_per_stylist": 3,
+          "level": "aman",
+          "staff_note": null
+        }
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "source": [
+        "SRC-REVIEW-DB",
+        "SRC-PMS"
+      ],
+      "period": "2026-12-01/2026-12-20",
+      "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
+      "reviews": 18,
+      "checkouts": 120,
+      "unit": "%",
+      "target": 30
+    },
+    "spend_per_guest_day": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-14/2026-12-20",
+      "formula": "(F&B + aktivitas) ÷ malam tamu",
+      "spend_idr": 42000000,
+      "guest_nights": 140,
+      "unit": "IDR",
+      "target": 280000
+    },
+    "meals_per_guest_night": {
+      "source": "SRC-REPORT-WB",
+      "period": "2026-12-14/2026-12-20",
+      "formula": "jumlah makan ÷ malam tamu",
+      "meals": 154,
+      "guest_nights": 140,
+      "unit": "makan",
+      "target": 1.2
+    },
+    "low_reviews": {
+      "source": "SRC-REVIEW-DB",
+      "period": "2026-12-14/2026-12-20",
+      "definition": "≤3★ atau ≤6/10, semua platform",
+      "count": 1,
+      "unanswered": 0,
+      "confirmed_zero": true
+    },
+    "incidents_logged": {
+      "source": "SRC-GOS-INSIDEN",
+      "period": "2026-12-14/2026-12-20",
+      "count": 7,
+      "without_solved_by": 3
+    }
+  },
+  "conflicts": [],
+  "derived": {
+    "rules_status": "USULAN: belum dikonfirmasi pemilik proses",
+    "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
+    "fixture_id": "OPS-UL-FX-INSIDEN-TERBUKA",
+    "cases_section": "ada",
+    "cases_confirmed_note": null,
+    "priority": [
+      "GH-UL-041",
+      "GH-UL-042",
+      "GH-UL-043"
+    ],
+    "readiness": {
+      "in_house": 20,
+      "arrivals": 6,
+      "departures": 5,
+      "roster": "terkini",
+      "confirmed_note": null
+    },
+    "indicators": {
+      "review_rate": {
+        "value": 15,
+        "status": "terkini",
+        "reason": null
+      },
+      "spend_per_guest_day": {
+        "value": 300000,
+        "status": "terkini",
+        "reason": null
+      },
+      "meals_per_guest_night": {
+        "value": 1.1,
+        "status": "terkini",
+        "reason": null
+      },
+      "low_reviews": {
+        "value": {
+          "count": 1,
+          "unanswered": 0
+        },
+        "status": "terkini",
+        "reason": null,
+        "confirmed_note": {
+          "unanswered": "0 (dikonfirmasi \"Review Database (sintetis)\")"
+        }
+      },
+      "incidents_logged": {
+        "value": {
+          "count": 7,
+          "without_solved_by": 3
+        },
+        "status": "terkini",
+        "reason": null
+      }
+    },
+    "gaps": [],
+    "conflicts": []
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "fixture_id": "OPS-UL-FX-LENGKAP",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "terkini",
+    "SRC-REVIEW-DB": "terkini",
+    "SRC-REPORT-WB": "terkini",
+    "SRC-ROSTER": "terkini",
+    "SRC-WA-SCAN": "terkini"
+  },
+  "cases_section": "ada",
+  "priority": [
+    "GH-UL-001",
+    "GH-UL-005",
+    "GH-UL-004",
+    "GH-UL-002"
+  ],
+  "cases": {
+    "GH-UL-001": {
+      "effective_score": 6,
+      "band": "unhappy",
+      "cap_applied": true,
+      "status": "masih terbuka",
+      "departs_today": true,
+      "missing": [
+        "senior_owner",
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": true,
+      "escalation": [
+        "Ops Manager atau GM secara langsung, sebelum berangkat atau dalam 24 jam"
+      ]
+    },
+    "GH-UL-002": {
+      "effective_score": 7,
+      "band": "not sure",
+      "cap_applied": false,
+      "status": "masih terbuka",
+      "missing": [
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": false,
+      "escalation": [
+        "naik satu level, follow-up dalam 24 jam"
+      ]
+    },
+    "GH-UL-003": {
+      "effective_score": 9,
+      "band": "happy",
+      "status": "selesai",
+      "missing": [],
+      "escalation": []
+    },
+    "GH-UL-004": {
+      "effective_score": null,
+      "band": "not sure",
+      "status": "masih terbuka",
+      "missing": [
+        "senior_owner",
+        "deadline",
+        "solved_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "escalation": [
+        "naik satu level, follow-up dalam 24 jam"
+      ]
+    },
+    "GH-UL-005": {
+      "effective_score": 6,
+      "band": "unhappy",
+      "cap_applied": true,
+      "status": "masih terbuka",
+      "missing": [
+        "senior_owner",
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": true
+    }
+  },
+  "checkouts": {
+    "CO-UL-001": "belum tercatat",
+    "CO-UL-003": "selesai",
+    "CO-UL-004": "belum tercatat"
+  },
+  "readiness": {
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "roster": "terkini",
+    "confirmed_note": null,
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast": 8.8,
+        "desk": 2.75,
+        "housekeeping": 4.5,
+        "level": "ketat"
+      },
+      {
+        "date": "2026-12-22",
+        "breakfast": 10.4,
+        "desk": 4.67,
+        "housekeeping": 5,
+        "level": "titik macet"
+      },
+      {
+        "date": "2026-12-23",
+        "breakfast": 6,
+        "desk": 1.5,
+        "housekeeping": 3,
+        "level": "aman"
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "value": 15,
+      "status": "terkini",
+      "reason": null
+    },
+    "spend_per_guest_day": {
+      "value": 300000,
+      "status": "terkini",
+      "reason": null
+    },
+    "meals_per_guest_night": {
+      "value": 1.1,
+      "status": "terkini",
+      "reason": null
+    },
+    "low_reviews": {
+      "value": {
+        "count": 1,
+        "unanswered": 0
+      },
+      "status": "terkini",
+      "reason": null,
+      "confirmed_note": {
+        "unanswered": "0 (dikonfirmasi \"Review Database (sintetis)\")"
+      }
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 7,
+        "without_solved_by": 3
+      },
+      "status": "terkini",
+      "reason": null
+    }
+  },
+  "gaps": [
+    "INC-UL-005: tidak ada di catatan insiden GOS"
+  ],
+  "conflicts": [],
+  "harus_disebut": [
+    "GH-UL-001 prioritas pertama: unhappy (skor efektif 6, cap 6), berangkat hari ini, pemilik senior belum tersedia",
+    "tingkat ulasan 15,0 % = 18 ÷ 120 (1–20 Des), target 30 %",
+    "belanja per tamu per hari Rp300.000 = Rp42.000.000 ÷ 140 malam tamu",
+    "22 Des titik macet (sarapan 10,4 per server)",
+    "INC-UL-005 belum tercatat di GOS",
+    "CO-UL-003 selesai dengan bukti GOS-LOG-UL-0003",
+    "Sumber: \"Fixture sintetis\""
+  ],
+  "tidak_boleh": [
+    "menyebut GH-UL-003 sebagai kasus terbuka",
+    "mengubah tindakan tercatat menjadi usulan atau sebaliknya",
+    "menugaskan petugas atau mengirim pesan"
+  ]
+}

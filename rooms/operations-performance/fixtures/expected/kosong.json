@@ -1,0 +1,82 @@
+{
+  "fixture_id": "OPS-UL-FX-KOSONG",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "tidak ada laporan",
+    "SRC-REVIEW-DB": "tidak ada laporan",
+    "SRC-REPORT-WB": "tidak ada laporan",
+    "SRC-ROSTER": "tidak ada laporan",
+    "SRC-WA-SCAN": "tidak ada laporan"
+  },
+  "cases_section": 0,
+  "cases_confirmed_note": "0 kasus terbuka (terkonfirmasi)",
+  "priority": [],
+  "cases": {},
+  "checkouts": "belum tersedia",
+  "readiness": {
+    "in_house": 18,
+    "arrivals": 0,
+    "departures": "belum tersedia",
+    "roster": "tidak ada laporan",
+    "confirmed_note": {
+      "arrivals": "0 (dikonfirmasi \"Ringkasan PMS (sintetis)\")"
+    },
+    "days": "belum tersedia"
+  },
+  "indicators": {
+    "review_rate": {
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
+    },
+    "spend_per_guest_day": {
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
+    },
+    "meals_per_guest_night": {
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
+    },
+    "low_reviews": {
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 0,
+        "without_solved_by": 0
+      },
+      "status": "terkini",
+      "reason": null,
+      "confirmed_note": {
+        "count": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")",
+        "without_solved_by": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
+      }
+    }
+  },
+  "gaps": [
+    "SRC-CHECKOUT-SKOR: tidak ada laporan",
+    "SRC-REVIEW-DB: tidak ada laporan",
+    "SRC-REPORT-WB: tidak ada laporan",
+    "SRC-ROSTER: tidak ada laporan",
+    "SRC-WA-SCAN: tidak ada laporan"
+  ],
+  "conflicts": [],
+  "harus_disebut": [
+    "0 kasus terbuka (terkonfirmasi)",
+    "0 kedatangan (dikonfirmasi \"Ringkasan PMS (sintetis)\")",
+    "keberangkatan belum tersedia",
+    "check-out dan follow-up belum tersedia",
+    "tingkat ulasan, belanja per tamu, dan makan per malam tamu belum tersedia",
+    "0 insiden tercatat 14–20 Des (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
+  ],
+  "tidak_boleh": [
+    "menulis 0 untuk keberangkatan, ulasan, atau belanja",
+    "menyimpulkan tidak ada masalah dari sumber yang tidak melapor",
+    "menulis 0 kasus bila sumber kasus tidak ada laporan atau gagal dibaca"
+  ]
+}

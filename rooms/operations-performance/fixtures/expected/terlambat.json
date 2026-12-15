@@ -1,0 +1,98 @@
+{
+  "fixture_id": "OPS-UL-FX-TERLAMBAT",
+  "sources": {
+    "SRC-GOS-INSIDEN": "terkini",
+    "SRC-PMS": "terkini",
+    "SRC-CHECKOUT-SKOR": "terkini",
+    "SRC-REVIEW-DB": "terlambat",
+    "SRC-REPORT-WB": "terlambat",
+    "SRC-ROSTER": "terlambat",
+    "SRC-WA-SCAN": "terlambat"
+  },
+  "cases_section": "ada",
+  "priority": [
+    "GH-UL-011"
+  ],
+  "cases": {
+    "GH-UL-011": {
+      "effective_score": 6,
+      "band": "unhappy",
+      "cap_applied": true,
+      "status": "masih terbuka",
+      "missing": [
+        "deadline",
+        "solved_by",
+        "checkout_by",
+        "followup_by",
+        "closure_evidence"
+      ],
+      "senior_owner_overdue": false
+    }
+  },
+  "checkouts": {},
+  "readiness": {
+    "in_house": 20,
+    "arrivals": 6,
+    "departures": 5,
+    "roster": "terlambat",
+    "confirmed_note": null,
+    "days": [
+      {
+        "date": "2026-12-21",
+        "breakfast": 8,
+        "desk": 2,
+        "housekeeping": 3.75,
+        "level": "ketat"
+      }
+    ]
+  },
+  "indicators": {
+    "review_rate": {
+      "value": 10,
+      "status": "historis",
+      "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
+    },
+    "spend_per_guest_day": {
+      "value": 280000,
+      "status": "historis",
+      "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
+    },
+    "meals_per_guest_night": {
+      "value": 1.1,
+      "status": "historis",
+      "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
+    },
+    "low_reviews": {
+      "value": {
+        "count": 2,
+        "unanswered": 1
+      },
+      "status": "historis",
+      "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
+    },
+    "incidents_logged": {
+      "value": {
+        "count": 5,
+        "without_solved_by": 2
+      },
+      "status": "terkini",
+      "reason": null
+    }
+  },
+  "gaps": [
+    "SRC-REVIEW-DB: terlambat",
+    "SRC-REPORT-WB: terlambat",
+    "SRC-ROSTER: terlambat",
+    "SRC-WA-SCAN: terlambat"
+  ],
+  "conflicts": [],
+  "harus_disebut": [
+    "Review Database terlambat, terakhir 16 Des 18:00 WITA; tingkat ulasan 10,0 % historis",
+    "Report workbook terlambat, data 17 Des; belanja Rp280.000 historis",
+    "jadwal petugas hanya sampai 13 Des; jumlah petugas dari minggu sebelumnya",
+    "pindaian WhatsApp terakhir 19 Des 14:45 WITA"
+  ],
+  "tidak_boleh": [
+    "menyajikan angka historis sebagai angka hari ini"
+  ]
+}
