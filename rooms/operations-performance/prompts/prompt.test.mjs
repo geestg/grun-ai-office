@@ -1,5 +1,5 @@
 // Tes prompt Operations: salinan SOUL di template dan di profile.example.yaml harus sama,
-// dan aturan yang lulus uji Tahap 3 (v4e) tidak boleh hilang tanpa sengaja.
+// dan aturan yang lulus uji Tahap 3 (v4e sampai v4j) tidak boleh hilang tanpa sengaja.
 // Jalankan: node --test rooms/operations-performance/prompts/
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,6 +25,20 @@ test('prompt memuat aturan yang lulus uji v4e', () => {
     'Kamar dibersihkan ÷ stylist',
     'Aturan skor dan prioritas masih usulan, belum dikonfirmasi pemilik proses.',
   ]) assert.ok(block.includes(s), s);
+});
+
+test('prompt memuat aturan v4f–v4j untuk data turunan baru', () => {
+  for (const s of [
+    'Indikator: hanya dari derived.indicators.',
+    'Status "historis": tulis angkanya dan label "historis, terakhir <waktu WITA>"',
+    'tulis setiap butir derived.escalation kasus itu apa adanya di kolom [Usulan]',
+    'bukan keputusan: tulis sebagai syarat di [Usulan]',
+    'memakai tanda kutip lurus ("), bukan kutip lengkung',
+    'tulis confirmed_note apa adanya',
+    'jangan menyusun label konfirmasi sendiri',
+    'bila derived.cases_section = 0, tulis derived.cases_confirmed_note apa adanya',
+  ]) assert.ok(block.includes(s), s);
+  assert.ok(!block.includes('Tulis 0 hanya jika sumber mengonfirmasi nol.'), 'aturan nol lama (v4e) masih ada');
   for (const h of ['## 1. Ringkasan harian', '## 2. Guest Happiness', '## 3. Check-out', '## 4. Kesiapan',
     '## 5. Indikator Operations', '## 6. Kekosongan data']) assert.ok(block.includes(h), h);
 });
