@@ -29,3 +29,14 @@
 - **PR #3** (`operations-performance` → `main`): **draft**, menunggu review Glen. Aturan skor dan prioritas masih [USULAN] dan belum dikonfirmasi pemilik proses.
 - **PR #4** (`ops/rust-fixture-file` → `main`): **sudah di-merge** (f3748be).
 - **Status pilot:** lulus fixture, pilot resmi tertunda. Tahap 4 menunggu persetujuan tertulis pemilik proses; belum ada data nyata yang diakses.
+- **T2: kartu tool MCP tidak terlihat di WebUI (investigasi baca saja, tanpa perubahan kode atau config):**
+  - Hermes yang berjalan: checkout 2e0157dd. `display` tidak diset di home Operations, jadi nilai efektif `display.tool_progress` = **`all`** (bawaan tui_gateway).
+  - Uji Morning Board (`derived/lengkap`, hash prompt a34e5e87):
+    - state.db mencatat `mcp__grun_reports__read_room_report`, isinya sama dengan fixture;
+    - klien WebSocket menerima `tool.start` (+4,6 s) dan `tool.complete` (+4,8 s) untuk tool itu.
+  - Server tidak bermasalah. Renderer `apps/desktop` melipat semua alat MCP ke baris "Worked for N s" yang tertutup secara bawaan setelah giliran selesai:
+    - `lib/tool-render-class.ts:60-71`: MCP tidak ada di `VISIBLE_WHEN_WORK_FOLDED`;
+    - `thread/response-group.tsx:234-235`: lipatan tertutup secara bawaan;
+    - `tool/fallback.tsx:1495-1499`: baris tool yang terlipat difilter.
+  - `tool_progress` hanya menentukan ada atau tidaknya tool feed (`off` menyembunyikan semuanya), bukan apakah kartu MCP tetap terlihat.
+  - Bukti tool tetap diambil dari state.db (dan access log Rust setelah T5).
