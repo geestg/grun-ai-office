@@ -1,3 +1,4 @@
+mod access_log;
 mod company_drive;
 mod config;
 mod hermes;
@@ -54,6 +55,7 @@ async fn main() -> Result<()> {
         }
         _ => anyhow::bail!("Gunakan --company-drive-check atau --publish-company-report ID_TUGAS."),
     }
+    let access = access_log::Sink::from_env().context("Access log tidak dapat dibuka")?;
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, config.port));
     let listener = TcpListener::bind(address)
         .await
@@ -61,7 +63,7 @@ async fn main() -> Result<()> {
     let luna = luna::Luna::new(&config)?;
     let store = store::Store::open(config.task_dir.clone())?;
     let runtime = runtime::Runtime::new(store, luna, config.max_tokens);
-    let app = http::app(config, runtime);
+    let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");
     axum::serve(
         listener,

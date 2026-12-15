@@ -28,8 +28,11 @@ async function startRust(t, extraEnv = {}) {
       GRUN_HERMES_OPERATIONS_TOKEN: opsToken,
       ...extraEnv,
     },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  let stderr = '';
+  server.stderr.setEncoding('utf8');
+  server.stderr.on('data', (chunk) => { stderr += chunk; });
   t.after(async () => {
     if (server.exitCode === null && server.signalCode === null) {
       const closed = new Promise((resolve) => server.once('close', resolve));
@@ -44,7 +47,7 @@ async function startRust(t, extraEnv = {}) {
     if (!started) await setTimeout(50);
   }
   assert.ok(started, 'Rust started');
-  return { base, salesToken, opsToken };
+  return { base, salesToken, opsToken, stderr: () => stderr };
 }
 
 test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', async (t) => {
@@ -132,4 +135,71 @@ test('Operations reads the fixture file named by the env and fails closed on a b
   const off = await read({ GRUN_HERMES_FIXTURE: '0', GRUN_HERMES_OPERATIONS_FIXTURE_FILE: bad['wrong room'] });
   assert.equal(off.ops.status, 200);
   assert.deepEqual(await off.ops.json(), bundledOps);
+});
+
+test('Access log is opt-in and records no token, query string or body', async (t) => {
+  const bait = 'BAIT-umpan-' + 'b'.repeat(40);
+  const accessLines = (text) => text.split('\n').filter((line) => line.startsWith('access '));
+  // startRust polls /api/config until the server is up; those lines are checked once, below.
+  const reportLines = (text) => accessLines(text).filter((line) => line.includes(' path=/api/hermes/'));
+  const normalize = (line) => line
+    .replace(/time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/, 'time=T')
+    .replace(/ ms=\d+$/, ' ms=N');
+  const waitFor = async (read, count) => {
+    for (let i = 0; i < 40 && reportLines(read()).length < count; i++) await setTimeout(25);
+    return reportLines(read()).map(normalize);
+  };
+  const ops = (base) => `${base}/api/hermes/rooms/operations-performance/report`;
+  const sales = (base) => `${base}/api/hermes/rooms/sales-marketing/report`;
+  const snapshot = async (res) => ({
+    status: res.status,
+    headers: [...res.headers].filter(([name]) => name !== 'date'),
+    body: await res.text(),
+  });
+
+  // Logged server: 200, 401, 404, 405, plus the Sales room and a query string.
+  const logged = await startRust(t, { GRUN_ACCESS_LOG: '1' });
+  const auth = (token) => ({ headers: { Authorization: `Bearer ${token}`, 'X-Access-Code': bait, Cookie: `s=${bait}` } });
+  assert.equal((await fetch(ops(logged.base), auth(logged.opsToken))).status, 200);
+  assert.equal((await fetch(ops(logged.base), auth(bait))).status, 401);
+  assert.equal((await fetch(`${logged.base}/api/hermes/rooms/unknown/report`, auth(bait))).status, 404);
+  assert.equal((await fetch(ops(logged.base), { method: 'POST', body: bait, ...auth(logged.opsToken) })).status, 405);
+  const salesLogged = await snapshot(await fetch(`${sales(logged.base)}?token=${bait}`, auth(logged.salesToken)));
+  assert.equal(salesLogged.status, 200);
+  assert.deepEqual(await waitFor(logged.stderr, 5), [
+    'access time=T method=GET path=/api/hermes/rooms/operations-performance/report room=operations-performance status=200 ms=N',
+    'access time=T method=GET path=/api/hermes/rooms/operations-performance/report room=operations-performance status=401 ms=N',
+    'access time=T method=GET path=/api/hermes/rooms/unknown/report status=404',
+    'access time=T method=POST path=/api/hermes/rooms/operations-performance/report room=operations-performance status=405 ms=N',
+    'access time=T method=GET path=/api/hermes/rooms/sales-marketing/report status=200',
+  ]);
+
+  assert.ok(
+    accessLines(logged.stderr()).map(normalize).includes('access time=T method=GET path=/api/config status=200 ms=N'),
+    'requests outside the rooms are logged with their duration',
+  );
+
+  // 503: room tokens that are too short make the report endpoint fail closed.
+  const closed = await startRust(t, { GRUN_ACCESS_LOG: '1', GRUN_HERMES_SALES_TOKEN: 'short', GRUN_HERMES_OPERATIONS_TOKEN: 'short2' });
+  assert.equal((await fetch(ops(closed.base), auth(bait))).status, 503);
+  assert.deepEqual(await waitFor(closed.stderr, 1), [
+    'access time=T method=GET path=/api/hermes/rooms/operations-performance/report room=operations-performance status=503 ms=N',
+  ]);
+
+  // Nothing secret reaches either log.
+  for (const text of [logged.stderr(), closed.stderr()]) {
+    for (const secret of [bait, 'BAIT', logged.opsToken, logged.salesToken, 'Bearer', 'token=', 'Morning Board', 'Tayangan']) {
+      assert.ok(!text.includes(secret), `log contains ${secret}`);
+    }
+  }
+
+  // Without the env: no access lines, and the Sales response is identical.
+  for (const value of [undefined, '0']) {
+    const plain = await startRust(t, value === undefined ? {} : { GRUN_ACCESS_LOG: value });
+    const salesPlain = await snapshot(await fetch(`${sales(plain.base)}?token=${bait}`, auth(plain.salesToken)));
+    assert.deepEqual(salesPlain, salesLogged);
+    assert.equal((await fetch(ops(plain.base), auth(plain.opsToken))).status, 200);
+    await setTimeout(100);
+    assert.deepEqual(accessLines(plain.stderr()), [], `GRUN_ACCESS_LOG=${value}`);
+  }
 });

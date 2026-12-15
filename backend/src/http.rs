@@ -1,4 +1,5 @@
 use crate::{
+    access_log,
     config::Config,
     luna::ChatMessage,
     roster::{self, Agent},
@@ -45,7 +46,7 @@ struct Limits {
     daily: Option<(NaiveDate, usize)>,
 }
 
-pub fn app(config: Config, runtime: Runtime) -> Router {
+pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -> Router {
     let state = App {
         config: Arc::new(config),
         runtime: Arc::new(runtime),
@@ -65,7 +66,7 @@ pub fn app(config: Config, runtime: Runtime) -> Router {
         .route("/a2a/{agent}/agent-card.json", get(card))
         .route("/a2a/{agent}", post(rpc))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "Endpoint tidak ditemukan.") });
-    Router::new()
+    let router = Router::new()
         .nest("/api", api)
         .route("/.well-known/agent-card.json", get(coordinator_card))
         .nest(
@@ -77,7 +78,9 @@ pub fn app(config: Config, runtime: Runtime) -> Router {
         .fallback_service(ServeDir::new("dist").fallback(ServeFile::new("dist/index.html")))
         .layer(DefaultBodyLimit::max(100 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), check_origin))
-        .with_state(state)
+        .with_state(state);
+    // Outermost, so the logged status is the one the client receives.
+    access_log::wrap(router, access)
 }
 
 async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
