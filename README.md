@@ -41,6 +41,19 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
+## Pilot paritas tarif (Agent 2)
+
+Buka agen **Paritas Tarif** dan kirim `/paritas` diikuti objek JSON dengan dua tarif, `ota` dan `direct`. Gunakan [fixture sintetis](backend/fixtures/rate-parity.json) sebagai contoh struktur tarif. Pemeriksaan berjalan di Rust tanpa konektor atau inferensi model. Gunakan nilai `null` bila sumber belum mengonfirmasi suatu kondisi.
+
+- Gunakan nama atau ID yang sudah disamakan untuk `property` dan `roomType`, tanggal ISO di `checkIn` dan `checkOut`, serta kode mata uang tiga huruf kapital di `currency`.
+- Isi `rooms` dan jumlah `adults` serta `children` per kamar untuk okupansi yang sama di semua kamar. Untuk tarif dengan anak, sertakan usia per kamar dalam `childAges`.
+- Isi `package` dan `cancellationPolicy` dengan deskripsi yang sudah disamakan dari sumber. Kebijakan pembatalan harus mencakup tenggat, zona waktu, penalti, dan biaya pembatalan yang berlaku. Gunakan `publicRate: true` hanya untuk tarif publik tanpa syarat kelayakan khusus.
+- Isi `stayTotalMinor` dengan seluruh total menginap untuk semua kamar dalam satuan terkecil mata uang. Isi `taxIncluded`, `serviceIncluded`, dan `mandatoryFeesIncluded` dengan `true` hanya jika masing-masing sudah terhitung dalam total atau sumber mengonfirmasi bahwa biayanya tidak dikenakan.
+
+Selisih dihitung sebagai `(OTA − direct) ÷ direct × 100` hanya untuk tarif yang setara. **Parity** mencakup −2% hingga +2% secara inklusif berdasarkan rasio sebelum pembulatan. Di bawah −2% hasilnya **Undercut**, dan di atas +2% **Website unggul**. Perbedaan kondisi atau informasi yang kurang menghasilkan **Tidak dapat dibandingkan** dengan alasan spesifik, tanpa persentase.
+
+**Pilot Forest Cabin, Grün Uluwatu.** Untuk 20–21 Desember 2026, satu kamar dan dua dewasa, SwiftBook menampilkan Forest Cabin Room Only Rp1.300.000 dengan label *Tax Inclusive* pada 13 Desember pukul 23.40.21 WITA. Cakupan biaya layanan belum terkonfirmasi. Penawaran Forest Cabin dari Booking.com, Agoda, dan Trip.com di SerpApi Google Hotels pada pukul 23.39.37 WITA belum memastikan paket Room Only dan total termasuk pajak serta biaya layanan. Penawaran dengan pembatalan gratis hingga 14 Desember pukul 23.59 juga berbeda dari aturan direct yang mencantumkan penalti 100% dalam tujuh hari sebelum kedatangan dan biaya pembayaran 3% untuk pembatalan. Hasil pilot **Tidak dapat dibandingkan**. [SwiftBook resmi](https://www.swiftbook.io/inst/#home?propertyId=242NT4YAfjFdRqY2Pc4NDM=&JDRN=Y) · [SerpApi Google Hotels](https://serpapi.com/google-hotels-api)
+
 ## A2A JSON-RPC
 
 Fondasi ini mengimplementasikan subset teks [A2A 1.0 JSON-RPC](https://a2a-protocol.org/v1.0.0/specification/) untuk komunikasi antaragen dan klien HTTP. Card menyatakan protokol dan kemampuan yang tersedia. Streaming di antarmuka menggunakan SSE aplikasi. Binding JSON-RPC melayani empat operasi berikut.
@@ -202,6 +215,33 @@ Launcher mendaftarkan home ruang lain sebagai profil Hermes bawaan lewat symlink
 
 Pada Asus, Opera GX membuka profil Sales & Marketing di port 9120. `gpt-6-luna` menjawab `SIAP` dan satu panggilan `read_room_report` menampilkan laporan sintetis melalui Rust. Uji memblokir akses ke port Ollama untuk gateway dan backend fixture. Launcher menampilkan status belum dikonfigurasi untuk Operations yang belum memiliki key.
 
+### Bukti uji Sales & Marketing dengan fixture
+
+Di chat baru Opera GX pada port 9120, pertanyaan uji berbunyi “Berapa tayangan organik tiap merek pada laporan Sales 1–3 Desember? Sebutkan sumbernya dan status rekonsiliasi Revenue.” Jejak Hermes mencatat model efektif `openai-api: gpt-6-luna`. Kedua jawaban menampilkan Merek A **12** dan Merek B **8** tayangan organik untuk 1–3 Desember 2026 UTC, sumber **Fixture sintetis**, serta rekonsiliasi **Revenue parsial**.
+
+| Uji | Waktu hingga jawaban tampil | Permintaan tool Luna | Pembacaan Rust yang terukur |
+| --- | --- | --- | --- |
+| Awal | 14,1 detik | 2 × `read_room_report` | Log Rust awal hanya mencatat startup. Hermes mencatat hasil tersedia untuk kedua panggilan. |
+| Satu pengulangan | 9,44 detik | 2 × `read_room_report` | 2 respons HTTP 200 berisi fixture Sales, dicocokkan menurut urutan dan waktu hasil tool. |
+
+ID panggilan awal adalah `call_2428d24eb1684dffb92ae790d5db9a99` dan `call_0808f325e868401ba17bc02ae162bddb`. ID pengulangan adalah `call_91831594137d4a8484653836a8c5274c` dan `call_77f7745f515b463f9824ea49efb326b0`. Pada pengulangan, masing-masing respons Rust mendahului hasil tool Hermes sekitar 13 ms dan 9 ms.
+
+Indeks Graphify 0.9.129 dibuat di luar checkout dari `git archive` dengan `GRAPHIFY_BACKEND=none graphify extract . --code-only`. Indeks membantu menelusuri `respond()` → `read_report()` di MCP dan cabang fixture di handler Rust. Kode menunjukkan satu GET per pemanggilan MCP. Plugin menyimpan bukti laporan untuk ditampilkan dan mengirim status ketersediaan ke model. Pengulangan membuktikan bahwa dua permintaan model menghasilkan dua pembacaan Rust. Alasan model meminta pembacaan kedua masih belum terverifikasi.
+
 Verifikasi di perangkat Lenovo masih tertunda.
 
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.
+
+
+## Pilot rank OTA (Agent 1)
+
+Observasi publik Booking.com untuk Grün Uluwatu. Kedua pencarian memakai destinasi Uluwatu, urutan bawaan **Our top picks**, IDR, satu kamar untuk dua dewasa dan dua malam, tanpa login.
+
+| Diambil (WITA) | Menginap | Posisi tampil | Kartu yang diperiksa | Promo |
+|---|---|---:|---:|---|
+| 14 Desember 2026, 09.19.49 | 18–20 Desember 2026 | 1 | 15 | Late Escape Deal |
+| 14 Desember 2026, 09.26.01 | 25–27 Desember 2026 | 9 | 20 | Late Escape Deal |
+
+Label sponsor tidak terlihat pada kartu Grün di kedua observasi. Baseline diambil melalui sesi privat pada Asus. Pengamatan kedua memakai browser cloud tanpa login. Mode privat dan kesetaraan lokasi jaringan untuk browser cloud belum terverifikasi. Kedua baris adalah observasi terpisah untuk tanggal menginap dan lingkungan browser yang berbeda. Bukti baseline disimpan di luar Git.
+
+Cakupan pilot ini satu properti pada satu OTA. Posisi 1 dan 9 berasal dari dua tanggal menginap dan lingkungan pencarian berbeda, sehingga keduanya tidak membuktikan perubahan peringkat. Gerbang Agent 1 masih mencakup empat OTA, tiga properti, 12 Jumat ke depan setiap hari, 52 Jumat pada Senin, dan lima hari penerbitan harian berturut-turut. Simpan kondisi pencarian dan pisahkan hasil bersponsor ketika mengambil bukti lanjutan.

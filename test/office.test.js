@@ -107,7 +107,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
       GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '9' },
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '10' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -212,6 +212,15 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const recovered = JSON.parse(await readFile(join(directory, delegated.id + '.json'), 'utf8'));
   assert.equal(recovered.status.state, state('COMPLETED'));
   assert.ok(calls.length >= 12);
+  const parityFixture = JSON.parse(await readFile(new URL('../backend/fixtures/rate-parity.json', import.meta.url), 'utf8'));
+  const direct = parityFixture.direct;
+  const request = '/paritas ' + JSON.stringify({ direct, ota: { ...direct, serviceIncluded: null } });
+  const beforeParity = calls.length;
+  const parity = await (await chat('rate-parity', request)).text();
+  assert.match(parity, /Tidak dapat dibandingkan/);
+  assert.match(parity, /Cakupan biaya layanan OTA belum dikonfirmasi/);
+  assert.doesNotMatch(parity, /%/);
+  assert.equal(calls.length, beforeParity);
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);
 });

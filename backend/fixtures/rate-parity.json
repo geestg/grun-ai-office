@@ -1,0 +1,27 @@
+{
+  "direct": {
+    "property": "Resort Demo",
+    "roomType": "Cabin Demo",
+    "checkIn": "2027-01-20",
+    "checkOut": "2027-01-21",
+    "rooms": 1,
+    "adults": 2,
+    "children": 0,
+    "currency": "IDR",
+    "package": "room-only",
+    "cancellationPolicy": "non-refundable; 100% from booking",
+    "publicRate": true,
+    "taxIncluded": true,
+    "serviceIncluded": true,
+    "mandatoryFeesIncluded": true,
+    "stayTotalMinor": 100000000
+  },
+  "cases": [
+    {"label":"batas bawah","ota":{"stayTotalMinor":98000000},"expected":"Parity · Selisih -2.00%"},
+    {"label":"batas atas","ota":{"stayTotalMinor":102000000},"expected":"Parity · Selisih +2.00%"},
+    {"label":"di bawah batas","ota":{"stayTotalMinor":97999999},"expectedPrefix":"Undercut"},
+    {"label":"di atas batas","ota":{"stayTotalMinor":102000001},"expectedPrefix":"Website unggul"},
+    {"label":"pembatalan berbeda","ota":{"cancellationPolicy":"refundable until 2027-01-18T18:00:00+08:00"},"reason":"Kebijakan pembatalan berbeda"},
+    {"label":"layanan belum terkonfirmasi","ota":{"serviceIncluded":null},"reason":"Cakupan biaya layanan OTA belum dikonfirmasi"}
+  ]
+}
