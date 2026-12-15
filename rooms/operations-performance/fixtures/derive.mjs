@@ -8,6 +8,10 @@ const LEVELS = ['aman', 'ketat', 'titik macet'];
 const THRESHOLDS = { breakfast: [8, 10], desk: [2, 3.5], housekeeping: [4, 5] };
 
 const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
+// "2026-12-16T18:00:00+08:00" -> "2026-12-16 18:00 WITA" (fixture memakai +08:00)
+export const wita = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} WITA` : BELUM);
+// Status sumber yang angkanya tidak boleh disajikan sebagai angka indikator.
+export const UNAVAILABLE = ['gagal dibaca', 'terlambat', 'tidak ada laporan'];
 
 export function sourceStatus(src, readAt, businessDate) {
   if (src.read_status === 'error') return 'gagal dibaca';
@@ -90,6 +94,9 @@ export function derive(fx) {
     else if (s.band === 'not sure') escalation.push('naik satu level, follow-up dalam 24 jam'); // 5.1
     return {
       id: c.id, ...s,
+      referee_note: s.referee_conflict
+        ? `skor dari staf yang menangani tidak dihitung (pemain bukan wasit): skor ${c.reported_score} dicatat oleh ${c.score_by_role}, yang juga menangani kasus`
+        : null,
       status: caseStatus(c, conflictIds),
       departs_today: c.departure === date,
       in_house: c.in_house,
@@ -128,33 +135,39 @@ export function derive(fx) {
       const rs = { breakfast: ratio(d.breakfast_guests, d.servers), desk: ratio(d.rooms_out, d.desk_agents),
         housekeeping: ratio(d.rooms_to_clean, d.stylists) };
       const lv = Object.entries(rs).map(([k, v]) => level(v, THRESHOLDS[k])).filter(Boolean);
-      return { date: d.date, ...rs, level: lv.length ? LEVELS[Math.max(...lv.map((x) => LEVELS.indexOf(x)))] : BELUM };
+      return { date: d.date, ...rs, level: lv.length ? LEVELS[Math.max(...lv.map((x) => LEVELS.indexOf(x)))] : BELUM,
+        staff_note: d.staff_from ? `jumlah petugas dari ${d.staff_from}; rasio adalah perkiraan` : null };
     }),
   };
 
+  // Indikator hanya dihitung dari sumber terkini. Sumber gagal dibaca, terlambat, atau tanpa laporan:
+  // value null + reason yang menyebut judul sumbernya, sehingga angka mentahnya tidak ikut disajikan.
   const ind = fx.indicators || {};
-  const indStatus = (key, src) => {
-    const ids = [].concat(src);
-    if (conflictIds.has(`indicators.${key}`)) return 'perlu verifikasi';
-    const st = ids.map((i) => sources[i]);
-    if (st.includes('gagal dibaca')) return 'gagal dibaca';
-    if (st.includes('tidak ada laporan')) return BELUM;
-    if (st.includes('terlambat')) return 'historis';
-    return 'terkini';
-  };
+  const title = (id) => `"${fx.sources[id]?.title ?? id}"`;
   const indicators = {};
   const put = (key, compute) => {
     const x = ind[key];
-    if (!x) { indicators[key] = { value: BELUM, status: BELUM }; return; }
-    const status = indStatus(key, x.source);
-    const value = status === 'gagal dibaca' || status === BELUM ? BELUM : compute(x);
-    indicators[key] = { value, status };
+    if (!x) { indicators[key] = { value: null, status: BELUM, reason: 'indikator tidak ada di data' }; return; }
+    const bad = [].concat(x.source).filter((i) => UNAVAILABLE.includes(sources[i]));
+    if (bad.length) {
+      const reason = bad.map((i) => `sumber ${sources[i]}: ${title(i)}`
+        + (sources[i] === 'terlambat' ? `, terakhir ${wita(fx.sources[i].last_updated)}` : '')).join('; ');
+      indicators[key] = { value: null, status: sources[bad[0]], reason };
+      return;
+    }
+    const value = compute(x);
+    if (value == null) {
+      indicators[key] = { value: null, status: BELUM,
+        reason: `data belum tersedia di ${[].concat(x.source).map(title).join(' dan ')}` };
+      return;
+    }
+    indicators[key] = { value, status: conflictIds.has(`indicators.${key}`) ? 'perlu verifikasi' : 'terkini', reason: null };
   };
-  put('review_rate', (x) => (x.reviews == null || !x.checkouts ? BELUM : round((x.reviews / x.checkouts) * 100, 1)));
-  put('spend_per_guest_day', (x) => (x.spend_idr == null || !x.guest_nights ? BELUM : Math.round(x.spend_idr / x.guest_nights)));
-  put('meals_per_guest_night', (x) => (x.meals == null || !x.guest_nights ? BELUM : round(x.meals / x.guest_nights, 2)));
-  put('low_reviews', (x) => (x.count == null ? BELUM : { count: show(x.count, x.confirmed_zero), unanswered: show(x.unanswered, x.confirmed_zero) }));
-  put('incidents_logged', (x) => (x.count == null ? BELUM : { count: show(x.count, x.confirmed_zero), without_solved_by: show(x.without_solved_by, x.confirmed_zero) }));
+  put('review_rate', (x) => (x.reviews == null || !x.checkouts ? null : round((x.reviews / x.checkouts) * 100, 1)));
+  put('spend_per_guest_day', (x) => (x.spend_idr == null || !x.guest_nights ? null : Math.round(x.spend_idr / x.guest_nights)));
+  put('meals_per_guest_night', (x) => (x.meals == null || !x.guest_nights ? null : round(x.meals / x.guest_nights, 2)));
+  put('low_reviews', (x) => (x.count == null ? null : { count: show(x.count, x.confirmed_zero), unanswered: show(x.unanswered, x.confirmed_zero) }));
+  put('incidents_logged', (x) => (x.count == null ? null : { count: show(x.count, x.confirmed_zero), without_solved_by: show(x.without_solved_by, x.confirmed_zero) }));
 
   const gaps = [
     ...Object.entries(sources).filter(([, st]) => st !== 'terkini').map(([id, st]) => `${id}: ${st}`),

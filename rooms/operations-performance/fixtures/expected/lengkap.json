@@ -126,29 +126,34 @@
   "indicators": {
     "review_rate": {
       "value": 15,
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "spend_per_guest_day": {
       "value": 300000,
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "meals_per_guest_night": {
       "value": 1.1,
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "low_reviews": {
       "value": {
         "count": 1,
         "unanswered": 0
       },
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "incidents_logged": {
       "value": {
         "count": 7,
         "without_solved_by": 3
       },
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     }
   },
   "gaps": [

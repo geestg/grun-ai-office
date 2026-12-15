@@ -81,5 +81,39 @@ for (const name of names) {
       assert.equal(c.derived.effective_score, want.effective_score, `${c.id} effective_score`);
       assert.equal(c.derived.band, want.band, `${c.id} band`);
     }
+    // (d) indikator tanpa nilai: tidak ada angka mentah tersisa, hanya alasan
+    for (const [key, di] of Object.entries(fx.derived.indicators)) {
+      if (di.value !== null) continue;
+      assert.ok(di.reason, `${name} ${key}: value null tanpa reason`);
+      const raw = Object.entries(fx.indicators?.[key] || {}).filter(([k, v]) => k !== 'target' && typeof v === 'number');
+      assert.deepEqual(raw, [], `${name} ${key}: angka mentah masih ada`);
+    }
   });
 }
+
+test('gagal-dibaca: tidak ada nilai indikator dari sumber yang gagal dibaca', () => {
+  const fx = JSON.parse(readFileSync(new URL('gagal-dibaca.json', OUT_DIR), 'utf8'));
+  const failed = Object.keys(fx.sources).filter((id) => fx.sources[id].derived.freshness === 'gagal dibaca');
+  assert.deepEqual(failed, ['SRC-REVIEW-DB']);
+  const fromFailed = Object.entries(fx.indicators).filter(([, x]) => [].concat(x.source).some((s) => failed.includes(s)));
+  assert.deepEqual(fromFailed.map(([k]) => k).sort(), ['low_reviews', 'review_rate']);
+  for (const [key, x] of fromFailed) {
+    assert.equal(fx.derived.indicators[key].value, null, `${key} value`);
+    assert.equal(fx.derived.indicators[key].reason, 'sumber gagal dibaca: "Review Database (sintetis)"');
+    for (const [k, v] of Object.entries(x)) if (k !== 'target') assert.notEqual(typeof v, 'number', `${key}.${k} = ${v}`);
+  }
+  assert.doesNotMatch(JSON.stringify(fx.indicators.review_rate), /\b(18|120)\b/);
+});
+
+test('alasan yang bisa dibaca: referee_conflict dan petugas dari minggu sebelumnya', () => {
+  const ins = JSON.parse(readFileSync(new URL('insiden-terbuka-tanpa-bukti.json', OUT_DIR), 'utf8'));
+  for (const c of ins.cases) {
+    if (c.derived.referee_conflict) assert.match(c.derived.referee_note, /^skor dari staf yang menangani tidak dihitung/);
+    else assert.equal(c.derived.referee_note, null, c.id);
+  }
+  const late = JSON.parse(readFileSync(new URL('terlambat.json', OUT_DIR), 'utf8'));
+  for (const d of late.readiness.days) {
+    assert.equal(d.derived.staff_note, d.staff_from ? `jumlah petugas dari ${d.staff_from}; rasio adalah perkiraan` : null);
+  }
+  assert.ok(late.readiness.days.some((d) => d.derived.staff_note));
+});

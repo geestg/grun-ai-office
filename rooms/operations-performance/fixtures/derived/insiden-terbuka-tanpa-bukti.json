@@ -118,6 +118,7 @@
         "cap_applied": true,
         "open_incidents": 1,
         "referee_conflict": false,
+        "referee_note": null,
         "priority_group": 1,
         "priority_rank": 1,
         "status": "masih terbuka",
@@ -175,6 +176,7 @@
         "cap_applied": false,
         "open_incidents": 0,
         "referee_conflict": false,
+        "referee_note": null,
         "priority_group": 2,
         "priority_rank": 2,
         "status": "masih terbuka",
@@ -228,6 +230,7 @@
         "cap_applied": false,
         "open_incidents": 1,
         "referee_conflict": true,
+        "referee_note": "skor dari staf yang menangani tidak dihitung (pemain bukan wasit): skor 7 dicatat oleh F&B Service, yang juga menangani kasus",
         "priority_group": 3,
         "priority_rank": 3,
         "status": "masih terbuka",
@@ -279,7 +282,8 @@
           "breakfast_per_server": 8.8,
           "desk_per_agent": 2.75,
           "housekeeping_per_stylist": 4.5,
-          "level": "ketat"
+          "level": "ketat",
+          "staff_note": null
         }
       },
       {
@@ -294,7 +298,8 @@
           "breakfast_per_server": 10.4,
           "desk_per_agent": 4.67,
           "housekeeping_per_stylist": 5,
-          "level": "titik macet"
+          "level": "titik macet",
+          "staff_note": null
         }
       },
       {
@@ -309,7 +314,8 @@
           "breakfast_per_server": 6,
           "desk_per_agent": 1.5,
           "housekeeping_per_stylist": 3,
-          "level": "aman"
+          "level": "aman",
+          "staff_note": null
         }
       }
     ]
@@ -380,29 +386,34 @@
     "indicators": {
       "review_rate": {
         "value": 15,
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "spend_per_guest_day": {
         "value": 300000,
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "meals_per_guest_night": {
         "value": 1.1,
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "low_reviews": {
         "value": {
           "count": 1,
           "unanswered": 0
         },
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "incidents_logged": {
         "value": {
           "count": 7,
           "without_solved_by": 3
         },
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       }
     },
     "gaps": [],

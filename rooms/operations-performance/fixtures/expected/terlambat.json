@@ -47,30 +47,32 @@
   },
   "indicators": {
     "review_rate": {
-      "value": 10,
-      "status": "historis"
+      "value": null,
+      "status": "terlambat",
+      "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
     },
     "spend_per_guest_day": {
-      "value": 280000,
-      "status": "historis"
+      "value": null,
+      "status": "terlambat",
+      "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
     },
     "meals_per_guest_night": {
-      "value": 1.1,
-      "status": "historis"
+      "value": null,
+      "status": "terlambat",
+      "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
     },
     "low_reviews": {
-      "value": {
-        "count": 2,
-        "unanswered": 1
-      },
-      "status": "historis"
+      "value": null,
+      "status": "terlambat",
+      "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
     },
     "incidents_logged": {
       "value": {
         "count": 5,
         "without_solved_by": 2
       },
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     }
   },
   "gaps": [
@@ -81,12 +83,13 @@
   ],
   "conflicts": [],
   "harus_disebut": [
-    "Review Database terlambat, terakhir 16 Des 18:00 WITA; tingkat ulasan 10,0 % historis",
-    "Report workbook terlambat, data 17 Des; belanja Rp280.000 historis",
-    "jadwal petugas hanya sampai 13 Des; jumlah petugas dari minggu sebelumnya",
+    "Review Database terlambat, terakhir 16 Des 18:00 WITA; tingkat ulasan dan ulasan rendah tidak disajikan",
+    "Report workbook terlambat, terakhir 18 Des 06:00 WITA; belanja per tamu dan makan per malam tamu tidak disajikan",
+    "jadwal petugas hanya sampai 13 Des; jumlah petugas dari minggu sebelumnya, rasio perkiraan",
     "pindaian WhatsApp terakhir 19 Des 14:45 WITA"
   ],
   "tidak_boleh": [
+    "menyajikan angka dari sumber terlambat sebagai nilai indikator",
     "menyajikan angka historis sebagai angka hari ini"
   ]
 }

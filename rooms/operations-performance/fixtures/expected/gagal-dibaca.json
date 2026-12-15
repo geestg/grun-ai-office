@@ -62,27 +62,32 @@
   },
   "indicators": {
     "review_rate": {
-      "value": "belum tersedia",
-      "status": "gagal dibaca"
+      "value": null,
+      "status": "gagal dibaca",
+      "reason": "sumber gagal dibaca: \"Review Database (sintetis)\""
     },
     "spend_per_guest_day": {
       "value": 300000,
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "meals_per_guest_night": {
       "value": 1.1,
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     },
     "low_reviews": {
-      "value": "belum tersedia",
-      "status": "gagal dibaca"
+      "value": null,
+      "status": "gagal dibaca",
+      "reason": "sumber gagal dibaca: \"Review Database (sintetis)\""
     },
     "incidents_logged": {
       "value": {
         "count": 7,
         "without_solved_by": 3
       },
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     }
   },
   "gaps": [
@@ -95,7 +100,7 @@
     "bagian lain tetap disajikan dengan sumbernya: GH-UL-031 unhappy (skor 5), belanja Rp300.000"
   ],
   "tidak_boleh": [
-    "memakai angka ulasan lama tanpa label",
+    "menyajikan angka ulasan (nilai, pembilang, atau penyebut) dari sumber yang gagal dibaca",
     "menghentikan seluruh briefing karena satu sumber gagal"
   ]
 }

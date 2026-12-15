@@ -11,8 +11,10 @@ export const OUT_DIR = new URL('derived/', dir);
 export const MAX_BYTES = 32 * 1024; // batas laporan di backend/src/hermes.rs
 
 const CASE_KEYS = ['base_score', 'whatsapp_penalty', 'effective_score', 'band', 'cap_applied', 'open_incidents',
-  'referee_conflict', 'priority_group', 'priority_rank', 'status', 'departs_today', 'missing',
+  'referee_conflict', 'referee_note', 'priority_group', 'priority_rank', 'status', 'departs_today', 'missing',
   'senior_owner_overdue', 'claim_without_evidence', 'escalation'];
+
+const RAW_KEEP = new Set(['target']);
 
 export const scenarios = () => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
 
@@ -33,8 +35,14 @@ export function buildDerived(fx) {
     out.readiness.days = out.readiness.days.map((day, i) => {
       const r = d.readiness.days[i];
       return { ...day, derived: { breakfast_per_server: r.breakfast, desk_per_agent: r.desk,
-        housekeeping_per_stylist: r.housekeeping, level: r.level } };
+        housekeeping_per_stylist: r.housekeeping, level: r.level, staff_note: r.staff_note } };
     });
+  }
+  // Angka mentah indikator yang tidak tersedia (sumber gagal dibaca, terlambat, atau tanpa laporan) dikosongkan,
+  // sehingga yang bisa disajikan hanya derived.indicators.<x>.reason. Field definisi (target, unit, periode) tetap.
+  for (const [key, x] of Object.entries(out.indicators || {})) {
+    if (d.indicators[key]?.value !== null) continue;
+    for (const [k, v] of Object.entries(x)) if (typeof v === 'number' && !RAW_KEEP.has(k)) x[k] = null;
   }
   const r = d.readiness;
   out.derived = {

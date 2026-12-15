@@ -22,27 +22,32 @@
   },
   "indicators": {
     "review_rate": {
-      "value": "belum tersedia",
-      "status": "belum tersedia"
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
     },
     "spend_per_guest_day": {
-      "value": "belum tersedia",
-      "status": "belum tersedia"
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
     },
     "meals_per_guest_night": {
-      "value": "belum tersedia",
-      "status": "belum tersedia"
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Report workbook harian (sintetis)\""
     },
     "low_reviews": {
-      "value": "belum tersedia",
-      "status": "belum tersedia"
+      "value": null,
+      "status": "tidak ada laporan",
+      "reason": "sumber tidak ada laporan: \"Review Database (sintetis)\""
     },
     "incidents_logged": {
       "value": {
         "count": 0,
         "without_solved_by": 0
       },
-      "status": "terkini"
+      "status": "terkini",
+      "reason": null
     }
   },
   "gaps": [

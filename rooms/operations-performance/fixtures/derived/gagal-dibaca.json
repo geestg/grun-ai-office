@@ -113,6 +113,7 @@
         "cap_applied": false,
         "open_incidents": 1,
         "referee_conflict": false,
+        "referee_note": null,
         "priority_group": 1,
         "priority_rank": 1,
         "status": "masih terbuka",
@@ -153,7 +154,8 @@
           "breakfast_per_server": 8.8,
           "desk_per_agent": 2.75,
           "housekeeping_per_stylist": 4.5,
-          "level": "ketat"
+          "level": "ketat",
+          "staff_note": null
         }
       },
       {
@@ -168,7 +170,8 @@
           "breakfast_per_server": 10.4,
           "desk_per_agent": 4.67,
           "housekeeping_per_stylist": 5,
-          "level": "titik macet"
+          "level": "titik macet",
+          "staff_note": null
         }
       },
       {
@@ -183,7 +186,8 @@
           "breakfast_per_server": 6,
           "desk_per_agent": 1.5,
           "housekeeping_per_stylist": 3,
-          "level": "aman"
+          "level": "aman",
+          "staff_note": null
         }
       }
     ]
@@ -196,8 +200,8 @@
       ],
       "period": "2026-12-01/2026-12-20",
       "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
-      "reviews": 18,
-      "checkouts": 120,
+      "reviews": null,
+      "checkouts": null,
       "unit": "%",
       "target": 30
     },
@@ -223,8 +227,8 @@
       "source": "SRC-REVIEW-DB",
       "period": "2026-12-14/2026-12-20",
       "definition": "≤3★ atau ≤6/10, semua platform",
-      "count": 1,
-      "unanswered": 0,
+      "count": null,
+      "unanswered": null,
       "confirmed_zero": true
     },
     "incidents_logged": {
@@ -251,27 +255,32 @@
     },
     "indicators": {
       "review_rate": {
-        "value": "belum tersedia",
-        "status": "gagal dibaca"
+        "value": null,
+        "status": "gagal dibaca",
+        "reason": "sumber gagal dibaca: \"Review Database (sintetis)\""
       },
       "spend_per_guest_day": {
         "value": 300000,
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "meals_per_guest_night": {
         "value": 1.1,
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       },
       "low_reviews": {
-        "value": "belum tersedia",
-        "status": "gagal dibaca"
+        "value": null,
+        "status": "gagal dibaca",
+        "reason": "sumber gagal dibaca: \"Review Database (sintetis)\""
       },
       "incidents_logged": {
         "value": {
           "count": 7,
           "without_solved_by": 3
         },
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       }
     },
     "gaps": [

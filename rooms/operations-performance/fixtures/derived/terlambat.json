@@ -111,6 +111,7 @@
         "cap_applied": true,
         "open_incidents": 1,
         "referee_conflict": false,
+        "referee_note": null,
         "priority_group": 1,
         "priority_rank": 1,
         "status": "masih terbuka",
@@ -151,7 +152,8 @@
           "breakfast_per_server": 8,
           "desk_per_agent": 2,
           "housekeeping_per_stylist": 3.75,
-          "level": "ketat"
+          "level": "ketat",
+          "staff_note": "jumlah petugas dari minggu sebelumnya (jadwal tidak mencakup tanggal); rasio adalah perkiraan"
         }
       }
     ]
@@ -164,8 +166,8 @@
       ],
       "period": "2026-12-01/2026-12-16",
       "formula": "ulasan menginap Google + Booking.com ÷ booking check-out menurut tanggal keberangkatan",
-      "reviews": 10,
-      "checkouts": 100,
+      "reviews": null,
+      "checkouts": null,
       "unit": "%",
       "target": 30
     },
@@ -173,8 +175,8 @@
       "source": "SRC-REPORT-WB",
       "period": "2026-12-11/2026-12-17",
       "formula": "(F&B + aktivitas) ÷ malam tamu",
-      "spend_idr": 25200000,
-      "guest_nights": 90,
+      "spend_idr": null,
+      "guest_nights": null,
       "unit": "IDR",
       "target": 280000
     },
@@ -182,8 +184,8 @@
       "source": "SRC-REPORT-WB",
       "period": "2026-12-11/2026-12-17",
       "formula": "jumlah makan ÷ malam tamu",
-      "meals": 99,
-      "guest_nights": 90,
+      "meals": null,
+      "guest_nights": null,
       "unit": "makan",
       "target": 1.2
     },
@@ -191,8 +193,8 @@
       "source": "SRC-REVIEW-DB",
       "period": "2026-12-10/2026-12-16",
       "definition": "≤3★ atau ≤6/10, semua platform",
-      "count": 2,
-      "unanswered": 1,
+      "count": null,
+      "unanswered": null,
       "confirmed_zero": true
     },
     "incidents_logged": {
@@ -219,30 +221,32 @@
     },
     "indicators": {
       "review_rate": {
-        "value": 10,
-        "status": "historis"
+        "value": null,
+        "status": "terlambat",
+        "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
       },
       "spend_per_guest_day": {
-        "value": 280000,
-        "status": "historis"
+        "value": null,
+        "status": "terlambat",
+        "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
       },
       "meals_per_guest_night": {
-        "value": 1.1,
-        "status": "historis"
+        "value": null,
+        "status": "terlambat",
+        "reason": "sumber terlambat: \"Report workbook harian (sintetis)\", terakhir 2026-12-18 06:00 WITA"
       },
       "low_reviews": {
-        "value": {
-          "count": 2,
-          "unanswered": 1
-        },
-        "status": "historis"
+        "value": null,
+        "status": "terlambat",
+        "reason": "sumber terlambat: \"Review Database (sintetis)\", terakhir 2026-12-16 18:00 WITA"
       },
       "incidents_logged": {
         "value": {
           "count": 5,
           "without_solved_by": 2
         },
-        "status": "terkini"
+        "status": "terkini",
+        "reason": null
       }
     },
     "gaps": [
