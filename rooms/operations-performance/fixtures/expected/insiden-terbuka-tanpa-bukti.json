@@ -70,6 +70,7 @@
     "arrivals": 6,
     "departures": 5,
     "roster": "terkini",
+    "confirmed_note": null,
     "days": [
       {
         "date": "2026-12-21",
@@ -116,7 +117,10 @@
         "unanswered": 0
       },
       "status": "terkini",
-      "reason": null
+      "reason": null,
+      "confirmed_note": {
+        "unanswered": "0 (dikonfirmasi \"Review Database (sintetis)\")"
+      }
     },
     "incidents_logged": {
       "value": {

@@ -244,6 +244,7 @@
     "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
     "fixture_id": "OPS-UL-FX-GAGAL-DIBACA",
     "cases_section": "ada",
+    "cases_confirmed_note": null,
     "priority": [
       "GH-UL-031"
     ],
@@ -251,7 +252,8 @@
       "in_house": 20,
       "arrivals": 6,
       "departures": 5,
-      "roster": "terkini"
+      "roster": "terkini",
+      "confirmed_note": null
     },
     "indicators": {
       "review_rate": {

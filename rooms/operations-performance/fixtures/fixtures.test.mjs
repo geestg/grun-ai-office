@@ -35,6 +35,7 @@ for (const name of names) {
     assert.equal(got.fixture_id, exp.fixture_id);
     assert.deepEqual(got.sources, exp.sources, 'status sumber');
     assert.deepEqual(got.cases_section, exp.cases_section, 'bagian kasus');
+    assert.equal(got.cases_confirmed_note, exp.cases_confirmed_note ?? null, 'label nol kasus');
     assert.deepEqual(got.priority, exp.priority, 'urutan prioritas');
     assert.deepEqual(Object.keys(got.cases).sort(), Object.keys(exp.cases).sort(), 'daftar kasus');
     for (const [id, want] of Object.entries(exp.cases)) {
@@ -119,6 +120,44 @@ test('terlambat: angka tetap disajikan sebagai historis dengan alasan', () => {
   }
   assert.equal(fx.derived.indicators.review_rate.value, 10);
   assert.equal(fx.derived.indicators.spend_per_guest_day.value, 280000);
+});
+
+test('kosong: setiap 0 yang dikonfirmasi membawa confirmed_note dengan judul sumbernya sendiri', () => {
+  const fx = JSON.parse(readFileSync(new URL('kosong.json', OUT_DIR), 'utf8'));
+  const d = fx.derived;
+  // cases_confirmed_zero tidak menyebut sumber: tidak ditebak (bukan judul fixture, bukan GOS)
+  assert.equal(d.cases_section, 0);
+  assert.equal(d.cases_confirmed_note, '0 (dikonfirmasi, sumber tidak disebut)');
+  assert.doesNotMatch(d.cases_confirmed_note, new RegExp(fx.title));
+  assert.deepEqual(d.readiness.confirmed_note, { arrivals: '0 (dikonfirmasi "Ringkasan PMS (sintetis)")' });
+  assert.deepEqual(d.indicators.incidents_logged.confirmed_note, {
+    count: '0 (dikonfirmasi "Catatan insiden GOS (sintetis)")',
+    without_solved_by: '0 (dikonfirmasi "Catatan insiden GOS (sintetis)")',
+  });
+  // indikator tanpa nilai tidak mendapat label nol
+  for (const key of ['review_rate', 'spend_per_guest_day', 'meals_per_guest_night', 'low_reviews']) {
+    assert.equal(d.indicators[key].confirmed_note, undefined, key);
+  }
+});
+
+test('nol tanpa konfirmasi tetap belum tersedia dan tanpa confirmed_note; sumber kosong tidak ditebak', () => {
+  const fx = load('kosong.json');
+  fx.indicators.incidents_logged.confirmed_zero = false;
+  fx.readiness.confirmed_zero = [];
+  fx.cases_confirmed_zero = false;
+  const got = derive(fx);
+  assert.equal(got.indicators.incidents_logged.confirmed_note, undefined);
+  assert.match(String(got.indicators.incidents_logged.value.count), /^belum tersedia/);
+  assert.equal(got.readiness.confirmed_note, null);
+  assert.match(String(got.readiness.arrivals), /^belum tersedia/);
+  assert.equal(got.cases_section, 'belum tersedia');
+  assert.equal(got.cases_confirmed_note, null);
+
+  const noSrc = load('kosong.json');
+  delete noSrc.readiness.source;
+  delete noSrc.indicators.incidents_logged.source;
+  const g2 = derive(noSrc);
+  assert.equal(g2.readiness.confirmed_note.arrivals, '0 (dikonfirmasi, sumber tidak disebut)');
 });
 
 test('alasan yang bisa dibaca: referee_conflict dan petugas dari minggu sebelumnya', () => {

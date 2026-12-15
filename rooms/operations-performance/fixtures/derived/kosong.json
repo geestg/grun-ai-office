@@ -134,12 +134,16 @@
     "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
     "fixture_id": "OPS-UL-FX-KOSONG",
     "cases_section": 0,
+    "cases_confirmed_note": "0 (dikonfirmasi, sumber tidak disebut)",
     "priority": [],
     "readiness": {
       "in_house": 18,
       "arrivals": 0,
       "departures": "belum tersedia",
-      "roster": "tidak ada laporan"
+      "roster": "tidak ada laporan",
+      "confirmed_note": {
+        "arrivals": "0 (dikonfirmasi \"Ringkasan PMS (sintetis)\")"
+      }
     },
     "indicators": {
       "review_rate": {
@@ -168,7 +172,11 @@
           "without_solved_by": 0
         },
         "status": "terkini",
-        "reason": null
+        "reason": null,
+        "confirmed_note": {
+          "count": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")",
+          "without_solved_by": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
+        }
       }
     },
     "gaps": [

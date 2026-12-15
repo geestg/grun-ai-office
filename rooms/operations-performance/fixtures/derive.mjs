@@ -29,6 +29,20 @@ export function show(value, confirmedZero = false) {
   return value;
 }
 
+// Label siap tulis untuk nol yang dikonfirmasi; judul diambil dari sumber milik bagian itu sendiri, tidak ditebak.
+export function zeroNote(fx, sourceIds) {
+  const ids = [].concat(sourceIds ?? []).filter(Boolean);
+  if (!ids.length) return '0 (dikonfirmasi, sumber tidak disebut)';
+  return `0 (dikonfirmasi ${ids.map((i) => `"${fx.sources?.[i]?.title ?? i}"`).join(' dan ')})`;
+}
+
+// { field: label } untuk setiap field bernilai 0 yang dikonfirmasi; null bila tidak ada.
+function zeroNotes(fx, obj, fields, isConfirmed, sourceIds) {
+  const notes = Object.fromEntries(fields.filter((f) => obj?.[f] === 0 && isConfirmed(f))
+    .map((f) => [f, zeroNote(fx, sourceIds)]));
+  return Object.keys(notes).length ? notes : null;
+}
+
 export function scoreCase(c) {
   const openIncidents = (c.incidents || []).filter((i) => i.open).length;
   const refereeConflict = Boolean(c.score_by_role && c.score_by_role === c.handled_by_role); // aturan 4.2
@@ -131,6 +145,8 @@ export function derive(fx) {
     departures: conflictIds.has('readiness.departures') ? 'perlu verifikasi'
       : show(r.departures, (r.confirmed_zero || []).includes('departures')),
     roster: rosterId ? sources[rosterId] : BELUM,
+    confirmed_note: zeroNotes(fx, r, ['in_house', 'arrivals', 'departures'],
+      (f) => (r.confirmed_zero || []).includes(f) && !conflictIds.has(`readiness.${f}`), r.source),
     days: (r.days || []).length === 0 ? BELUM : r.days.map((d) => {
       const rs = { breakfast: ratio(d.breakfast_guests, d.servers), desk: ratio(d.rooms_out, d.desk_agents),
         housekeeping: ratio(d.rooms_to_clean, d.stylists) };
@@ -166,6 +182,10 @@ export function derive(fx) {
       ? late.map((i) => `sumber terlambat: ${title(i)}, terakhir ${wita(fx.sources[i].last_updated)}`).join('; ') : null;
     const status = conflictIds.has(`indicators.${key}`) ? 'perlu verifikasi' : late.length ? 'historis' : 'terkini';
     indicators[key] = { value, status, reason };
+    if (value && typeof value === 'object') {
+      const note = zeroNotes(fx, x, Object.keys(value), () => x.confirmed_zero === true, x.source);
+      if (note) indicators[key].confirmed_note = note;
+    }
   };
   put('review_rate', (x) => (x.reviews == null || !x.checkouts ? null : round((x.reviews / x.checkouts) * 100, 1)));
   put('spend_per_guest_day', (x) => (x.spend_idr == null || !x.guest_nights ? null : Math.round(x.spend_idr / x.guest_nights)));
@@ -183,6 +203,9 @@ export function derive(fx) {
     fixture_id: fx.fixture_id,
     sources,
     cases_section: (fx.cases || []).length === 0 ? (fx.cases_confirmed_zero ? 0 : BELUM) : 'ada',
+    // Fixture belum menyebut sumber untuk cases_confirmed_zero; field cases_source dipakai bila kelak ada.
+    cases_confirmed_note: (fx.cases || []).length === 0 && fx.cases_confirmed_zero
+      ? zeroNote(fx, fx.cases_source) : null,
     priority,
     cases: Object.fromEntries(cases.map(({ id, ...rest }) => [id, rest])),
     checkouts,

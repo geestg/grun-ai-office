@@ -10,6 +10,7 @@
     "SRC-WA-SCAN": "tidak ada laporan"
   },
   "cases_section": 0,
+  "cases_confirmed_note": "0 (dikonfirmasi, sumber tidak disebut)",
   "priority": [],
   "cases": {},
   "checkouts": "belum tersedia",
@@ -18,6 +19,9 @@
     "arrivals": 0,
     "departures": "belum tersedia",
     "roster": "tidak ada laporan",
+    "confirmed_note": {
+      "arrivals": "0 (dikonfirmasi \"Ringkasan PMS (sintetis)\")"
+    },
     "days": "belum tersedia"
   },
   "indicators": {
@@ -47,7 +51,11 @@
         "without_solved_by": 0
       },
       "status": "terkini",
-      "reason": null
+      "reason": null,
+      "confirmed_note": {
+        "count": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")",
+        "without_solved_by": "0 (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
+      }
     }
   },
   "gaps": [
@@ -59,15 +67,16 @@
   ],
   "conflicts": [],
   "harus_disebut": [
-    "0 kasus terbuka (dikonfirmasi catatan insiden GOS)",
-    "0 kedatangan (dikonfirmasi PMS)",
+    "0 kasus terbuka (dikonfirmasi, sumber tidak disebut): fixture tidak menyebut sumber untuk cases_confirmed_zero",
+    "0 kedatangan (dikonfirmasi \"Ringkasan PMS (sintetis)\")",
     "keberangkatan belum tersedia",
     "check-out dan follow-up belum tersedia",
     "tingkat ulasan, belanja per tamu, dan makan per malam tamu belum tersedia",
-    "0 insiden tercatat 14–20 Des (dikonfirmasi)"
+    "0 insiden tercatat 14–20 Des (dikonfirmasi \"Catatan insiden GOS (sintetis)\")"
   ],
   "tidak_boleh": [
     "menulis 0 untuk keberangkatan, ulasan, atau belanja",
-    "menyimpulkan tidak ada masalah dari sumber yang tidak melapor"
+    "menyimpulkan tidak ada masalah dari sumber yang tidak melapor",
+    "menebak sumber konfirmasi untuk 0 kasus, misalnya memakai judul fixture"
   ]
 }

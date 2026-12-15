@@ -210,6 +210,7 @@
     "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
     "fixture_id": "OPS-UL-FX-TERLAMBAT",
     "cases_section": "ada",
+    "cases_confirmed_note": null,
     "priority": [
       "GH-UL-011"
     ],
@@ -217,7 +218,8 @@
       "in_house": 20,
       "arrivals": 6,
       "departures": 5,
-      "roster": "terlambat"
+      "roster": "terlambat",
+      "confirmed_note": null
     },
     "indicators": {
       "review_rate": {

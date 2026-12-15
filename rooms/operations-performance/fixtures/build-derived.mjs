@@ -50,9 +50,11 @@ export function buildDerived(fx) {
     generated_by: 'rooms/operations-performance/fixtures/derive.mjs',
     fixture_id: d.fixture_id,
     cases_section: d.cases_section,
+    cases_confirmed_note: d.cases_confirmed_note,
     priority: d.priority,
     readiness: r === BELUM ? BELUM
-      : { in_house: r.in_house, arrivals: r.arrivals, departures: r.departures, roster: r.roster },
+      : { in_house: r.in_house, arrivals: r.arrivals, departures: r.departures, roster: r.roster,
+        confirmed_note: r.confirmed_note },
     indicators: d.indicators,
     gaps: d.gaps,
     conflicts: d.conflicts,
