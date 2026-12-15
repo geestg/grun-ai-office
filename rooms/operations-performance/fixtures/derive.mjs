@@ -43,6 +43,20 @@ function zeroNotes(fx, obj, fields, isConfirmed, sourceIds) {
   return Object.keys(notes).length ? notes : null;
 }
 
+// Bagian kasus tanpa kasus (keputusan Laptop 1, 15 Des 2026): nol yang dikonfirmasi = "0 kasus terbuka (terkonfirmasi)".
+// Bila cases_source disebut dan sumbernya tidak ada laporan atau gagal dibaca, statusnya yang ditulis, bukan 0.
+export function casesZero(fx, sources) {
+  if ((fx.cases || []).length > 0) return { cases_section: 'ada', cases_confirmed_note: null };
+  if (!fx.cases_confirmed_zero) return { cases_section: BELUM, cases_confirmed_note: null };
+  const id = fx.cases_source;
+  const st = id ? sources[id] : null;
+  if (st === 'gagal dibaca') {
+    return { cases_section: 'gagal dibaca', cases_confirmed_note: `gagal dibaca: "${fx.sources[id]?.title ?? id}"` };
+  }
+  if (st === 'tidak ada laporan' || (id && st == null)) return { cases_section: BELUM, cases_confirmed_note: BELUM };
+  return { cases_section: 0, cases_confirmed_note: '0 kasus terbuka (terkonfirmasi)' };
+}
+
 export function scoreCase(c) {
   const openIncidents = (c.incidents || []).filter((i) => i.open).length;
   const refereeConflict = Boolean(c.score_by_role && c.score_by_role === c.handled_by_role); // aturan 4.2
@@ -202,10 +216,7 @@ export function derive(fx) {
   return {
     fixture_id: fx.fixture_id,
     sources,
-    cases_section: (fx.cases || []).length === 0 ? (fx.cases_confirmed_zero ? 0 : BELUM) : 'ada',
-    // Fixture belum menyebut sumber untuk cases_confirmed_zero; field cases_source dipakai bila kelak ada.
-    cases_confirmed_note: (fx.cases || []).length === 0 && fx.cases_confirmed_zero
-      ? zeroNote(fx, fx.cases_source) : null,
+    ...casesZero(fx, sources),
     priority,
     cases: Object.fromEntries(cases.map(({ id, ...rest }) => [id, rest])),
     checkouts,

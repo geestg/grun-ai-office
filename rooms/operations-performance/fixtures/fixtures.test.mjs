@@ -125,9 +125,9 @@ test('terlambat: angka tetap disajikan sebagai historis dengan alasan', () => {
 test('kosong: setiap 0 yang dikonfirmasi membawa confirmed_note dengan judul sumbernya sendiri', () => {
   const fx = JSON.parse(readFileSync(new URL('kosong.json', OUT_DIR), 'utf8'));
   const d = fx.derived;
-  // cases_confirmed_zero tidak menyebut sumber: tidak ditebak (bukan judul fixture, bukan GOS)
+  // nol kasus yang dikonfirmasi: label tetap, tanpa menebak sumber (bukan judul fixture)
   assert.equal(d.cases_section, 0);
-  assert.equal(d.cases_confirmed_note, '0 (dikonfirmasi, sumber tidak disebut)');
+  assert.equal(d.cases_confirmed_note, '0 kasus terbuka (terkonfirmasi)');
   assert.doesNotMatch(d.cases_confirmed_note, new RegExp(fx.title));
   assert.deepEqual(d.readiness.confirmed_note, { arrivals: '0 (dikonfirmasi "Ringkasan PMS (sintetis)")' });
   assert.deepEqual(d.indicators.incidents_logged.confirmed_note, {
@@ -158,6 +158,32 @@ test('nol tanpa konfirmasi tetap belum tersedia dan tanpa confirmed_note; sumber
   delete noSrc.indicators.incidents_logged.source;
   const g2 = derive(noSrc);
   assert.equal(g2.readiness.confirmed_note.arrivals, '0 (dikonfirmasi, sumber tidak disebut)');
+});
+
+test('label 0 kasus: terkonfirmasi, sumber kosong, dan sumber gagal dibaca', () => {
+  // terkonfirmasi: sumber kasus terkini
+  const ok = load('kosong.json');
+  ok.cases_source = 'SRC-GOS-INSIDEN';
+  assert.deepEqual(pick(derive(ok), ['cases_section', 'cases_confirmed_note']),
+    { cases_section: 0, cases_confirmed_note: '0 kasus terbuka (terkonfirmasi)' });
+  // sumber kosong: tidak ada laporan, atau sumber yang disebut tidak ada di data → belum tersedia, bukan 0
+  for (const mutate of [
+    (fx) => { fx.cases_source = 'SRC-GOS-INSIDEN'; fx.sources['SRC-GOS-INSIDEN'].read_status = 'no_report'; },
+    (fx) => { fx.cases_source = 'SRC-TIDAK-ADA'; },
+  ]) {
+    const fx = load('kosong.json');
+    mutate(fx);
+    assert.deepEqual(pick(derive(fx), ['cases_section', 'cases_confirmed_note']),
+      { cases_section: 'belum tersedia', cases_confirmed_note: 'belum tersedia' });
+  }
+  // sumber gagal dibaca: status + judul sumber, bukan 0
+  const bad = load('kosong.json');
+  bad.cases_source = 'SRC-GOS-INSIDEN';
+  bad.sources['SRC-GOS-INSIDEN'].read_status = 'error';
+  const got = derive(bad);
+  assert.deepEqual(pick(got, ['cases_section', 'cases_confirmed_note']),
+    { cases_section: 'gagal dibaca', cases_confirmed_note: 'gagal dibaca: "Catatan insiden GOS (sintetis)"' });
+  assert.notEqual(got.cases_section, 0);
 });
 
 test('alasan yang bisa dibaca: referee_conflict dan petugas dari minggu sebelumnya', () => {

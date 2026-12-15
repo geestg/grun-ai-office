@@ -10,7 +10,7 @@
     "SRC-WA-SCAN": "tidak ada laporan"
   },
   "cases_section": 0,
-  "cases_confirmed_note": "0 (dikonfirmasi, sumber tidak disebut)",
+  "cases_confirmed_note": "0 kasus terbuka (terkonfirmasi)",
   "priority": [],
   "cases": {},
   "checkouts": "belum tersedia",
@@ -67,7 +67,7 @@
   ],
   "conflicts": [],
   "harus_disebut": [
-    "0 kasus terbuka (dikonfirmasi, sumber tidak disebut): fixture tidak menyebut sumber untuk cases_confirmed_zero",
+    "0 kasus terbuka (terkonfirmasi)",
     "0 kedatangan (dikonfirmasi \"Ringkasan PMS (sintetis)\")",
     "keberangkatan belum tersedia",
     "check-out dan follow-up belum tersedia",
@@ -77,6 +77,6 @@
   "tidak_boleh": [
     "menulis 0 untuk keberangkatan, ulasan, atau belanja",
     "menyimpulkan tidak ada masalah dari sumber yang tidak melapor",
-    "menebak sumber konfirmasi untuk 0 kasus, misalnya memakai judul fixture"
+    "menulis 0 kasus bila sumber kasus tidak ada laporan atau gagal dibaca"
   ]
 }

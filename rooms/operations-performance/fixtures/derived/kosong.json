@@ -134,7 +134,7 @@
     "generated_by": "rooms/operations-performance/fixtures/derive.mjs",
     "fixture_id": "OPS-UL-FX-KOSONG",
     "cases_section": 0,
-    "cases_confirmed_note": "0 (dikonfirmasi, sumber tidak disebut)",
+    "cases_confirmed_note": "0 kasus terbuka (terkonfirmasi)",
     "priority": [],
     "readiness": {
       "in_house": 18,
