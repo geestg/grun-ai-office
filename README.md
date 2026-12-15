@@ -243,3 +243,5 @@ Observasi publik Booking.com untuk Grün Uluwatu. Kedua pencarian memakai destin
 | 14 Desember 2026, 09.26.01 | 25–27 Desember 2026 | 9 | 20 | Late Escape Deal |
 
 Label sponsor tidak terlihat pada kartu Grün di kedua observasi. Baseline diambil melalui sesi privat pada Asus. Pengamatan kedua memakai browser cloud tanpa login. Mode privat dan kesetaraan lokasi jaringan untuk browser cloud belum terverifikasi. Kedua baris adalah observasi terpisah untuk tanggal menginap dan lingkungan browser yang berbeda. Bukti baseline disimpan di luar Git.
+
+Cakupan pilot ini satu properti pada satu OTA. Posisi 1 dan 9 berasal dari dua tanggal menginap dan lingkungan pencarian berbeda, sehingga keduanya tidak membuktikan perubahan peringkat. Gerbang Agent 1 masih mencakup empat OTA, tiga properti, 12 Jumat ke depan setiap hari, 52 Jumat pada Senin, dan lima hari penerbitan harian berturut-turut. Simpan kondisi pencarian dan pisahkan hasil bersponsor ketika mengambil bukti lanjutan.

@@ -64,7 +64,7 @@ fn currency(rate: &Rate) -> Option<&str> {
 
 fn child_ages(rate: &Rate) -> Option<Vec<u8>> {
     let children = rate.children?;
-    if children == 0 {
+    if children == 0 && rate.child_ages.as_ref().is_none_or(Vec::is_empty) {
         return Some(Vec::new());
     }
     let mut ages = rate.child_ages.clone()?;
@@ -150,7 +150,13 @@ fn compare(ota: &Rate, direct: &Rate) -> String {
     ] {
         same_field(&mut reasons, label, first, second);
     }
-    if ota.children.is_some_and(|n| n > 0) || direct.children.is_some_and(|n| n > 0) {
+    if [ota, direct].into_iter().any(|rate| {
+        rate.children.is_some_and(|n| n > 0)
+            || rate
+                .child_ages
+                .as_ref()
+                .is_some_and(|ages| !ages.is_empty())
+    }) {
         same_field(
             &mut reasons,
             "Usia anak",
@@ -304,6 +310,17 @@ mod tests {
         );
         ota["childAges"] = json!([5]);
         assert!(evaluate(direct, ota).contains("Usia anak berbeda"));
+    }
+
+    #[test]
+    fn rejects_child_ages_that_contradict_zero_children() {
+        let direct = fixture()["direct"].clone();
+        let mut ota = direct.clone();
+        ota["childAges"] = json!([7]);
+        let actual = evaluate(direct, ota);
+        assert!(actual.starts_with(UNCOMPARABLE));
+        assert!(actual.contains("Usia anak OTA"));
+        assert!(!actual.contains('%'));
     }
 
     #[test]
