@@ -1,0 +1,85 @@
+{
+  "synthetic": true,
+  "title": "Data mentah SINTETIS untuk uji penyaring kolom (bukan data nyata; semua nama, nomor, dan kontak dikarang)",
+  "canaries": [
+    "Sintetis Ayu Prameswari", "Sintetis Budi Santoso", "BK-SYN-778812", "BK-SYN-990011", "RSV-SYN-4471",
+    "+62 800-0000-1111", "ayu.sintetis@example.invalid", "budi.sintetis@example.invalid",
+    "Sintetis Made Wirawan", "Sintetis Kadek Tanpaperan", "Sintetis Nyoman Server", "Sintetis Komang Desk", "Sintetis Wayan Stylist",
+    "Halo, saya Sintetis Ayu, AC kamar bising sejak semalam", "Sintetis teks ulasan bebas: sarapan dingin",
+    "Sintetis Reviewer Lima", "Sintetis catatan internal", "750000", "0800 0000 3333", "+62 800 0000 2222",
+    "+62 800-0000-4444"
+  ],
+  "staff_roles": {
+    "Sintetis Made Wirawan": "FO Manager",
+    "Sintetis Nyoman Server": "Server",
+    "Sintetis Komang Desk": "Desk Agent",
+    "Sintetis Wayan Stylist": "Stylist"
+  },
+  "sources": {
+    "SRC-GOS-INSIDEN": [
+      {
+        "case_id": "GH-UL-901", "incident_id": "INC-UL-901", "room_code": "V12", "category": "AC",
+        "logged_at": "2026-12-20T15:10:00+08:00", "action": "Kamar dipindah untuk Sintetis Ayu Prameswari",
+        "open": true, "solved_by": "Sintetis Made Wirawan", "checkout_by": "FO Manager",
+        "followup_by": "Sintetis Kadek Tanpaperan", "closure_evidence_ref": null,
+        "guest_name": "Sintetis Ayu Prameswari", "booking_no": "BK-SYN-778812", "guest_phone": "+62 800-0000-1111",
+        "guest_email": "ayu.sintetis@example.invalid", "giveaway_idr": 750000, "catatan_internal": "Sintetis catatan internal"
+      },
+      {
+        "case_id": "GH-UL-902", "incident_id": "INC-UL-902", "room_code": "S03", "category": "Kebersihan",
+        "logged_at": "2026-12-20T09:00:00+08:00", "action": "Hubungi tamu di +62 800 0000 2222",
+        "open": false, "solved_by": "Ops Manager", "checkout_by": "Sintetis Made Wirawan", "followup_by": "Guest Relations",
+        "closure_evidence_ref": "BK-SYN-990011",
+        "guest_name": "Sintetis Budi Santoso", "booking_no": "BK-SYN-990011", "guest_email": "budi.sintetis@example.invalid"
+      }
+    ],
+    "SRC-CHECKOUT-SKOR": [
+      {
+        "checkout_id": "CO-UL-901", "case_id": "GH-UL-902", "departure": "2026-12-21", "checkout_score": 4,
+        "recorded_by": "Sintetis Made Wirawan", "guest_name": "Sintetis Budi Santoso", "reservation_no": "RSV-SYN-4471"
+      },
+      {
+        "checkout_id": "CO-UL-902", "case_id": "GH-UL-901", "departure": "2026-12-22", "checkout_score": 11,
+        "recorded_by": "Sintetis Kadek Tanpaperan", "guest_phone": "+62 800-0000-1111"
+      }
+    ],
+    "SRC-PMS": [
+      {
+        "date": "2026-12-21", "in_house": 18, "arrivals": 4, "departures": 5, "room_nights": 18,
+        "synced_at": "2026-12-21T06:00:00+08:00",
+        "guest_names": "Sintetis Ayu Prameswari; Sintetis Budi Santoso", "reservation_ids": "BK-SYN-778812, BK-SYN-990011"
+      }
+    ],
+    "SRC-REPORT-WB": [
+      {
+        "period": "2026-12-14/2026-12-20", "spend_fnb_activities_idr": 98500000, "guest_nights": 120, "meals": 260,
+        "definition": "Total F&B + aktivitas dibagi malam tamu", "top_guest": "Sintetis Ayu Prameswari"
+      }
+    ],
+    "SRC-WA-SCAN": [
+      {
+        "complaint_category": "AC bising", "room_code": "V12", "received_at": "2026-12-20T07:45:00+08:00",
+        "chat_text": "Halo, saya Sintetis Ayu, AC kamar bising sejak semalam", "wa_number": "+62 800-0000-1111",
+        "guest_name": "Sintetis Ayu Prameswari"
+      },
+      {
+        "complaint_category": "Kebisingan, tel. 0800 0000 3333", "room_code": "S03", "received_at": "2026-12-20T08:10:00+08:00",
+        "chat_text": "Sintetis teks ulasan bebas: sarapan dingin"
+      }
+    ],
+    "SRC-REVIEW-DB": [
+      { "platform": "Google", "review_date": "2026-12-15", "rating": 2, "scale": 5, "answered": false, "synced_at": "2026-12-21T05:00:00+08:00", "reviewer_name": "Sintetis Reviewer Lima", "review_text": "Sintetis teks ulasan bebas: sarapan dingin" },
+      { "platform": "Google", "review_date": "2026-12-17", "rating": 5, "scale": 5, "answered": true, "reviewer_name": "Sintetis Ayu Prameswari" },
+      { "platform": "Booking", "review_date": "2026-12-19", "rating": 6, "scale": 10, "answered": true, "booking_ref": "BK-SYN-778812" },
+      { "platform": "Booking", "review_date": "2026-12-20", "rating": 9, "scale": 10, "answered": false, "review_text": "Sintetis teks ulasan bebas: sarapan dingin" }
+    ],
+    "SRC-ROSTER": [
+      { "date": "2026-12-21", "role": "Server", "staff_name": "Sintetis Nyoman Server", "staff_phone": "+62 800-0000-4444" },
+      { "date": "2026-12-21", "role": "Server", "staff_name": "Sintetis Made Wirawan" },
+      { "date": "2026-12-21", "role": "Desk Agent", "staff_name": "Sintetis Komang Desk" },
+      { "date": "2026-12-21", "role": "Stylist", "staff_name": "Sintetis Wayan Stylist" },
+      { "date": "2026-12-22", "role": "Stylist", "staff_name": "Sintetis Wayan Stylist" },
+      { "date": "2026-12-22", "role": "Sintetis Kadek Tanpaperan", "staff_name": "Sintetis Kadek Tanpaperan" }
+    ]
+  }
+}
