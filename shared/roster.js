@@ -1,6 +1,7 @@
 import roster from './roster.json' with { type: 'json' };
 
-export const { office: OFFICE, skin: SKIN, divisions: DIVISIONS, agents: AGENTS } = roster;
+export const { office: OFFICE, skin: SKIN, floors: FLOORS, divisions: DIVISIONS, agents: AGENTS } = roster;
+export const floorByLevel = (level) => FLOORS.find((floor) => floor.level === level);
 export const agentById = (id) => AGENTS.find((agent) => agent.id === id);
 export const divisionById = (id) => DIVISIONS.find((division) => division.id === id);
 export const agentsOf = (id) => AGENTS.filter((agent) => agent.division === id);

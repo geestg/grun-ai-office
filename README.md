@@ -233,6 +233,20 @@ Verifikasi di perangkat Lenovo masih tertunda.
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.
 
 
+## AI Office Visual dua lantai (prototipe)
+
+Lantai 1 menampilkan Sales & Marketing, dengan agen dan chat yang sudah ada. Lantai 2 menampilkan ruang Operations & Performance. Pemetaan lantai ada di `floors` dalam `shared/roster.json`. Tombol lantai ada di kiri bawah. Lantai 2 juga dapat dibuka langsung dengan `#lantai-2`.
+
+Setiap lantai menampilkan laporan ruangnya dari `GET /api/office/rooms/{room}/report`. JSON-nya sama dengan yang dibaca Hermes melalui `read_room_report`, sebab kedua endpoint memakai fungsi baca fixture yang sama di `backend/src/hermes.rs`. Rute kantor dilindungi kode akses kantor (`ACCESS_CODE`). Token ruang Hermes tidak pernah dikirim ke browser. Rute ini hanya melayani laporan saat `GRUN_HERMES_FIXTURE=1`. Di luar mode fixture, rute mengembalikan HTTP 503 dan tidak membaca Drive maupun data bisnis.
+
+```sh
+GRUN_HERMES_FIXTURE=1 \
+GRUN_HERMES_OPERATIONS_FIXTURE_FILE="$PWD/rooms/operations-performance/fixtures/derived/lengkap.json" \
+npm run build && npm start
+```
+
+Rute kantor tidak memerlukan token ruang Hermes. Token itu hanya dipakai endpoint Hermes. Tanpa `GRUN_HERMES_OPERATIONS_FIXTURE_FILE`, lantai 2 menampilkan Morning Board sintetis bawaan. Agen Operations berjalan di Hermes, jadi lantai 2 belum memiliki karakter atau chat di roster Rust. Kredensial, SQLite, state Hermes, dan data bisnis tetap berada di perangkat masing-masing. Pengujian ada di `test/office-floors.test.js`.
+
 ## Pilot rank OTA (Agent 1)
 
 Observasi publik Booking.com untuk Grün Uluwatu. Kedua pencarian memakai destinasi Uluwatu, urutan bawaan **Our top picks**, IDR, satu kamar untuk dua dewasa dan dua malam, tanpa login.

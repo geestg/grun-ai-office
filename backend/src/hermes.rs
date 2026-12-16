@@ -20,16 +20,37 @@ pub async fn report(Path(room): Path<String>, headers: HeaderMap) -> Response {
     }
 }
 
+fn bundled(room: &str) -> Result<&'static str, StatusCode> {
+    match room {
+        "sales-marketing" => Ok(include_str!("../fixtures/hermes-sales-report.json")),
+        "operations-performance" => Ok(include_str!("../fixtures/hermes-operations-report.json")),
+        _ => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+fn fixture_mode() -> bool {
+    env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1")
+}
+
+/// The report Hermes would read in fixture mode, for the office floors in the browser.
+/// It never reads company data: outside fixture mode the room is unavailable.
+pub fn fixture_report(room: &str) -> Result<Value, StatusCode> {
+    let fixture = bundled(room)?;
+    if !fixture_mode() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if room == "operations-performance" {
+        return operations_report(true, env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(), fixture);
+    }
+    serde_json::from_str(fixture).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
-    let fixture = match room {
-        "sales-marketing" => include_str!("../fixtures/hermes-sales-report.json"),
-        "operations-performance" => include_str!("../fixtures/hermes-operations-report.json"),
-        _ => return Err(StatusCode::NOT_FOUND),
-    };
+    let fixture = bundled(room)?;
     let sales = env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default();
     let operations = env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default();
     authorize(room, headers, &sales, &operations)?;
-    let fixture_on = env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1");
+    let fixture_on = fixture_mode();
     // The fixture file applies only to the Operations room, and only when GRUN_HERMES_FIXTURE=1.
     if room == "operations-performance" {
         return operations_report(fixture_on, env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(), fixture);
