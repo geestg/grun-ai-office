@@ -26,3 +26,11 @@ test('Chat menampilkan konten pihak ketiga dengan aman', () => {
   assert.ok(!rendered.includes('<a'));
   assert.match(rendered, /&lt;img/);
 });
+
+test('Karakter Operations hanya ada di lantai 2 dan tidak masuk roster agen backend', () => {
+  const ops = floorByLevel(2).character;
+  assert.equal(ops.id, 'operations-desk');
+  assert.ok(ops.name && ops.role && ops.look);
+  assert.equal(floorByLevel(1).character, undefined);
+  assert.equal(AGENTS.some((agent) => agent.id === ops.id), false);
+});

@@ -217,9 +217,18 @@ function buildOperationsFloor(parent, floor, center) {
   place(inner, F.plant(1.2), -9.9, 0, -5.4);
   place(inner, F.plant(1), 10, 0, 5.6);
   place(inner, F.clock(), 3.1, 2.1, -D / 2 + 0.05);
+  // Karakter Operations memakai komponen karakter yang sama dengan lantai 1, duduk di meja kedua.
+  let character = null;
+  if (floor.character) {
+    character = createCharacter(floor.character, floor.color, 1);
+    character.setHome(-2, 0, 1.0);
+    inner.add(character.root);
+    character.worldHome = character.home.clone().add(room.position);
+  }
   parent.add(room);
   return {
     board,
+    character,
     bounds: { minX: center.x - W / 2, maxX: center.x + W / 2, minZ: center.z - D / 2, maxZ: center.z + D / 2 },
   };
 }
@@ -256,6 +265,7 @@ export function buildOffice(scene, floors) {
   levels.set(first.level, {
     level: first.level, group: ground, bounds, y: 0,
     board: buildKiosk(ground, (free[1] - 1) * PITCH_X, (free[0] - 1) * PITCH_Z, first.color),
+    chars,
   });
   const upper = new THREE.Group();
   upper.position.y = FLOOR_GAP;
@@ -263,9 +273,12 @@ export function buildOffice(scene, floors) {
   scene.add(upper);
   const ops = buildOperationsFloor(upper, second, middle);
   addBase(upper, ops.bounds, '#cfd6dc', '#9eabb6');
-  levels.set(second.level, { level: second.level, group: upper, bounds: ops.bounds, y: FLOOR_GAP, board: ops.board });
+  const upperChars = ops.character ? [ops.character] : [];
+  levels.set(second.level, { level: second.level, group: upper, bounds: ops.bounds, y: FLOOR_GAP, board: ops.board, chars: upperChars });
+  for (const item of levels.values()) item.pickables = item.chars.map((c) => c.hit);
 
   const byId = new Map(chars.map((c) => [c.agent.id, c]));
+  if (ops.character) byId.set(ops.character.agent.id, ops.character);
   const pickables = chars.map((c) => c.hit);
   let active = first.level;
 
@@ -284,7 +297,7 @@ export function buildOffice(scene, floors) {
     },
     setBoard(level, lines) { levels.get(level)?.board.draw(lines); },
     update(dt, t) {
-      if (active === first.level) for (const c of chars) c.update(dt, t);
+      for (const c of levels.get(active).chars) c.update(dt, t);
     },
   };
 }

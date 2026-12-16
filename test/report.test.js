@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { summarize, boardLines } from '../src/report.js';
+import { summarize, boardLines, opsBriefing } from '../src/report.js';
 
 // Fixture sintetis disalin dari repo backend; lihat test/fixtures/README.md.
 const fixture = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -35,4 +35,22 @@ test('Sumber yang gagal dibaca tetap terlihat sebagai gagal', async () => {
   assert.equal(summarize(null), null);
   assert.equal(summarize('teks'), null);
   assert.deepEqual(boardLines(null), ['Laporan belum tersedia']);
+});
+
+test('Panel karakter Operations: judul, sumber, tanggal, tiga prioritas sesuai urutan, aturan usulan', async () => {
+  const report = await fixture('operations-lengkap');
+  const brief = opsBriefing(report);
+  assert.equal(brief.title, report.title);
+  assert.equal(brief.source, 'Fixture sintetis');
+  assert.equal(brief.businessDate, '2026-12-21');
+  assert.deepEqual(brief.priorities.map((p) => p.id), report.derived.priority.slice(0, 3));
+  assert.equal(brief.priorities[0].category, 'kebisingan konstruksi');
+  assert.equal(brief.proposal, true);
+  assert.match(brief.rules, /^USULAN/);
+
+  const bundled = opsBriefing(await fixture('operations-performance'));
+  assert.deepEqual(bundled.priorities, []);
+  assert.equal(bundled.proposal, false);
+  assert.equal(bundled.rules, 'Status aturan tidak tercantum');
+  assert.equal(opsBriefing(null), null);
 });

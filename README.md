@@ -3,7 +3,7 @@
 Frontend kantor AI GRÜN dalam dua lantai 3D (Three.js + Vite):
 
 - **Lantai 1: Sales & Marketing.** Enam ruang divisi, sembilan agen, dan chat ke agen melalui backend.
-- **Lantai 2: Operations & Performance.** Satu ruang Operations dengan papan laporan.
+- **Lantai 2: Operations & Performance.** Satu ruang Operations dengan papan laporan dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tombol namanya fokus, untuk membuka panel laporan Operations. Panel menampilkan judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Panel ditutup dengan tombol × atau Esc. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
 
 Setiap lantai menampilkan laporan ruangnya di panel kanan bawah dan di papan 3D. Tombol lantai ada di kiri bawah. Lantai 2 juga dapat dibuka langsung dengan `#lantai-2`, dan `#<id-agen>` (misalnya `#coordinator`) membuka chat agen di lantai 1.
 
@@ -19,7 +19,7 @@ Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontr
 | Akses | Kode akses kantor (`ACCESS_CODE` backend) melalui header `x-access-code`. Token ruang Hermes tidak pernah dipakai di browser. |
 | Mode data | Hanya fixture sintetis (`GRUN_HERMES_FIXTURE=1`). Di luar mode fixture, backend mengembalikan 503 dan tidak membaca Drive. |
 | Chat dan agen | `/api/config`, `/api/verify`, `/api/chat` (SSE), `/api/agents`, A2A di `/api/a2a/*`, tidak berubah dari backend |
-| Roster | `shared/roster.json` adalah salinan persis dari `shared/roster.json` di backend. Peta lantai ada di `shared/floors.json`, khusus milik Visual. |
+| Roster | `shared/roster.json` adalah salinan persis dari `shared/roster.json` di backend. Peta lantai dan karakter Operations ada di `shared/floors.json`, khusus milik Visual. Karakter Operations tidak termasuk agen backend dan tidak punya chat. |
 
 Panel laporan hanya menampilkan field yang ada (`title`, `source`, `report`, `synthetic`, `fixture_id`, `property`, `business_date`, `read_at`, `sources`, `derived.rules_status`, `derived.priority`). Panel tidak menghitung ulang angka.
 
@@ -77,25 +77,33 @@ GRUN_CORE_DIR=/path/ke/grun-ai-office npm run e2e
 1. Laporan lantai 1 dan lantai 2 lewat proxy Vite sama dengan `test/fixtures`, dan permintaan tanpa kode akses mendapat 401.
 2. Chat Sales (Koordinator dan Social Media) selesai lewat proxy.
 3. `npm test` dengan tes kontrak aktif: laporan, 401, agen backend sama dengan roster, dan `roster.json` identik dengan backend.
-4. DOM Chrome headless: lantai 1 menampilkan Sales & Marketing beserta laporannya, lantai 2 menampilkan Operations & Performance dengan 7 sumber, `#lantai-9` kembali ke lantai 1, dan `#coordinator` membuka panel chat.
-5. Screenshot `.e2e/lantai-1.png` dan `.e2e/lantai-2.png`. Hasil lengkap tersimpan di `.e2e/result.json`.
+4. Gerbang kode akses di browser: laporan tertahan sampai kode diketik, lalu laporan Sales terbuka.
+5. DOM Chrome headless: lantai 1 menampilkan Sales & Marketing beserta laporannya, lantai 2 menampilkan Operations & Performance dengan 7 sumber, `#lantai-9` kembali ke lantai 1, dan `#coordinator` membuka panel chat.
+6. Interaksi nyata (klik mouse, tombol keyboard, ketik):
+   - Karakter Operations terlihat, dan klik di kanvas 3D membuka panel.
+   - Isi panel cocok dengan fixture: judul, sumber, tanggal, urutan tiga prioritas, aturan usulan, dan tidak ada input chat.
+   - Tombol ×, Enter, Space, dan Esc membuka dan menutup panel, dengan fokus kembali ke tombol karakter.
+   - Tombol lantai 1 kembali ke Sales, lalu pesan yang diketik di chat Koordinator mendapat balasan.
+7. Screenshot `.e2e/lantai-1.png`, `.e2e/lantai-2.png`, dan `.e2e/lantai-2-panel-operations.png`. Hasil lengkap tersimpan di `.e2e/result.json`.
 
 Chrome dicari otomatis, termasuk Chrome Windows dari WSL. Atur `CHROME` bila perlu. Tanpa Chrome, langkah DOM ditandai *dilewati*.
 
-### Hasil uji migrasi (16 Des 2026, Lenovo/WSL)
+Langkah interaktif (4 dan 6) memakai `scripts/cdp-runner.ps1`: PowerShell Windows meluncurkan Chrome headless dengan port debug acak yang hanya terikat ke `127.0.0.1` Windows, lalu menghapus profil sementaranya. Langkah ini butuh WSL dengan Chrome Windows. Di lingkungan lain, langkah tersebut ditandai *dilewati*.
+
+### Hasil uji
 
 | Uji | Hasil |
 | --- | --- |
-| `npm test` tanpa backend | 6 lulus, 4 dilewati (kontrak backend) |
+| `npm test` tanpa backend | 8 lulus, 4 dilewati (kontrak backend) |
 | `npm run build` | lulus |
-| `npm run e2e`, backend `220b58e` (draft PR #15) | 7/7 langkah lulus, tes kontrak 10/10 |
-| `npm run e2e`, backend `d6473a6` (`main`) | laporan lantai gagal 404, sesuai dugaan karena endpoint belum ada. Chat dan navigasi lulus. |
+| `npm run e2e`, backend `220b58e` (draft PR #15) | 9/9 langkah lulus (dua kali berturut-turut), tes kontrak 12/12 |
+| Migrasi awal (Visual `b670a95`) | 7/7 langkah, tes kontrak 10/10 |
+| `npm run e2e`, backend `d6473a6` (`main`) saat migrasi | laporan lantai gagal 404, sesuai dugaan karena endpoint belum ada. Chat dan navigasi lulus. |
 
 Batasan yang belum teruji:
 
-- Klik kirim pesan di UI chat. Chat diuji di level HTTP lewat proxy, dan pembukaan panel diuji di DOM. Uji interaktif belum bisa dijalankan karena port debug Chrome tidak dibuka dari WSL.
-- WebUI Hermes dan inferensi Luna yang sebenarnya.
-- Gerbang kode akses di browser, yang saat ini diuji hanya di HTTP.
+- WebUI Hermes dan inferensi Luna yang sebenarnya. Chat diuji dengan mock Luna.
+- Uji interaktif di browser selain Chrome Windows headless, serta di layar sentuh atau mobile.
 
 ## Asal migrasi
 
@@ -111,5 +119,5 @@ Perubahan saat pindah:
 ## Yang masih terbuka
 
 - Merge draft PR backend #15, lalu ganti SHA backend di atas dengan SHA `main`.
-- Karakter dan chat Operations di lantai 2 belum dikerjakan. Agen Operations berjalan di Hermes dan belum ada di roster backend.
+- Chat Operations di lantai 2 menunggu kontrak integrasi. Agen Operations berjalan di Hermes dan belum ada di roster backend.
 - Frontend lama (`src/`, `index.html`) masih ada di repo inti. Keputusan menghapus atau mempertahankannya ada di Issue #12.

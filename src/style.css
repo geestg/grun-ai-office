@@ -297,3 +297,19 @@ body.chatting #floor-report{opacity:0;pointer-events:none;}
 body[data-floor='2'] #tags,body[data-floor='2'] #welcome,body[data-floor='2'] #hint{display:none;}
 @media(max-width:1100px){#floor-report{bottom:auto;top:96px;max-height:38vh;}#floors{bottom:auto;top:96px;}}
 @media(max-width:760px){#floors{top:auto;bottom:16px;left:16px;transform:none;flex-direction:row;}#floors button span{display:none;}#floor-report{top:auto;bottom:62px;right:16px;width:calc(100vw - 32px);max-height:34vh;}body[data-floor='1'] #floor-report{display:none;}}
+
+/* Karakter Operations di lantai 2: tombol nama yang bisa difokus, dan panel laporan. */
+.ops-tag{position:fixed;left:0;top:0;z-index:4;transform:translate(-50%,-100%);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;border:1px solid #d7e1d7;border-radius:10px;background:#fffffff2;padding:5px 10px;color:#29483e;font-size:12px;font-weight:600;box-shadow:0 5px 14px #233b3518;}
+.ops-tag small{font-size:9px;font-weight:500;color:#71867b;}
+.ops-tag[aria-expanded='true']{background:#29483e;color:#fff;border-color:#29483e;}.ops-tag[aria-expanded='true'] small{color:#d8e6dd;}
+.ops-tag:focus-visible{outline:2px solid #356550;outline-offset:3px;}
+.ops-panel{position:fixed;right:28px;bottom:48px;z-index:6;width:min(360px,calc(100vw - 56px));max-height:70vh;overflow:auto;background:#fff;border:1px solid #fff;border-radius:18px;box-shadow:0 14px 60px #243b3530;padding:14px 18px 16px;font-size:12px;color:#3b4a43;}
+.ops-panel header{display:flex;align-items:center;justify-content:space-between;}
+.ops-panel header small{font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:#71867b;font-weight:700;}
+.ops-panel h2{font-size:17px;letter-spacing:-.4px;margin:4px 0 8px;font-weight:600;}
+.ops-panel h3{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#71867b;margin:14px 0 6px;}
+.ops-panel dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0 0;}.ops-panel dt{color:#71867b;}.ops-panel dd{margin:0;}
+.ops-panel ol{margin:0;padding-left:20px;}.ops-panel li{padding:3px 0;}.ops-panel li small{color:#71867b;margin-left:6px;}
+.ops-rules{display:inline-block;margin:0;font-size:10px;border-radius:6px;padding:3px 7px;background:#fbe9c8;color:#6b4a12;}
+.ops-note{margin:14px 0 0;padding:8px 10px;border-radius:8px;background:#f1f4f0;color:#5d6d65;font-size:11px;}
+body.ops-open #floor-report{display:none;}

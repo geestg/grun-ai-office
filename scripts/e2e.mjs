@@ -152,6 +152,41 @@ const textOf = (html, id) => {
 const pressedFloor = (html) => /data-level="(\d)"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-level="(\d)"/.exec(html)?.slice(1).find(Boolean);
 const bodyAttr = (html, attr) => new RegExp(`<body[^>]*${attr}="([^"]*)"`).exec(html)?.[1];
 
+// ---------- langkah interaktif (klik, keyboard, ketik) lewat CDP ----------
+// Di WSL, Chrome Windows dikendalikan oleh scripts/cdp-runner.ps1 di Windows; port debug hanya di 127.0.0.1 Windows.
+const powershell = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+const canInteract = (bin) => bin?.endsWith('.exe') && existsSync(powershell);
+let runCount = 0;
+async function interact(steps) {
+  runCount += 1;
+  const stepsFile = path.join(out, `cdp-steps-${runCount}.json`);
+  const outFile = path.join(out, `cdp-result-${runCount}.json`);
+  await writeFile(stepsFile, JSON.stringify(steps));
+  // Async: mock Luna berjalan di proses ini dan harus tetap melayani backend selama runner bekerja.
+  const runner = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+    windowsPath(path.join(root, 'scripts/cdp-runner.ps1')), '-Steps', windowsPath(stepsFile), '-Out', windowsPath(outFile)],
+  { cwd: '/mnt/c', stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  runner.stdout.on('data', (chunk) => { log = (log + chunk).slice(-2000); });
+  runner.stderr.on('data', (chunk) => { log = (log + chunk).slice(-2000); });
+  const timer = setTimeout(() => runner.kill(), 180_000);
+  await new Promise((resolve) => runner.once('close', resolve));
+  clearTimeout(timer);
+  if (!existsSync(outFile)) throw new Error(`runner CDP tidak menulis hasil: ${log.slice(-400)}`);
+  const results = JSON.parse((await readFile(outFile, 'utf8')).replace(/^\uFEFF/, ''));
+  const broken = results.find((r) => r.error);
+  if (broken) throw new Error(`langkah ${broken.step} (${JSON.stringify(steps[broken.step - 1] ?? {}).slice(0, 80)}): ${broken.error}`);
+  // Hasil per langkah; langkah dengan "as" juga tersedia lewat namanya.
+  const values = results.map((r) => r.value);
+  values.named = Object.fromEntries(steps.map((st, i) => [st.as, values[i]]).filter(([name]) => name));
+  return values;
+}
+const center = (selector) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
+// Tunggu sampai elemen benar-benar menerima klik di titik tengahnya (tidak tertutup overlay atau animasi).
+const hittable = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); if (!r.width) return false; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); })()`;
+const clickOn = (selector) => [{ waitFor: hittable(selector) }, { clickAt: center(selector) }];
+const $text = (id) => `document.getElementById(${JSON.stringify(id)}).textContent.trim()`;
+
 // ---------- jalankan ----------
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -188,6 +223,23 @@ try {
     await chat(vite.url, 'coordinator', code);
     await chat(vite.url, 'social-media', code);
   });
+  await step('Gerbang kode akses di browser: kode dimasukkan, laporan lantai 1 terbuka', async () => {
+    const bin = findChrome();
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const v = (await interact([
+      { nav: `${vite.url}/` },
+      { as: 'gate', waitFor: `!document.getElementById('gate').hidden`, timeout: 20000 },
+      { as: 'before', eval: $text('report-title') },
+      ...clickOn('#gate-input'),
+      { type: code },
+      { key: 'Enter' },
+      { as: 'opened', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
+      { as: 'state', eval: `({ gate: document.getElementById('gate').hidden, error: ${$text('gate-error')}, title: ${$text('report-title')} })` },
+    ])).named;
+    assert.equal(v.gate, true, 'gerbang kode tidak muncul');
+    assert.match(v.before, /kode akses/i, 'laporan seharusnya tertahan sebelum kode dimasukkan');
+    assert.equal(v.opened, true, `setelah kode benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
+  });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
     const test = spawnSync(process.execPath, ['--test', ...['report', 'floors', 'backend-contract'].map((n) => `test/${n}.test.js`)], {
       cwd: root, encoding: 'utf8',
@@ -204,7 +256,11 @@ try {
   const bin = findChrome();
   backend = await startBackend(binary, { accessCode: '', vitePort });
   vite = await startVite(vitePort, backend.url);
-  const dom = (hash) => chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
+  // Satu kali ulang bila halaman belum selesai dimuat (misalnya Vite memuat ulang setelah optimasi dependensi).
+  const dom = (hash) => {
+    const html = chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
+    return bodyAttr(html, 'data-floor') ? html : chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
+  };
   await step('Lantai 1 menampilkan Sales & Marketing dan laporannya', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };
     const html = dom('');
@@ -233,6 +289,83 @@ try {
     assert.equal(bodyAttr(html, 'data-floor'), '1');
     assert.match(bodyAttr(html, 'class') || '', /chatting/);
     assert.equal(textOf(html, 'who-name'), 'Koordinator');
+  });
+  await step('Karakter Operations lantai 2: klik dan keyboard membuka panel, panel tertutup, lalu chat Sales', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const ops = await fixture('operations-lengkap');
+    const panelState = `(() => { const p = document.getElementById('ops-panel'); return { open: !p.hidden, focus: document.activeElement?.id || '',
+      expanded: document.getElementById('ops-tag').getAttribute('aria-expanded'),
+      title: ${$text('ops-title')}, source: ${$text('ops-source')}, date: ${$text('ops-date')}, rules: ${$text('ops-rules')},
+      priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.firstChild.textContent.trim()),
+      note: p.querySelector('.ops-note').textContent, inputs: p.querySelectorAll('input,textarea').length,
+      reportHidden: getComputedStyle(document.getElementById('floor-report')).display === 'none' }; })()`;
+    const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
+    const closed = `document.getElementById('ops-panel').hidden`;
+    const v = (await interact([
+      { nav: `${vite.url}/#lantai-2` },
+      { as: 'ready', waitFor: `document.body.dataset.floor === '2' && !document.getElementById('ops-tag').hidden && document.getElementById('ops-tag').dataset.bodyX && ${$text('report-title')}.startsWith('Briefing')`, timeout: 20000 },
+      { wait: 1500 },
+      { as: 'tag', eval: `(() => { const t = document.getElementById('ops-tag'), r = t.getBoundingClientRect(); return { name: t.querySelector('.n').textContent, inView: r.width > 0 && r.top > 0 && r.left > 0 && r.right < innerWidth && r.bottom < innerHeight, canvasHit: document.elementFromPoint(+t.dataset.bodyX, +t.dataset.bodyY)?.id }; })()` },
+      { clickAt: `(() => { const t = document.getElementById('ops-tag'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()` },
+      { as: 'clickOpened', waitFor: opened },
+      { as: 'panel', eval: panelState },
+      { screenshot: windowsPath(path.join(out, 'lantai-2-panel-operations.png')) },
+      ...clickOn('#ops-close'),
+      { as: 'closeClosed', waitFor: closed },
+      { as: 'afterClose', eval: panelState },
+      { key: 'Enter' },
+      { as: 'enterOpened', waitFor: opened },
+      { as: 'enterPanel', eval: panelState },
+      { key: 'Escape' },
+      { as: 'escClosed', waitFor: closed },
+      { as: 'afterEsc', eval: panelState },
+      { key: 'Space' },
+      { as: 'spaceOpened', waitFor: opened },
+      { key: 'Escape' },
+      { as: 'spaceClosed', waitFor: closed },
+      ...clickOn('#floors button[data-level="1"]'),
+      { as: 'floor1', waitFor: `document.body.dataset.floor === '1' && ${$text('report-title')} === 'Laporan demo Sales & Marketing'` },
+      { as: 'floor1State', eval: `({ subtitle: ${$text('office-subtitle')}, tagHidden: document.getElementById('ops-tag').hidden, panelHidden: document.getElementById('ops-panel').hidden })` },
+      ...clickOn('#chips button[data-id="coordinator"]'),
+      { as: 'chatOpen', waitFor: `document.body.classList.contains('chatting') && ${$text('who-name')} === 'Koordinator'` },
+      ...clickOn('#input'),
+      { type: 'Ringkas laporan demo Sales.' },
+      { key: 'Enter' },
+      { as: 'reply', waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
+      { as: 'chatState', eval: `({ user: document.getElementById('messages').textContent.includes('Ringkas laporan demo Sales.'), floor: document.body.dataset.floor })` },
+      { as: 'chatText', eval: `document.getElementById('messages').textContent.slice(-300)` },
+    ])).named;
+    assert.equal(v.ready, true, 'karakter dan laporan lantai 2 tidak siap');
+    assert.equal(v.tag.name, 'Operations');
+    assert.ok(v.tag.inView, 'tombol nama karakter berada di dalam layar');
+    assert.equal(v.tag.canvasHit, 'scene', 'titik klik karakter jatuh di kanvas 3D');
+    assert.equal(v.clickOpened, true, 'klik karakter membuka panel');
+    const p = v.panel;
+    assert.equal(p.title, ops.title);
+    assert.equal(p.source, 'Fixture sintetis');
+    assert.equal(p.source, ops.source);
+    assert.equal(p.date, ops.business_date);
+    assert.deepEqual(p.priorities, ops.derived.priority.slice(0, 3));
+    assert.match(p.rules, /usulan/i);
+    assert.match(p.note, /Chat Operations belum tersedia/);
+    assert.equal(p.inputs, 0, 'tidak ada input chat di panel Operations');
+    assert.equal(p.focus, 'ops-close');
+    assert.equal(p.expanded, 'true');
+    assert.equal(p.reportHidden, true, 'kartu laporan lantai disembunyikan saat panel terbuka');
+    assert.equal(v.closeClosed, true, 'tombol tutup menutup panel');
+    assert.equal(v.afterClose.focus, 'ops-tag', 'fokus kembali ke tombol karakter');
+    assert.equal(v.enterOpened, true, 'Enter pada tombol karakter membuka panel');
+    assert.deepEqual(v.enterPanel.priorities, ops.derived.priority.slice(0, 3));
+    assert.equal(v.escClosed, true, 'Escape menutup panel');
+    assert.equal(v.afterEsc.focus, 'ops-tag');
+    assert.equal(v.spaceOpened, true, 'Space pada tombol karakter membuka panel');
+    assert.equal(v.spaceClosed, true);
+    assert.equal(v.floor1, true, 'tombol lantai 1 kembali ke Sales & Marketing');
+    assert.deepEqual(v.floor1State, { subtitle: 'Lantai 1 · Sales & Marketing', tagHidden: true, panelHidden: true });
+    assert.equal(v.chatOpen, true, 'chip Koordinator membuka chat');
+    assert.equal(v.reply, true, `balasan chat Sales tampil di UI: ${JSON.stringify(v.chatText)}`);
+    assert.deepEqual(v.chatState, { user: true, floor: '1' });
+    return '.e2e/lantai-2-panel-operations.png';
   });
   await step('Screenshot kedua lantai', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };

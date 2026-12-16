@@ -159,8 +159,7 @@ export function createStage(canvas) {
     const r = canvas.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    if (office.activeFloor !== FLOORS[0].level) return null;
-    const hits = ray.intersectObjects(office.pickables, false);
+    const hits = ray.intersectObjects(office.levels.get(office.activeFloor).pickables, false);
     return hits.length ? hits[0].object.userData.agentId : null;
   }
 
@@ -258,7 +257,7 @@ export function createStage(canvas) {
     if (ringTarget) {
       ring.visible = true;
       ringTarget.root.getWorldPosition(ringPos);
-      ring.position.set(ringPos.x, 0.14, ringPos.z);
+      ring.position.set(ringPos.x, 0.14 + office.levels.get(office.activeFloor).y, ringPos.z);
       const s = 1 + Math.sin(elapsed * 3.2) * 0.07;
       ring.scale.set(s, s, s);
     } else {

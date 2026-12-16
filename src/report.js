@@ -50,3 +50,20 @@ export function boardLines(summary) {
   if (summary.priority.length) lines.push(`Prioritas: ${summary.priority.join(', ')}`);
   return lines;
 }
+
+// Isi panel karakter Operations: judul, sumber, tanggal bisnis, tiga prioritas teratas
+// menurut urutan derived.priority, dan status aturan (masih usulan atau tidak).
+export function opsBriefing(report) {
+  if (!report || typeof report !== 'object') return null;
+  const cases = new Map((Array.isArray(report.cases) ? report.cases : []).map((item) => [text(item?.id), item]));
+  const ids = Array.isArray(report.derived?.priority) ? report.derived.priority.map(text).filter(Boolean) : [];
+  const rules = text(report.derived?.rules_status);
+  return {
+    title: text(report.title) || 'Laporan tanpa judul',
+    source: text(report.source) || 'Sumber tidak tercantum',
+    businessDate: text(report.business_date) || 'Tidak tercantum',
+    priorities: ids.slice(0, 3).map((id) => ({ id, category: text(cases.get(id)?.category) })),
+    rules: rules || 'Status aturan tidak tercantum',
+    proposal: /usulan/i.test(rules),
+  };
+}
