@@ -7,6 +7,7 @@ File di folder ini hanya untuk ruang Operations. Semuanya tidak mengubah `hermes
 | `start-ops.sh` | Peluncur idempoten untuk Rust (fixture sintetis) dan gateway Hermes webapp dengan home Operations |
 | `grun-ops.service` | Contoh unit systemd user untuk autostart saat sesi WSL dibuka |
 | `uji-terpisah.sh` | Uji pada runtime Operations terpisah (home, port, dan run dir sendiri) |
+| `buat-home-uji.py` | Membuat home Hermes uji dari `profile.example.yaml` dengan token acak, tanpa menyalin home live |
 
 ## Yang dijamin `start-ops.sh`
 
@@ -18,7 +19,10 @@ File di folder ini hanya untuk ruang Operations. Semuanya tidak mengubah `hermes
   - symlink `profiles/sales-marketing` ada di home Operations.
 
   Token Sales untuk Rust berupa placeholder acak per start.
-- **Tidak ada proses ganda.** Kunci `flock` per run dir membuat peluncur kedua menunggu. Komponen hanya dijalankan bila port-nya kosong. Port yang terisi proses Operations yang dikenali dicatat ke PID file. Port yang terisi proses lain tidak disentuh, dan skrip keluar dengan kode 1.
+- **Tidak ada proses ganda.** Kunci `flock` per run dir membuat peluncur kedua menunggu. Kedua port diperiksa sebelum apa pun dijalankan. Keberadaan listener (`ss -ltnH`) diperiksa terpisah dari PID pemiliknya (`ss -ltnpH`):
+  - tidak ada listener: komponen dijalankan;
+  - listener milik proses Operations yang dikenali: PID dicatat ke PID file;
+  - listener milik proses lain, atau listener yang PID pemiliknya tidak terbaca (misalnya milik user lain): skrip keluar dengan kode 1 tanpa menjalankan apa pun.
 - **Siap dipakai.** Exit 0 hanya bila:
   - gateway memegang berkas di home Operations;
   - `GET /` webapp = 200 (tunggu sampai ~30 detik karena gateway sempat menjawab 503 saat pemanasan);
@@ -69,7 +73,7 @@ GRUN_OPS_WT=~/src/grun-ai-office-ops \
   rooms/operations-performance/runtime/uji-terpisah.sh /tmp/<dir-baru> [3011] [9131]
 ```
 
-Uji ini membuat home uji dari `config.yaml` Operations dengan token sintetis acak dan port uji. Home uji tidak memuat `.env`, kunci model, atau `state.db`. Uji menolak port yang sama dengan port runtime Operations, hanya menghentikan proses yang memegang home uji atau listen di port uji, lalu menghapus dir uji.
+Uji ini membuat home uji dengan `buat-home-uji.py` dari `profile.example.yaml`, dengan token sintetis acak dan port uji. Tidak ada yang disalin dari home Operations atau Sales live; config live hanya dibaca untuk nomor port. Home uji tidak memuat `.env`, kunci model, atau `state.db`. Uji menolak port yang sama dengan port runtime Operations, hanya menghentikan proses yang memegang home uji atau listen di port uji, lalu menghapus dir uji.
 
 | No | Kasus |
 |---|---|
@@ -77,6 +81,8 @@ Uji ini membuat home uji dari `config.yaml` Operations dengan token sintetis aca
 | 2 | Peluncur dijalankan dua kali lagi: "sudah jalan", PID tetap, satu Rust dan satu gateway |
 | 3 | Dua peluncur bersamaan dari keadaan dingin: tepat satu set proses |
 | 4 | Port Rust dipakai proses asing: ditolak, proses asing tetap hidup |
+| 4b | Port web dipakai proses asing: ditolak sebelum Rust dijalankan |
+| 4c, 4d | Listener tanpa PID yang bisa diverifikasi di port Rust/web (stub `ss` di PATH): ditolak, tidak ada yang dijalankan |
 | 5 | Config ruang `sales-marketing`: ditolak sebelum ada proses |
 | 6 | `NO-AUTOSTART`: unit dilewati |
 | 7 | Tidak ada proses uji tersisa |

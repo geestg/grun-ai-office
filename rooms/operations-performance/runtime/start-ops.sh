@@ -82,6 +82,8 @@ print(d["mcp_servers"]["grun_reports"]["env"]["GRUN_HERMES_ROOM_TOKEN"])
 PY
 }
 
+# Keberadaan listener (ss -ltnH, tanpa -p) dipisah dari PID pemiliknya (ss -ltnpH). Bila ss gagal, berhenti.
+has_listener() { local out; out=$(ss -ltnH "sport = :$1") || die "ss gagal untuk port $1"; [[ -n "$out" ]]; }
 pid_on() { ss -ltnpH "sport = :$1" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true; }
 # Rust: exe = biner checkout ini. Gateway: cmdline Hermes plus berkas terbuka di home Operations
 # (hanya nama path lewat readlink). Listener adalah proses `hermes_cli.main ... gateway run`.
@@ -93,12 +95,23 @@ is_ops_gateway() {
 }
 wait_listen() { local p=""; for _ in $(seq "$2"); do p=$(pid_on "$1"); [[ -n "$p" ]] && break; sleep 0.2; done; echo "$p"; }
 stamp() { date +%Y%m%d-%H%M%S; }
+# owner <port> <cek>: kosong bila tidak ada listener; PID bila listener milik proses Operations yang dikenal.
+# Listener tanpa PID yang terbaca (mis. milik user lain) atau milik proses lain: berhenti, tidak disentuh.
+owner() {
+  has_listener "$1" || return 0
+  local p; p=$(pid_on "$1")
+  [[ -n "$p" ]] || die "$1 dipakai listener yang PID pemiliknya tidak terbaca; tidak disentuh"
+  "$2" "$p" || die "$1 dipakai proses lain (pid $p); tidak disentuh"
+  echo "$p"
+}
+
+# Kedua port diperiksa sebelum apa pun dijalankan.
+rust_cur=$(owner "$RUST_PORT" is_ops_rust) || exit 1
+web_cur=$(owner "$WEB_PORT" is_ops_gateway) || exit 1
 
 # --- Rust ---
-cur=$(pid_on "$RUST_PORT")
-if [[ -n "$cur" ]]; then
-  is_ops_rust "$cur" || die "$RUST_PORT dipakai proses lain (pid $cur); tidak disentuh"
-  echo "$cur" >"$R/rust-ops.pid"; echo "Rust sudah jalan (pid $cur, port $RUST_PORT)"
+if [[ -n "$rust_cur" ]]; then
+  echo "$rust_cur" >"$R/rust-ops.pid"; echo "Rust sudah jalan (pid $rust_cur, port $RUST_PORT)"
 else
   [[ -x "$BIN" ]] || die "Biner Rust belum ada; build dulu di $WT (cargo build --locked)"
   log="$R/rust-ops-$(stamp).log"
@@ -120,10 +133,9 @@ else
 fi
 
 # --- Gateway Hermes webapp (home Operations) ---
-cur=$(pid_on "$WEB_PORT")
-if [[ -n "$cur" ]]; then
-  is_ops_gateway "$cur" || die "$WEB_PORT dipakai proses lain (pid $cur); tidak disentuh"
-  echo "$cur" >"$R/gateway-ops.pid"; echo "Gateway sudah jalan (pid $cur, port $WEB_PORT)"
+web_cur=$(owner "$WEB_PORT" is_ops_gateway) || exit 1   # periksa ulang setelah Rust
+if [[ -n "$web_cur" ]]; then
+  echo "$web_cur" >"$R/gateway-ops.pid"; echo "Gateway sudah jalan (pid $web_cur, port $WEB_PORT)"
 else
   log="$R/gateway-ops-$(stamp).log"
   (

@@ -5,8 +5,9 @@
 #
 #   uji-terpisah.sh <dir-uji-baru> [port-rust=3011] [port-web=9131]
 #
-# Home uji = salinan config.yaml home Operations dengan token SINTETIS acak dan port uji. Tanpa .env,
-# tanpa kunci model, tanpa state.db. Dir uji dihapus di akhir. Butuh biner Rust di GRUN_OPS_WT.
+# Home uji dibuat oleh buat-home-uji.py dari profile.example.yaml dengan token SINTETIS acak dan port uji.
+# Tidak ada yang disalin dari home Operations/Sales live (config live hanya dibaca untuk nomor port).
+# Tanpa .env, tanpa kunci model, tanpa state.db. Dir uji dihapus di akhir. Butuh biner Rust di GRUN_OPS_WT.
 set -uo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +22,7 @@ PY="$HERMES/.venv/bin/python"
 [[ ! -e "$D" ]] || { echo "Dir uji harus belum ada: $D" >&2; exit 2; }
 [[ -x "$BIN" ]] || { echo "Biner Rust tidak ada di $GRUN_OPS_WT" >&2; exit 2; }
 mkdir -p "$D"; D="$(cd "$D" && pwd)"
-H="$D/operations-performance"; RUN="$D/run"; mkdir -p "$H" "$RUN"
+H="$D/operations-performance"; RUN="$D/run"; mkdir -p "$RUN"
 
 lulus=0; gagal=0
 ok()  { echo "LULUS  $*"; lulus=$((lulus+1)); }
@@ -35,24 +36,9 @@ pids_home() { local p f; for p in /proc/[0-9]*; do for f in "$p"/fd/*; do
 n_gateway() { local n=0 p; for p in $(pids_home "$H"); do
   tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q 'gateway run' && n=$((n+1)); done; echo $n; }
 
-# Buat config uji dari config Operations (dibaca saja): token sintetis, port uji. Tolak bila port = port live.
+# Home uji dari profile.example.yaml; tolak port yang sama dengan runtime live.
 mkcfg() { # home room
-  "$PY" -I - "$LIVE_HOME/config.yaml" "$1/config.yaml" "$RP" "$WP" "$2" <<'PY'
-import sys, secrets, io
-from pathlib import Path
-from urllib.parse import urlsplit
-from hermes_yaml import roundtrip_yaml
-src, dst, rp, wp, room = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-y = roundtrip_yaml(); d = y.load(Path(src).read_text())
-env = d["mcp_servers"]["grun_reports"]["env"]
-live = {urlsplit(env["GRUN_HERMES_RUST_URL"]).port, int(d["webapp"]["port"])}
-if {rp, wp} & live: sys.exit("port uji sama dengan port runtime Operations")
-env["GRUN_HERMES_ROOM_TOKEN"] = secrets.token_urlsafe(36)
-env["GRUN_HERMES_RUST_URL"] = f"http://127.0.0.1:{rp}"
-env["GRUN_HERMES_ROOM"] = room
-d["webapp"]["port"] = wp
-b = io.StringIO(); y.dump(d, b); dst.write_text(b.getvalue()); dst.chmod(0o600)
-PY
+  python3 -I "$here/buat-home-uji.py" "$1" "$RP" "$WP" --room "$2" --live-config "$LIVE_HOME/config.yaml" >/dev/null
 }
 
 run_start() { GRUN_OPS_HOME="$H" GRUN_OPS_RUN_DIR="$RUN" GRUN_OPS_TASK_DIR="$D/tasks" GRUN_OPS_HERMES="$HERMES" \
@@ -111,6 +97,31 @@ o4=$(run_start 2>&1); r4=$?
 kill -0 "$asing" 2>/dev/null && [[ $r4 != 0 && "$o4" == *"dipakai proses lain"* && $(n_rust) == "$rust0" && -z "$(pid_on "$WP")" ]] \
   && ok "4 port $RP dipakai proses asing: exit $r4, proses asing tetap hidup, tidak ada yang dijalankan" || bad "4 asing: $o4"
 kill "$asing"; wait "$asing" 2>/dev/null
+
+# 4b. Port web dipakai proses asing: ditolak sebelum Rust dijalankan (kedua port diperiksa dulu).
+python3 -m http.server "$WP" --bind 127.0.0.1 >/dev/null 2>&1 & asing=$!
+for _ in $(seq 25); do [[ -n "$(pid_on "$WP")" ]] && break; sleep 0.2; done
+o4=$(run_start 2>&1); r4=$?
+kill -0 "$asing" 2>/dev/null && [[ $r4 != 0 && "$o4" == *"$WP dipakai proses lain"* && $(n_rust) == "$rust0" && -z "$(pid_on "$RP")" ]] \
+  && ok "4b port $WP dipakai proses asing: exit $r4, Rust tidak dijalankan" || bad "4b asing web: $o4"
+kill "$asing"; wait "$asing" 2>/dev/null
+
+# 4c/4d. Listener tanpa PID yang bisa diverifikasi (mis. milik user lain): stub ss di PATH melaporkan
+# listener di port uji tanpa users:(...), juga untuk ss -ltnpH. Skrip harus menolak dan tidak menjalankan apa pun.
+REAL_SS="$(command -v ss)"; STUB="$D/stub-bin"; mkdir -p "$STUB"
+cat >"$STUB/ss" <<STUBSS
+#!/usr/bin/env bash
+if [[ "\$*" == *"sport = :\$STUB_PORT"* ]]; then echo "LISTEN 0 128 127.0.0.1:\$STUB_PORT 0.0.0.0:*"; exit 0; fi
+exec "$REAL_SS" "\$@"
+STUBSS
+chmod 700 "$STUB/ss"
+for c in "4c:$RP" "4d:$WP"; do
+  id=${c%%:*}; port=${c#*:}
+  o=$(STUB_PORT="$port" PATH="$STUB:$PATH" run_start 2>&1); r=$?
+  [[ $r != 0 && "$o" == *"$port dipakai listener yang PID pemiliknya tidak terbaca"* && "$o" != *dijalankan* \
+     && $(n_rust) == "$rust0" && -z "$(pid_on "$RP")$(pid_on "$WP")" && -z "$(pids_home "$H")" ]] \
+    && ok "$id listener tanpa PID di $port: exit $r, tidak ada yang dijalankan" || bad "$id tanpa PID: $o"
+done
 
 # 5. Config bukan ruang Operations: ditolak sebelum menjalankan apa pun.
 H_ok="$H"; H="$D/ruang-salah"; mkdir -p "$H"; mkcfg "$H" sales-marketing
