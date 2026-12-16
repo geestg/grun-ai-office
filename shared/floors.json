@@ -1,0 +1,14 @@
+[
+  {
+    "level": 1,
+    "room": "sales-marketing",
+    "name": "Sales & Marketing",
+    "color": "#376957"
+  },
+  {
+    "level": 2,
+    "room": "operations-performance",
+    "name": "Operations & Performance",
+    "color": "#4f6478"
+  }
+]
