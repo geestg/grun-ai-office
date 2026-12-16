@@ -270,3 +270,30 @@ body.chatting #connection{visibility:hidden;}
 
 .pilot-links{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:12px;}
 .pilot-links a{pointer-events:auto;color:#29483e;font-size:12px;background:#edf1e9;border-radius:6px;padding:4px 7px;}
+
+/* Dua lantai: tombol lift di kiri bawah, kartu laporan ruang di kanan bawah. */
+#floors{position:fixed;left:28px;bottom:48px;z-index:5;display:flex;flex-direction:column-reverse;gap:8px;}
+#floors button{cursor:pointer;display:flex;align-items:center;gap:10px;border:1px solid #d7e1d7;border-radius:12px;background:#ffffffd9;padding:9px 13px 9px 9px;font-size:12px;color:#29483e;text-align:left;}
+#floors button b{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:#edf1e9;font-size:13px;}
+#floors button[aria-pressed='true']{background:#29483e;border-color:#29483e;color:#fff;}
+#floors button[aria-pressed='true'] b{background:#ffffff26;}
+#floor-report{position:fixed;right:28px;bottom:48px;z-index:4;width:min(360px,calc(100vw - 56px));max-height:52vh;overflow:auto;background:#fffffff2;border:1px solid #fff;border-radius:18px;box-shadow:0 14px 60px #243b3518;padding:16px 18px;font-size:12px;color:#3b4a43;transition:opacity .25s;}
+#floor-report small{font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:#71867b;font-weight:700;}
+#floor-report h2{font-size:17px;letter-spacing:-.4px;margin:6px 0 8px;font-weight:600;}
+#floor-report .badges{display:flex;flex-wrap:wrap;gap:6px;}
+#floor-report .badges span{font-size:10px;border-radius:6px;padding:3px 7px;background:#edf1e9;color:#29483e;}
+#floor-report .badges span:first-child{background:#fbe9c8;color:#6b4a12;}
+#floor-report dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:12px 0 0;}
+#floor-report dt{color:#71867b;} #floor-report dd{margin:0;overflow-wrap:anywhere;}
+#floor-report #report-text{line-height:1.6;margin:10px 0 0;}
+#floor-report #report-text:empty,#floor-report ul:empty{display:none;}
+#floor-report ul{list-style:none;padding:0;margin:12px 0 0;border-top:1px solid #e6ece4;}
+#floor-report li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f0f3ee;}
+#floor-report li span:last-child{color:#71867b;white-space:nowrap;}
+#floor-report li.bad span:last-child{color:#a2412f;font-weight:600;}
+#floor-report .report-note{font-size:10px;color:#859288;margin:10px 0 0;}
+#floor-report.error h2{color:#a2412f;}
+body.chatting #floor-report{opacity:0;pointer-events:none;}
+body[data-floor='2'] #tags,body[data-floor='2'] #welcome,body[data-floor='2'] #hint{display:none;}
+@media(max-width:1100px){#floor-report{bottom:auto;top:96px;max-height:38vh;}#floors{bottom:auto;top:96px;}}
+@media(max-width:760px){#floors{top:auto;bottom:16px;left:16px;transform:none;flex-direction:row;}#floors button span{display:none;}#floor-report{top:auto;bottom:62px;right:16px;width:calc(100vw - 32px);max-height:34vh;}body[data-floor='1'] #floor-report{display:none;}}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildOffice } from './office.js';
+import { FLOORS } from '../shared/roster.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -33,11 +34,17 @@ export function createStage(canvas) {
   scene.add(sun);
 
   // ---------- kantor ----------
-  const office = buildOffice(scene);
-  const { bounds } = office;
-  const centerX = (bounds.minX + bounds.maxX) / 2;
-  const centerZ = (bounds.minZ + bounds.maxZ) / 2;
-  const diagonal = ((bounds.maxX - bounds.minX) + (bounds.maxZ - bounds.minZ)) / (2 * Math.SQRT2);
+  const office = buildOffice(scene, FLOORS);
+  // Tampilan per lantai: pusat, ketinggian, dan diagonal untuk zoom yang pas.
+  const views = new Map([...office.levels.values()].map(({ level, bounds: b, y }) => [level, {
+    bounds: b, y,
+    cx: (b.minX + b.maxX) / 2,
+    cz: (b.minZ + b.maxZ) / 2,
+    diagonal: ((b.maxX - b.minX) + (b.maxZ - b.minZ)) / (2 * Math.SQRT2),
+    fit: 0.5,
+  }]));
+  const view = () => views.get(office.activeFloor);
+  const { cx: centerX, cz: centerZ } = view();
 
   // cincin penanda karyawan terpilih
   const ring = new THREE.Mesh(
@@ -55,6 +62,7 @@ export function createStage(canvas) {
   const cam = {
     target: new THREE.Vector3(centerX, 0, centerZ),
     goal: new THREE.Vector3(centerX, 0, centerZ),
+    goalY: 0,
     zoom: 0.3,
     goalZoom: 0.5,
     fit: 0.5,
@@ -72,8 +80,11 @@ export function createStage(canvas) {
     renderer.setSize(W, H, false);
     const aspect = W / H;
     // zoom agar seluruh kantor muat
-    cam.fit = Math.min(VIEW_H / (diagonal * SIN_ELEV + 5), (VIEW_H * aspect) / (diagonal + 2));
-    cam.min = cam.fit * 0.92;
+    for (const v of views.values()) {
+      v.fit = Math.min(VIEW_H / (v.diagonal * SIN_ELEV + 5), (VIEW_H * aspect) / (v.diagonal + 2));
+    }
+    cam.fit = view().fit;
+    cam.min = Math.min(...[...views.values()].map((v) => v.fit)) * 0.92;
     cam.goalZoom = clamp(cam.goalZoom, cam.min, cam.max);
   };
   resize();
@@ -85,6 +96,7 @@ export function createStage(canvas) {
   const right = new THREE.Vector3().crossVectors(flatFwd, new THREE.Vector3(0, 1, 0)).normalize();
 
   const clampTarget = (v) => {
+    const { bounds } = view();
     v.x = clamp(v.x, bounds.minX - 2, bounds.maxX + 2);
     v.z = clamp(v.z, bounds.minZ - 2, bounds.maxZ + 2);
   };
@@ -114,9 +126,18 @@ export function createStage(canvas) {
   };
 
   function focus(kind, x = 0, z = 0) {
-    cam.goal.set(kind === 'overview' ? centerX : x, 0, kind === 'overview' ? centerZ : z);
+    const v = view();
+    cam.fit = v.fit;
+    cam.goal.set(kind === 'overview' ? v.cx : x, 0, kind === 'overview' ? v.cz : z);
+    cam.goalY = v.y;
     clampTarget(cam.goal);
     cam.goalZoom = zoomFor[kind]();
+  }
+
+  function setFloor(level) {
+    if (!views.has(level)) return;
+    office.setFloor(level);
+    focus('overview');
   }
 
   function setInset(x, y) {
@@ -138,6 +159,7 @@ export function createStage(canvas) {
     const r = canvas.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
+    if (office.activeFloor !== FLOORS[0].level) return null;
     const hits = ray.intersectObjects(office.pickables, false);
     return hits.length ? hits[0].object.userData.agentId : null;
   }
@@ -226,6 +248,7 @@ export function createStage(canvas) {
 
     cam.target.x = damp(cam.target.x, cam.goal.x, 5.5, dt);
     cam.target.z = damp(cam.target.z, cam.goal.z, 5.5, dt);
+    cam.target.y = damp(cam.target.y, cam.goalY, 4, dt);
     cam.zoom = damp(cam.zoom, cam.goalZoom, 5, dt);
     cam.inset.x = damp(cam.inset.x, cam.insetGoal.x, 6, dt);
     cam.inset.y = damp(cam.inset.y, cam.insetGoal.y, 6, dt);
@@ -259,6 +282,8 @@ export function createStage(canvas) {
     get zoom() { return cam.zoom; },
     get frames() { return frames; },
     focus,
+    setFloor,
+    get floor() { return office.activeFloor; },
     setInset,
     pick,
     setRing(char, color) {
