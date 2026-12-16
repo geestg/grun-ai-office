@@ -38,10 +38,10 @@ test('audit hanya berisi nama kolom dan jumlah, tanpa nilai terlarang', () => {
   const s = JSON.stringify(out.audit).toLowerCase();
   for (const c of raw.canaries) assert.ok(!s.includes(c.toLowerCase()), `audit bocor: ${c}`);
   const gos = out.audit.find(a => a.source === 'SRC-GOS-INSIDEN');
-  for (const k of ['guest_name', 'booking_no', 'guest_phone', 'guest_email', 'giveaway_idr', 'catatan_internal']) {
+  for (const k of ['action', 'guest_name', 'booking_no', 'guest_phone', 'guest_email', 'giveaway_idr', 'catatan_internal']) {
     assert.ok(gos.dropped_columns.includes(k), `kolom tidak tercatat dibuang: ${k}`);
   }
-  assert.equal(gos.masked, 2);
+  assert.equal(gos.masked, 0);
 });
 
 test('baris keluaran hanya memuat kolom allowlist', () => {
@@ -81,8 +81,6 @@ test('nama petugas diganti peran; nama tanpa peta menjadi "peran belum tersedia"
 
 test('teks yang memuat nama tamu, telepon, atau nomor booking disamarkan; ID berisi nomor booking dibuang', () => {
   const [a, b] = rows('SRC-GOS-INSIDEN');
-  assert.equal(a.action, MASKED);
-  assert.equal(b.action, MASKED);
   assert.equal(a.category, 'AC');
   assert.equal(b.closure_evidence_ref, null);
   assert.equal(a.case_id, 'GH-UL-901');
@@ -91,6 +89,16 @@ test('teks yang memuat nama tamu, telepon, atau nomor booking disamarkan; ID ber
   assert.equal(w2.complaint_category, MASKED);
   const wb = rows('SRC-REPORT-WB')[0];
   assert.equal(wb.definition, 'Total F&B + aktivitas dibagi malam tamu');
+});
+
+test('action dibuang walaupun nama sintetis hanya terdapat dalam teks tindakan', () => {
+  const name = 'Sintetis Alfa';
+  const { data, audit } = filterSource('SRC-GOS-INSIDEN', [
+    { category: 'AC', action: `Tindak lanjut untuk ${name}` },
+  ]);
+  assert.deepEqual(data.rows, [{ category: 'AC' }]);
+  assert.deepEqual(audit.dropped_columns, ['action']);
+  assert.ok(!JSON.stringify({ data, audit }).includes(name));
 });
 
 test('nilai di luar tipe menjadi null (skor 11)', () => {

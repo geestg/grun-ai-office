@@ -7,8 +7,9 @@
 // 2. Setiap kolom yang lolos divalidasi menurut tipenya; nilai yang tidak sesuai tipe diganti null.
 // 3. Nama petugas tidak pernah lolos: kolom peran hanya menerima nilai dari ROLES, atau nama yang dipetakan
 //    ke peran lewat staffRoles. Selain itu menjadi "peran belum tersedia".
-// 4. Teks pendek yang boleh lolos (kategori, tindakan) dipindai: email, nomor telepon, dan nilai kolom
+// 4. Teks pendek yang boleh lolos (misalnya kategori) dipindai: email, nomor telepon, dan nilai kolom
 //    terlarang di baris yang sama (nama tamu, nomor booking, dsb.) membuat teks diganti "[disamarkan]".
+//    Kolom action dibuang sampai pemilik proses menyetujui kategori tindakan.
 // 5. Ulasan dan jadwal petugas hanya keluar sebagai jumlah; isi ulasan, nama pengulas, dan nama petugas tidak keluar.
 // 6. Sumber yang tidak dikenal ditolak.
 
@@ -34,7 +35,7 @@ export const SOURCES = Object.freeze({
     kind: 'rows',
     fields: {
       case_id: 'id', incident_id: 'id', room_code: 'room', category: 'short_text', logged_at: 'datetime',
-      action: 'short_text', open: 'bool', solved_by: 'role', checkout_by: 'role', followup_by: 'role',
+      open: 'bool', solved_by: 'role', checkout_by: 'role', followup_by: 'role',
       closure_evidence_ref: 'id',
     },
   },
