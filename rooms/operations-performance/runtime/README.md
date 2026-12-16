@@ -26,7 +26,7 @@ File di folder ini hanya untuk ruang Operations. Semuanya tidak mengubah `hermes
 - **Siap dipakai.** Exit 0 hanya bila:
   - gateway memegang berkas di home Operations;
   - `GET /` webapp = 200 (tunggu sampai ~30 detik karena gateway sempat menjawab 503 saat pemanasan);
-  - laporan Rust `operations-performance` dengan token Operations = 200 dan memuat `fixture_id`.
+  - laporan Rust `operations-performance` dengan token Operations = 200 dan JSON-nya cocok dengan fixture sintetis yang diminta, termasuk saat memakai ulang Rust. Bila berbeda, skrip keluar dengan kode 1. Proses yang sudah berjalan tetap hidup.
 - **Rahasia.** Token tidak dicetak dan tidak masuk cmdline (header dikirim lewat stdin). Log, yang berisi tiket masuk webapp, dibuat mode 600 dan tidak dibaca.
 - **Fixture.** Rust selalu jalan dengan fixture sintetis (`GRUN_OPS_FIXTURE`, bawaan `derived/lengkap`). Data nyata menunggu keputusan tertulis pemilik proses Operations (Tahap 4).
 
@@ -86,3 +86,5 @@ Uji ini membuat home uji dengan `buat-home-uji.py` dari `profile.example.yaml`, 
 | 5 | Config ruang `sales-marketing`: ditolak sebelum ada proses |
 | 6 | `NO-AUTOSTART`: unit dilewati |
 | 7 | Tidak ada proses uji tersisa |
+
+Cold start pada Asus belum terverifikasi karena bus systemd pengguna tidak tersedia pada sesi uji.

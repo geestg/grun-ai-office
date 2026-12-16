@@ -79,6 +79,12 @@ o2=$(run_start 2>&1); o3=$(run_start 2>&1)
    && $(n_rust) == $((rust0+1)) && $(n_gateway) == 1 ]] \
   && ok "2 dua kali berurutan: 'sudah jalan', PID tetap $rp1/$wp1, Rust +1, gateway 1" || bad "2 berurutan: $o2 | $o3"
 
+# 2b. Rust yang dipakai ulang masih melayani fixture awal. Pilihan lain harus ditolak.
+o2b=$(FX=derived/terlambat run_start 2>&1); r2b=$?
+[[ $r2b == 1 && "$o2b" == *"Laporan Rust tidak cocok dengan fixture derived/terlambat"* \
+   && "$(pid_on "$RP")/$(pid_on "$WP")" == "$rp1/$wp1" ]] \
+   && ok "2b fixture lama ditolak, PID Rust dan gateway tetap" || bad "2b fixture lama: $o2b"
+
 # 3. Dua peluncur bersamaan dari keadaan dingin: tepat satu set proses.
 stop_test
 [[ -z "$(pid_on "$RP")$(pid_on "$WP")" && $(n_rust) == "$rust0" ]] && ok "3a runtime uji dihentikan (live tidak tersentuh)" || bad "3a stop"

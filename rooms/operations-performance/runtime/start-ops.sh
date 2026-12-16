@@ -19,7 +19,7 @@
 #
 # Tidak memakai pgrep/pkill/environ. Token tidak dicetak dan tidak masuk cmdline. Log (berisi tiket
 # masuk webapp) dibuat mode 600 dan tidak pernah dicetak atau dibaca oleh skrip ini.
-# Exit 0 = Rust dan gateway jalan, gateway memegang home Operations, HTTP webapp 200, laporan Rust 200.
+# Exit 0 = Rust dan gateway jalan, gateway memegang home Operations, HTTP webapp 200, laporan Rust 200 dengan fixture sesuai.
 set -euo pipefail
 umask 077
 
@@ -132,6 +132,30 @@ else
   echo "$new" >"$R/rust-ops.pid"; echo "Rust dijalankan (pid $new, port $RUST_PORT, fixture $FX)"
 fi
 
+# Verifikasi fixture untuk Rust baru maupun Rust yang dipakai ulang, sebelum memulai gateway.
+# Header dikirim lewat stdin agar token tidak muncul di cmdline.
+rep=$(read_token | sed 's/^/Authorization: Bearer /' | curl -s -m5 -H @- -w '\n%{http_code}' \
+  "http://127.0.0.1:$RUST_PORT/api/hermes/rooms/$ROOM/report" || true)
+rcode=${rep##*$'\n'}
+[[ "$rcode" == 200 ]] || die "Laporan Rust $RUST_PORT=$rcode"
+fid=$(printf '%s' "${rep%$'\n'*}" | python3 -I -c '
+import json
+from pathlib import Path
+import sys
+
+expected = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+actual = json.load(sys.stdin)
+if (
+    expected.get("room") != "operations-performance"
+    or expected.get("synthetic") is not True
+    or not isinstance(expected.get("fixture_id"), str)
+    or not expected["fixture_id"]
+    or actual != expected
+):
+    sys.exit(1)
+print(expected["fixture_id"])
+' "$FX_FILE" 2>/dev/null) || die "Laporan Rust tidak cocok dengan fixture $FX; proses yang ada tidak dihentikan"
+
 # --- Gateway Hermes webapp (home Operations) ---
 web_cur=$(owner "$WEB_PORT" is_ops_gateway) || exit 1   # periksa ulang setelah Rust
 if [[ -n "$web_cur" ]]; then
@@ -160,11 +184,4 @@ for _ in $(seq 60); do
   [[ "$code" == 200 ]] && break; sleep 0.5
 done
 [[ "$code" == 200 ]] || die "HTTP $WEB_PORT=$code (belum siap)"
-# Laporan Rust lewat token Operations; header dikirim lewat stdin agar token tidak muncul di cmdline.
-rep=$(read_token | sed 's/^/Authorization: Bearer /' | curl -s -m5 -H @- -w '\n%{http_code}' \
-  "http://127.0.0.1:$RUST_PORT/api/hermes/rooms/$ROOM/report" || true)
-rcode=${rep##*$'\n'}
-fid=$(printf '%s' "${rep%$'\n'*}" | python3 -I -c 'import json,sys
-d=json.load(sys.stdin); print(d.get("fixture_id","?") if d.get("room")=="operations-performance" else "ruang-salah")' 2>/dev/null || echo "?")
-[[ "$rcode" == 200 && "$fid" != ruang-salah && "$fid" != "?" ]] || die "Laporan Rust $RUST_PORT=$rcode"
 echo "Selesai: rust=$(cat "$R/rust-ops.pid") gateway=$gw HTTP $WEB_PORT=$code laporan=$rcode fixture=$fid profil=$ROOM"
