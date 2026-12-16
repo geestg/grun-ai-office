@@ -233,6 +233,19 @@ Verifikasi di perangkat Lenovo masih tertunda.
 Jalankan `npm test` untuk memeriksa alur MCP → Rust melalui fixture serta autentikasi antarruang.
 
 
+## Laporan ruang untuk AI Office Visual
+
+Frontend Visual dua lantai dikembangkan di repo privat terpisah, `geestg/grun-ai-office-visual`. Repo ini tetap menjadi sumber backend Rust, profil Hermes, dan kontrak laporan.
+
+`GET /api/office/rooms/{room}/report` dengan `room` = `sales-marketing` atau `operations-performance` mengembalikan JSON yang sama dengan yang dibaca Hermes melalui `GET /api/hermes/rooms/{room}/report` dan `read_room_report`. Kedua rute memakai `hermes::fixture_report` dan validasi fixture Operations yang sama.
+
+- Akses memakai kode akses kantor (`x-access-code` atau `Authorization: Bearer` dengan `ACCESS_CODE`). Token ruang Hermes tidak diterima sebagai kode kantor dan tidak pernah dikirim ke browser.
+- Laporan hanya tersedia saat `GRUN_HERMES_FIXTURE=1`. Di luar mode fixture, rute mengembalikan HTTP 503 `{"error":"Laporan fixture sintetis belum tersedia."}` tanpa membaca Drive. Ruang lain mengembalikan 404.
+- Rute ini hanya baca. Endpoint Hermes beserta token per ruangnya tidak berubah.
+- Origin `http://127.0.0.1:5173` dan `http://localhost:5173` (server dev Vite) sudah diizinkan. Untuk `vite preview` di port 4173, tambahkan origin tersebut ke `ALLOWED_ORIGINS`.
+
+Pengujian ada di `test/office-report.test.js`.
+
 ## Pilot rank OTA (Agent 1)
 
 Observasi publik Booking.com untuk Grün Uluwatu. Kedua pencarian memakai destinasi Uluwatu, urutan bawaan **Our top picks**, IDR, satu kamar untuk dua dewasa dan dua malam, tanpa login.

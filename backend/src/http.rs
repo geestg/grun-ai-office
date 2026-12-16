@@ -59,6 +59,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
     let api = Router::new()
         .route("/config", get(config_endpoint))
         .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
+        .route("/office/rooms/{room}/report", get(office_report))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
@@ -240,6 +241,25 @@ async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {
     state
         .authorization_error(&headers)
         .unwrap_or_else(|| Json(json!({"ok": true})).into_response())
+}
+
+// Floor reports for the office view: same JSON as the Hermes fixture, behind the office code.
+async fn office_report(
+    State(state): State<App>,
+    Path(room): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.authorization_error(&headers) {
+        return response;
+    }
+    match crate::hermes::fixture_report(&room) {
+        Ok(report) => Json(report).into_response(),
+        Err(StatusCode::NOT_FOUND) => error(StatusCode::NOT_FOUND, "Ruang tidak ditemukan."),
+        Err(_) => error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Laporan fixture sintetis belum tersedia.",
+        ),
+    }
 }
 
 async fn card(State(state): State<App>, Path(agent): Path<String>) -> Response {
