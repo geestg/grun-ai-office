@@ -1,0 +1,20 @@
+# Unit systemd user untuk autostart Operations & Performance (contoh; salin ke ~/.config/systemd/user/).
+# Jalan saat sesi WSL user pertama dibuka (tanpa linger). Tidak menyalakan WSL sendiri setelah Windows reboot.
+# Matikan autostart tanpa systemctl: buat file ~/grun-ops/NO-AUTOSTART (unit dilewati, runtime tidak disentuh).
+[Unit]
+Description=GRÜN AI Office Operations & Performance (Rust + gateway webapp), idempoten via start-ops.sh
+After=default.target
+ConditionPathExists=!%h/grun-ops/NO-AUTOSTART
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Proses yang dijalankan start-ops.sh dengan nohup tidak boleh ikut dimatikan saat unit berhenti.
+KillMode=process
+# Tanpa rahasia. Path checkout berisi biner Rust dan skrip ini; sesuaikan bila checkout berbeda.
+Environment=GRUN_OPS_WT=%h/src/grun-ai-office-ops
+ExecStart=/bin/bash -lc 'exec "$GRUN_OPS_WT/rooms/operations-performance/runtime/start-ops.sh"'
+TimeoutStartSec=240
+
+[Install]
+WantedBy=default.target
