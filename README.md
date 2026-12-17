@@ -2,7 +2,7 @@
 
 Frontend kantor AI GRÜN: satu halaman, satu kantor isometrik open-plan (Three.js + Vite). Semua karakter bekerja di satu ruang besar tanpa sekat:
 
-- **Sales & Marketing.** Sembilan agen di enam area divisi, dengan chat ke agen melalui backend. Area dibedakan secara halus lewat warna karpet dan papan nama kecil (di dinding untuk baris belakang, tiang rendah untuk baris depan), bukan tembok.
+- **Sales & Marketing.** Sembilan agen di enam area divisi, dengan chat ke agen melalui backend. Area dibedakan secara halus lewat warna karpet dan papan nama kecil bertiang rendah yang di layar tepat sejajar dengan tengah karpet zonanya (diuji ≤ 12 px), bukan tembok.
 - **Operations & Performance.** Sudut kanan dengan aksen warnanya sendiri, layar laporan di dinding, dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tag namanya fokus, untuk membuka briefing Operations: judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
 
 Suasana kantor: meja rapat bundar dengan enam kursi, area sofa, rak buku, tanaman, coffee bar dengan dispenser air, jendela, jam dinding, dan dua layar laporan. Empat meja kosong (kursi dan meja saja, tanpa karakter dan label) disiapkan untuk agen berikutnya. Karakter mengetik di meja dan sesekali berjalan ke coffee bar atau meja rapat lalu kembali, lewat lorong yang tidak melewati furnitur. Paling banyak dua karakter meninggalkan meja pada saat yang sama, dan tiap karakter punya titik berhenti sendiri. Karakter melambai saat diklik.
@@ -104,7 +104,7 @@ Langkah interaktif (4, 6, dan 7) memakai `scripts/cdp-runner.ps1`: PowerShell Wi
 
 | Uji | Hasil |
 | --- | --- |
-| `npm test` tanpa backend | 13 lulus, 4 dilewati (kontrak backend) |
+| `npm test` tanpa backend | 14 lulus, 4 dilewati (kontrak backend) |
 | `npm run build` | lulus |
 | `npm run e2e`, backend `220b58e` (draft PR #15), kantor satu ruang | 8/8 langkah lulus, tes kontrak 12/12 |
 | `npm run e2e`, backend `220b58e`, gedung dua lantai (`e89275d`, digantikan) | 10/10 langkah lulus, tes kontrak 12/12 |

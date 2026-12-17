@@ -163,21 +163,15 @@ export function buildOffice(scene, ops) {
 
   buildShell(inner, room);
 
-  // zona: karpet berwarna + papan nama kecil (di dinding belakang, atau tiang rendah untuk baris depan)
+  // zona: karpet berwarna + papan nama kecil bertiang rendah, tepat di atas tengah karpet di layar
   for (const zone of plan.zones) {
     const rug = F.rug(zone.rug.w, zone.rug.d, rugTone(zone.color, zone.id === 'operations' ? 0.38 : 0.3));
     rug.position.set(zone.rug.x, 0, zone.rug.z);
     inner.add(rug);
     const sign = makeSign(zone.name, tint(zone.color, -0.12));
-    if (zone.sign.kind === 'wall') {
-      const y = zone.sign.high ? 3.0 : 2.85;
-      inner.add(box(3.36, 0.76, 0.06, tint(zone.color, -0.25), zone.sign.x, y, room.minZ + 0.04));
-      place(inner, sign, zone.sign.x, y, room.minZ + 0.08);
-    } else {
-      inner.add(box(0.08, 1.0, 0.08, '#3b4252', zone.sign.x, 0.5, zone.sign.z));
-      inner.add(box(3.36, 0.76, 0.06, tint(zone.color, -0.25), zone.sign.x, 1.25, zone.sign.z));
-      place(inner, sign, zone.sign.x, 1.25, zone.sign.z + 0.04);
-    }
+    inner.add(box(0.08, 1.0, 0.08, '#3b4252', zone.sign.x, 0.5, zone.sign.z));
+    inner.add(box(3.36, 0.76, 0.06, tint(zone.color, -0.25), zone.sign.x, 1.25, zone.sign.z));
+    place(inner, sign, zone.sign.x, 1.25, zone.sign.z + 0.04);
   }
 
   // meja: terisi oleh agen, atau kosong (kursi dan meja saja) untuk agen berikutnya

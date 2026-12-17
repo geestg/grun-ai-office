@@ -206,7 +206,8 @@ body[data-panel='chat'] #panel { transform: none; opacity: 1; pointer-events: au
 }
 .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .who strong { font-size: 15.5px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.who span { font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* peran tidak dipotong: boleh turun ke baris kedua */
+.who span { font-size: 12px; line-height: 1.35; margin-top: 1px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 
 .mates { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .mates:empty { display: none; }

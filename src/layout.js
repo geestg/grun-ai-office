@@ -22,6 +22,14 @@ export const AMENITY = {
   opsBoard: { wall: 'back', x: 17, w: 4.6, h: 2.0 },
 };
 
+// Papan nama tiang rendah di dalam karpet zonanya. Di layar, x = (x − z)·√½ (tidak bergantung pada tinggi),
+// jadi papan pada kedalaman z tampak tepat di atas tengah karpet bila x = karpet.x + (z − karpet.z).
+// Papan di dinding belakang (z = −12) harus digeser ±4,8 m dan menabrak jendela, rak, dan jam, bahkan
+// papan Operations akan jatuh di belakang area Social Media; karena itu semua zona memakai papan tiang.
+export function standSign(rug, z) {
+  return { kind: 'stand', x: rug.x + (z - rug.z), z };
+}
+
 // Rencana lengkap: zona (warna karpet + papan nama), kursi (agen atau kosong), dan furnitur.
 // divisions/agents dari roster; ops = karakter Operations dari floors.json (opsional).
 export function officePlan(divisions, agents, ops = null) {
@@ -36,17 +44,14 @@ export function officePlan(divisions, agents, ops = null) {
     const cz = CHAIR_Z[row];
     const members = agents.filter((a) => a.division === division.id).sort((a, b) => Number(Boolean(b.leader)) - Number(Boolean(a.leader)));
     if (members.length > SLOT_DX.length) throw new Error(`Divisi ${division.id} melebihi ${SLOT_DX.length} meja`);
-    zones.push({
-      id: division.id, name: division.name, color: division.color, row,
-      rug: { x: cx, z: cz + 0.3, w: 8, d: 4.4 },
-      sign: row === 0 ? { kind: 'wall', x: cx, z: ROOM.minZ } : { kind: 'stand', x: cx, z: cz + 2.6 },
-    });
+    const rug = { x: cx, z: cz + 0.3, w: 8, d: 4.4 };
+    zones.push({ id: division.id, name: division.name, color: division.color, row, rug, sign: standSign(rug, cz + 2.1) });
     SLOT_DX.forEach((dx, k) => seats.push({ x: cx + dx, z: cz, row, zone: division.id, color: division.color, agentId: members[k]?.id ?? null }));
   });
   // Sudut Operations di kanan: satu meja Operations dan satu meja kosong di belakangnya.
+  const opsRug = { x: 17, z: -3.6, w: 5.6, d: 12.4 };
   const opsZone = ops ? {
-    id: 'operations', name: ops.zoneName || 'Operations', color: ops.color, row: 0,
-    rug: { x: 17, z: -3.6, w: 5.6, d: 12.4 }, sign: { kind: 'wall', x: 17, z: ROOM.minZ, high: true },
+    id: 'operations', name: ops.zoneName || 'Operations', color: ops.color, row: 0, rug: opsRug, sign: standSign(opsRug, opsRug.z),
   } : null;
   if (opsZone) {
     zones.push(opsZone);
@@ -87,7 +92,7 @@ export function footprints(plan) {
     add('chair', s.x, s.z, 0.7, 0.7, { seat: s });
     add('desk', s.x, s.z + DESK.gap, DESK.w, DESK.d, { seat: s });
   }
-  for (const z of plan.zones) if (z.sign.kind === 'stand') add('sign', z.sign.x, z.sign.z, 2.6, 0.3);
+  for (const z of plan.zones) add('sign', z.sign.x, z.sign.z, 2.6, 0.3);
   const { coffee, meeting, lounge } = plan.amenity;
   add('counter', coffee.counter.x, coffee.counter.z, coffee.counter.w, coffee.counter.d);
   add('cooler', coffee.counter.x + 2.4, coffee.counter.z, 0.5, 0.5);

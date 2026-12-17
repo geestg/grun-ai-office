@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AGENTS, DIVISIONS, FLOORS } from '../shared/roster.js';
-import { officePlan, walkPath, footprints, overlaps, boxExt, fitScale, ROOM, DESK, STOPS } from '../src/layout.js';
+import { officePlan, walkPath, footprints, overlaps, boxExt, fitScale, toScreen, ROOM, DESK, STOPS } from '../src/layout.js';
 
 const opsFloor = FLOORS.find((f) => f.character);
 const OPS = { ...opsFloor.character, color: opsFloor.color };
@@ -87,5 +87,23 @@ test('Seluruh ruang muat di kanvas 1366×768, 1440×900, 1920×1080, juga saat p
       assert.ok((ext.maxX - ext.minX) * s <= cw - 47 && (ext.maxY - ext.minY) * s <= ch - 47);
       assert.ok(s > 12, `${w}×${h} panel ${panel}: skala ${s.toFixed(1)} px/m terlalu kecil`);
     }
+  }
+});
+
+test('Papan nama tiap zona sejajar dengan tengah karpetnya di layar (selisih ≤ 12 px) di 1366, 1440, 1920', () => {
+  const ext = boxExt({ minX: ROOM.minX - 1.4, maxX: ROOM.maxX + 1.4, minZ: ROOM.minZ - 1.4, maxZ: ROOM.maxZ + 1.4, y0: -0.6, y1: ROOM.wallH + 0.6 });
+  for (const [w, h] of [[1366, 768], [1440, 900], [1920, 1080]]) {
+    for (const panel of [0, 352]) {
+      const scale = fitScale(ext, w - 32 - panel, h - 126, 24);
+      for (const z of plan.zones) {
+        // tengah papan (tinggi 1,25 m) vs tengah karpet di lantai: hanya posisi horizontal yang dibandingkan
+        const dx = Math.abs(toScreen(z.sign.x, 1.25, z.sign.z).x - toScreen(z.rug.x, 0, z.rug.z).x) * scale;
+        assert.ok(dx <= 12, `${w}×${h} panel ${panel}: papan ${z.id} bergeser ${dx.toFixed(1)} px`);
+      }
+    }
+  }
+  for (const z of plan.zones) {
+    // papan tetap di dalam karpet zonanya
+    assert.ok(Math.abs(z.sign.x - z.rug.x) + 1.3 <= z.rug.w / 2 && Math.abs(z.sign.z - z.rug.z) <= z.rug.d / 2, `papan ${z.id} di luar karpetnya`);
   }
 });
