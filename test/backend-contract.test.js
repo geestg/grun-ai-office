@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { AGENTS } from '../shared/roster.js';
 
-// Uji kontrak terhadap backend Rust yang sedang berjalan (repo geestg/grun-ai-office).
+// Uji kontrak terhadap backend Rust yang sedang berjalan (repo geestg/grun-ai-office, milik Asus, hanya dibaca).
 // Aktif hanya bila GRUN_BACKEND_URL diisi; backend harus berjalan dengan GRUN_HERMES_FIXTURE=1.
 // GRUN_OFFICE_ACCESS_CODE diisi bila backend memakai ACCESS_CODE.
 // GRUN_OPS_FIXTURE memilih fixture Operations yang diharapkan (default: bawaan backend).

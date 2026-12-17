@@ -1,4 +1,4 @@
-// roster.json adalah salinan persis dari shared/roster.json di repo backend (geestg/grun-ai-office).
+// roster.json adalah salinan persis dari shared/roster.json di repo backend (geestg/grun-ai-office, milik Asus, hanya dibaca).
 // Agen dan ID-nya harus sama dengan yang dilayani backend; lihat README bagian "Kontrak dengan backend".
 import roster from './roster.json' with { type: 'json' };
 import floors from './floors.json' with { type: 'json' };

@@ -1,4 +1,5 @@
-// Uji ujung-ke-ujung dengan fixture sintetis: mock Luna, backend Rust dari checkout geestg/grun-ai-office,
+// Uji ujung-ke-ujung dengan fixture sintetis: mock Luna, backend Rust dari checkout geestg/grun-ai-office
+// (repo inti milik Asus, hanya dibaca),
 // server dev Vite dari repo ini, lalu pemeriksaan HTTP, chat Sales, DOM kedua lantai, dan tes kontrak.
 //
 //   GRUN_CORE_DIR=~/src/grun-ai-office npm run e2e

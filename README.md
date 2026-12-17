@@ -7,7 +7,7 @@ Frontend kantor AI GRÜN dalam dua lantai 3D (Three.js + Vite):
 
 Setiap lantai menampilkan laporan ruangnya di panel kanan bawah dan di papan 3D. Tombol lantai ada di kiri bawah. Lantai 2 juga dapat dibuka langsung dengan `#lantai-2`, dan `#<id-agen>` (misalnya `#coordinator`) membuka chat agen di lantai 1.
 
-Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontrak laporan bersama tetap ada di repo privat [`geestg/grun-ai-office`](https://github.com/geestg/grun-ai-office). Backend dijalankan sebagai layanan terpisah, lalu Vite meneruskan `/api` dan `/.well-known` ke sana.
+Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontrak laporan bersama tetap ada di repo privat [`geestg/grun-ai-office`](https://github.com/geestg/grun-ai-office) milik Asus, yang dari sisi Visual hanya dibaca. Backend dijalankan sebagai layanan terpisah, lalu Vite meneruskan `/api` dan `/.well-known` ke sana.
 
 ## Kontrak dengan backend
 
@@ -32,7 +32,7 @@ Endpoint `/api/office/rooms/{room}/report` **belum ada di `main` backend**. Endp
 Prasyarat: Node ≥ 22.12, Rust stable (cargo), dan git. Akses baca ke kedua repo privat diperlukan.
 
 ```sh
-# 1. Backend (repo inti) pada SHA yang sudah diuji
+# 1. Backend (repo inti milik Asus, hanya dibaca) pada SHA yang sudah diuji
 git clone https://github.com/geestg/grun-ai-office.git
 cd grun-ai-office
 git checkout 220b58e7aa1e4ae4d7f18c554b42c0a6d044fe1a   # draft PR #15; ganti dengan SHA main setelah merge
@@ -50,7 +50,7 @@ Di terminal lain:
 
 ```sh
 # 2. Frontend (repo ini)
-git clone https://github.com/geestg/grun-ai-office-visual.git
+git clone https://github.com/datagrun/grun-ai-office-visual.git
 cd grun-ai-office-visual
 npm ci
 cp .env.example .env        # opsional; ubah GRUN_BACKEND_URL bila backend tidak di port 3001

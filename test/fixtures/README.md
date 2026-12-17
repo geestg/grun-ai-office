@@ -1,6 +1,6 @@
 # Fixture sintetis
 
-Semua file di folder ini sintetis. Isinya disalin dari repo backend `geestg/grun-ai-office` pada commit `d6473a679695bfef39f77d94ce0044a377bfd800`, dan tidak berisi data bisnis.
+Semua file di folder ini sintetis. Isinya disalin dari repo backend `geestg/grun-ai-office` (milik Asus, hanya dibaca) pada commit `d6473a679695bfef39f77d94ce0044a377bfd800`, dan tidak berisi data bisnis.
 
 | File | Asal di repo backend |
 | --- | --- |
