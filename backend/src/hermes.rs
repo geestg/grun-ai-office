@@ -1,4 +1,4 @@
-use crate::{company_drive::CompanyDrive, reporting};
+use crate::{company_drive::CompanyDrive, reporting, sales_production};
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json,
@@ -35,7 +35,15 @@ async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
         return operations_report(fixture_on, env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(), fixture);
     }
     if fixture_on {
-        return serde_json::from_str(fixture).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+        let mut value: Value =
+            serde_json::from_str(fixture).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let existing = value["report"]
+            .as_str()
+            .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        let production =
+            sales_production::fixture_report().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        value["report"] = json!(format!("{existing}\n\n{production}"));
+        return Ok(value);
     }
     tokio::task::spawn_blocking(published_report)
         .await

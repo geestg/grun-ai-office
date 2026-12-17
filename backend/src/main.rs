@@ -9,6 +9,7 @@ mod planner;
 mod reporting;
 mod roster;
 mod runtime;
+mod sales_production;
 mod store;
 
 use anyhow::{Context, Result};

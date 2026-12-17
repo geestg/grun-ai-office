@@ -77,6 +77,9 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
     assert.equal(payload.room, room);
     assert.match(JSON.stringify(payload), new RegExp(expected));
     if (room === 'sales-marketing') {
+      assert.match(payload.report, /Sales Production & Booking Pace \(sintetis\)/);
+      assert.match(payload.report, /2 booking \| 5 room nights \| revenue booked IDR 5700000/);
+      assert.match(payload.report, /Ubud — kosong; data belum tersedia/);
       const check = spawnSync(process.env.PYTHON ?? 'python3', ['-B', 'test/hermes_report_evidence.py'], {
         input: JSON.stringify(payload),
         encoding: 'utf8',
