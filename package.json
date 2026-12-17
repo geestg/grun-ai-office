@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AI Office Visual dua lantai GRÜN; backend Rust berjalan terpisah dari repo grun-ai-office",
+  "description": "AI Office Visual GRÜN (satu ruang kantor) dengan backend Node lokal, fixture sintetis, dan mock Luna; berjalan mandiri tanpa repo inti",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "dev:vite": "vite",
     "build": "vite build",
+    "start": "vite build && node server/index.mjs",
+    "serve": "node server/index.mjs",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "e2e": "node scripts/e2e.mjs"

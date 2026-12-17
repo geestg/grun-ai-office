@@ -1,10 +1,11 @@
-// Uji ujung-ke-ujung dengan fixture sintetis: mock Luna, backend Rust dari checkout geestg/grun-ai-office,
-// server dev Vite dari repo ini, lalu pemeriksaan HTTP, chat Sales, DOM kantor satu ruang, dan tes kontrak.
+// Uji ujung-ke-ujung dengan fixture sintetis: mock Luna, backend, server dev Vite dari repo ini,
+// lalu pemeriksaan HTTP, chat Sales, DOM kantor satu ruang, dan tes kontrak.
 //
-//   GRUN_CORE_DIR=~/src/grun-ai-office npm run e2e
+//   npm run e2e                                              → backend lokal (server/) + mock Luna, port bebas
+//   E2E_BACKEND=rust GRUN_CORE_DIR=~/src/grun-ai-office npm run e2e   → opsional: backend Rust dari checkout repo inti
 //
-// Backend dijalankan dari direktori kerja sementara supaya tidak memuat .env mana pun, tanpa kunci Luna,
-// dengan token dan kode akses acak. Tidak ada kredensial, Drive, atau data bisnis yang dibaca.
+// Backend dijalankan dari direktori kerja sementara tanpa .env, tanpa kunci Luna, dengan kode akses acak.
+// Tidak ada kredensial, Drive, atau data bisnis yang dibaca.
 // CHROME (opsional) menunjuk ke Chrome/Chromium untuk uji DOM headless; tanpa itu uji DOM dilewati.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -17,13 +18,22 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS, DIVISIONS } from '../shared/roster.js';
+import { createMockLuna, MOCK_REPLY } from '../server/mock-luna.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, '.e2e');
-const core = process.env.GRUN_CORE_DIR && path.resolve(process.env.GRUN_CORE_DIR.replace(/^~(?=\/)/, os.homedir()));
-if (!core || !existsSync(path.join(core, 'backend/Cargo.toml'))) {
-  console.error('Isi GRUN_CORE_DIR dengan checkout geestg/grun-ai-office (berisi backend/Cargo.toml).');
+const mode = process.env.E2E_BACKEND || 'local';
+if (!['local', 'rust'].includes(mode)) {
+  console.error('E2E_BACKEND harus "local" (bawaan) atau "rust".');
   process.exit(2);
+}
+let core = null;
+if (mode === 'rust') {
+  core = process.env.GRUN_CORE_DIR && path.resolve(process.env.GRUN_CORE_DIR.replace(/^~(?=\/)/, os.homedir()));
+  if (!core || !existsSync(path.join(core, 'backend/Cargo.toml'))) {
+    console.error('E2E_BACKEND=rust: isi GRUN_CORE_DIR dengan checkout geestg/grun-ai-office (berisi backend/Cargo.toml).');
+    process.exit(2);
+  }
 }
 const opsFixture = path.join(root, 'test/fixtures/operations-lengkap.json');
 const AGENT_COUNT = AGENTS.length;
@@ -71,39 +81,40 @@ async function stop(child) {
 }
 
 // ---------- mock Luna (loopback) ----------
-const MOCK_REPLY = 'Balasan uji Sales dari mock Luna.';
-const mock = http.createServer(async (req, res) => {
-  let raw = '';
-  for await (const chunk of req) raw += chunk;
-  const body = JSON.parse(raw);
-  const system = body.messages[0]?.content || '';
-  let text = MOCK_REPLY;
-  if (system.includes('MODE PERENCANAAN')) text = JSON.stringify({ action: 'reply', question: '', tasks: [] });
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n');
-  res.end('data: [DONE]\n\n');
-});
+const mock = createMockLuna();
 
 async function startBackend(binary, { accessCode, vitePort }) {
   const port = await freePort();
   const work = await mkdtemp(path.join(os.tmpdir(), 'grun-visual-e2e-'));
-  const env = {
+  const origins = `http://127.0.0.1:${vitePort},http://localhost:${vitePort}`;
+  const env = mode === 'rust' ? {
     PATH: process.env.PATH,
     HOME: work,
     PORT: String(port),
     TASK_DATA_DIR: path.join(work, 'tasks'),
     ACCESS_CODE: accessCode,
-    ALLOWED_ORIGINS: `http://127.0.0.1:${vitePort},http://localhost:${vitePort}`,
+    ALLOWED_ORIGINS: origins,
     GRUN_HERMES_FIXTURE: '1',
     GRUN_HERMES_OPERATIONS_FIXTURE_FILE: opsFixture,
     GRUN_HERMES_SALES_TOKEN: 'sales-' + randomBytes(24).toString('hex'),
     GRUN_HERMES_OPERATIONS_TOKEN: 'ops-' + randomBytes(24).toString('hex'),
-    GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${mock.address().port}/v1/chat/completions`,
+    GRUN_RUST_OPENAI_MOCK_URL: `${mockUrl}/chat/completions`,
+  } : {
+    PATH: process.env.PATH,
+    HOME: work,
+    GRUN_NO_DOTENV: '1',
+    PORT: String(port),
+    ACCESS_CODE: accessCode,
+    ALLOWED_ORIGINS: origins,
+    OPS_FIXTURE: 'operations-lengkap',
+    LUNA_BASE_URL: mockUrl,
+    RATE_PER_MINUTE: '120',
   };
-  const child = run(binary, [], { cwd: work, env });
+  const [cmd, args] = mode === 'rust' ? [binary, []] : [process.execPath, [path.join(root, 'server/index.mjs')]];
+  const child = run(cmd, args, { cwd: work, env });
   child.work = work;
   child.url = `http://127.0.0.1:${port}`;
-  await waitFor(`${child.url}/api/config`, 'Backend Rust');
+  await waitFor(`${child.url}/api/config`, mode === 'rust' ? 'Backend Rust' : 'Backend lokal');
   return child;
 }
 
@@ -193,17 +204,26 @@ await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 const info = {
   visual: { sha: git(root, 'rev-parse', 'HEAD'), dirty: git(root, 'status', '--porcelain') !== '' },
-  backend: { dir: core, sha: git(core, 'rev-parse', 'HEAD'), dirty: git(core, 'status', '--porcelain', '--untracked-files=no') !== '' },
+  backend: mode === 'rust'
+    ? { mode, dir: core, sha: git(core, 'rev-parse', 'HEAD'), dirty: git(core, 'status', '--porcelain', '--untracked-files=no') !== '' }
+    : { mode, server: 'server/ (Node)', contract: '220b58e7aa1e4ae4d7f18c554b42c0a6d044fe1a', luna: 'mock lokal' },
+  node: process.version,
 };
 console.log(`Visual ${info.visual.sha}${info.visual.dirty ? ' (ada perubahan lokal)' : ''}`);
-console.log(`Backend ${info.backend.sha}${info.backend.dirty ? ' (ada perubahan lokal)' : ''} dari ${core}`);
+console.log(mode === 'rust'
+  ? `Backend Rust ${info.backend.sha}${info.backend.dirty ? ' (ada perubahan lokal)' : ''} dari ${core}`
+  : `Backend lokal server/ (kontrak 220b58e), mock Luna, Node ${process.version}`);
+let mockUrl = '';
 
 try {
-  const build = spawnSync('cargo', ['build', '--locked', '--manifest-path', path.join(core, 'backend/Cargo.toml')],
-    { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: path.join(core, 'backend/target') } });
-  if (build.status !== 0) throw new Error(`cargo build gagal:\n${build.stderr.slice(-2000)}`);
-  const binary = path.join(core, 'backend/target/debug', process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office');
-  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve));
+  let binary = null;
+  if (mode === 'rust') {
+    const build = spawnSync('cargo', ['build', '--locked', '--manifest-path', path.join(core, 'backend/Cargo.toml')],
+      { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: path.join(core, 'backend/target') } });
+    if (build.status !== 0) throw new Error(`cargo build gagal:\n${build.stderr.slice(-2000)}`);
+    binary = path.join(core, 'backend/target/debug', process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office');
+  }
+  mockUrl = await mock.listen();
   const code = randomBytes(12).toString('hex');
   const vitePort = await freePort();
 
@@ -242,10 +262,15 @@ try {
     assert.equal(v.opened, true, `setelah kode benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
-    const test = spawnSync(process.execPath, ['--test', ...['report', 'floors', 'backend-contract'].map((n) => `test/${n}.test.js`)], {
-      cwd: root, encoding: 'utf8',
-      env: { ...process.env, GRUN_BACKEND_URL: backend.url, GRUN_OFFICE_ACCESS_CODE: code, GRUN_OPS_FIXTURE: 'operations-lengkap', GRUN_CORE_DIR: core },
+    // Async: mock Luna berjalan di proses ini dan harus tetap melayani backend selama tes berjalan.
+    const child = spawn(process.execPath, ['--test', 'test/*.test.js'], {
+      cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GRUN_BACKEND_URL: backend.url, GRUN_OFFICE_ACCESS_CODE: code, GRUN_OPS_FIXTURE: 'operations-lengkap' },
     });
+    const test = { stdout: '' };
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { test.stdout += chunk; });
+    child.stderr.resume();
+    test.status = await new Promise((resolve) => child.once('close', resolve));
     const summary = (key) => Number(new RegExp(`ℹ ${key} (\\d+)`).exec(test.stdout)?.[1] ?? NaN);
     assert.equal(test.status, 0, test.stdout.split('\n').filter((l) => l.includes('✖') || l.includes('Error')).slice(0, 6).join(' | '));
     return `${summary('pass')} lulus, ${summary('skipped')} dilewati`;
@@ -339,7 +364,9 @@ try {
       { key: 'Escape' },
       { as: 'spaceClosed', waitFor: closed },
       // Klik karakter Social Media di kanvas: chat terbuka dan karakter melambai.
-      { waitFor: still('social-media'), timeout: 60000 },
+      // Setelah panel Operations tertutup kanvas melebar lagi; tunggu kamera tenang dan titik klik jatuh di kanvas.
+      { wait: 800 },
+      { waitFor: `${still('social-media')} && document.elementFromPoint(+document.querySelector('[data-agent="social-media"]').dataset.bodyX, +document.querySelector('[data-agent="social-media"]').dataset.bodyY)?.id === 'scene'`, timeout: 60000 },
       { as: 'salesWaves0', eval: waves('social-media') },
       { clickAt: body('social-media') },
       { as: 'salesClick', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Social Media'`, timeout: 8000 },
@@ -568,7 +595,7 @@ try {
     await stop(child);
     if (child.work) await rm(child.work, { recursive: true, force: true });
   }
-  mock.close();
+  await mock.close();
 }
 
 await writeFile(path.join(out, 'result.json'), JSON.stringify({ ...info, results }, null, 2) + '\n');

@@ -1,9 +1,10 @@
 import { defineConfig, loadEnv } from 'vite';
 
-// Backend Rust berjalan terpisah (repo geestg/grun-ai-office). Vite meneruskan /api dan /.well-known ke sana.
+// Vite meneruskan /api dan /.well-known ke backend. Bawaan: backend lokal repo ini (server/, port 4310).
+// npm run dev mengisi GRUN_BACKEND_URL sendiri; isi manual hanya untuk menunjuk backend lain.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const target = env.GRUN_BACKEND_URL || 'http://127.0.0.1:3001';
+  const target = env.GRUN_BACKEND_URL || `http://127.0.0.1:${env.PORT || 4310}`;
   const proxy = { '/api': { target, changeOrigin: true }, '/.well-known': { target, changeOrigin: true } };
   return {
     server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy },
