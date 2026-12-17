@@ -1,13 +1,13 @@
 # GRÜN AI Office Visual
 
-Frontend kantor AI GRÜN: satu halaman, satu gedung isometrik dua lantai (Three.js + Vite):
+Frontend kantor AI GRÜN: satu halaman, satu kantor isometrik open-plan (Three.js + Vite). Semua karakter bekerja di satu ruang besar tanpa sekat:
 
-- **Lantai 1: Sales & Marketing.** Enam ruang divisi, sembilan agen, dan chat ke agen melalui backend.
-- **Lantai 2: Operations & Performance.** Satu ruang Operations dengan papan laporan dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tombol namanya fokus, untuk membuka panel laporan Operations. Panel menampilkan judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Panel ditutup dengan tombol tutup atau Esc. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
+- **Sales & Marketing.** Sembilan agen di enam area divisi, dengan chat ke agen melalui backend. Area dibedakan secara halus lewat warna karpet dan papan nama kecil (di dinding untuk baris belakang, tiang rendah untuk baris depan), bukan tembok.
+- **Operations & Performance.** Sudut kanan dengan aksen warnanya sendiri, layar laporan di dinding, dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tag namanya fokus, untuk membuka briefing Operations: judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
 
-Lantai 2 ditumpuk di atas lantai 1 seperti gedung yang dibelah, dan kedua lantai selalu terlihat. Tiap lantai punya pelat, label, dan warna aksen sendiri. Klik lantai di kanvas, label lantainya, atau tombol "Fokus lantai" di kiri untuk memfokuskannya: lantai itu diperbesar dan disorot, lantai lain diredupkan. Hover pada lantai lain memberi pratinjau sorotan, dan hover pada ruang menampilkan label lengkap (nama anggota).
+Suasana kantor: meja rapat bundar dengan enam kursi, area sofa, rak buku, tanaman, coffee bar dengan dispenser air, jendela, jam dinding, dan dua layar laporan. Empat meja kosong (kursi dan meja saja, tanpa karakter dan label) disiapkan untuk agen berikutnya. Karakter mengetik di meja dan sesekali berjalan ke coffee bar atau meja rapat lalu kembali, lewat lorong yang tidak melewati furnitur. Paling banyak dua karakter meninggalkan meja pada saat yang sama, dan tiap karakter punya titik berhenti sendiri. Karakter melambai saat diklik.
 
-Tata letak halaman berupa grid tiga kolom yang tidak saling menutupi: teks pembuka dan indikator lantai di kiri, gedung di tengah, kartu laporan lantai yang difokuskan di kanan. Panel briefing Operations dan chat memakai slot kanan yang sama, masing-masing dengan tombol tutup. Tab agen di atas dikelompokkan per lantai (L1 Sales & Marketing, L2 Operations) dan bergulir halus dengan tombol geser bila tidak muat. Lantai 2 dapat dibuka langsung dengan `#lantai-2`, dan `#<id-agen>` (misalnya `#coordinator`) membuka chat agen di lantai 1. Ukuran yang diuji: 1366×768, 1440×900, dan 1920×1080.
+Tata letak satu layar: top bar (tab agen, tombol **Laporan**, status), satu baris teks pembuka ringkas, lalu kanvas kantor selebar mungkin. Saat awal dibuka, seluruh ruang dipaskan ke kanvas. Di atas kepala karakter hanya ada tag kecil berisi titik status dan nama. Panel muncul satu per satu di slot kanan (chat, briefing Operations, atau laporan), masing-masing dengan tombol tutup. Saat panel terbuka, kanvas menyempit dan ruang dipaskan ulang, sehingga panel tidak pernah menutupi area kerja. Tab yang tidak muat dipindah utuh ke menu **Lainnya**, jadi tidak ada teks tab yang terpotong. `#<id-agen>` (misalnya `#coordinator`) membuka chat agen. Tautan lama `#lantai-N` dialihkan ke tampilan biasa. Ukuran yang diuji: 1366×768, 1440×900, dan 1920×1080. Di WebGL tanpa GPU (SwiftShader/llvmpipe), rasio piksel 1:1 dan peta bayangan diperkecil supaya animasi tetap lancar.
 
 Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontrak laporan bersama tetap ada di repo privat [`geestg/grun-ai-office`](https://github.com/geestg/grun-ai-office). Backend dijalankan sebagai layanan terpisah, lalu Vite meneruskan `/api` dan `/.well-known` ke sana.
 
@@ -16,12 +16,12 @@ Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontr
 | Hal | Nilai |
 | --- | --- |
 | Alamat backend | `GRUN_BACKEND_URL`, default `http://127.0.0.1:3001` (lihat `.env.example`) |
-| Laporan lantai | `GET /api/office/rooms/{room}/report`, dengan `room` = `sales-marketing` (lantai 1) atau `operations-performance` (lantai 2) |
+| Laporan ruang | `GET /api/office/rooms/{room}/report`, dengan `room` = `sales-marketing` atau `operations-performance`. Keduanya tampil di panel **Laporan** (tab per ruang) dan di layar dinding kantor. |
 | Isi laporan | JSON yang sama dengan yang dibaca Hermes melalui `read_room_report` (`GET /api/hermes/rooms/{room}/report`) |
 | Akses | Kode akses kantor (`ACCESS_CODE` backend) melalui header `x-access-code`. Token ruang Hermes tidak pernah dipakai di browser. |
 | Mode data | Hanya fixture sintetis (`GRUN_HERMES_FIXTURE=1`). Di luar mode fixture, backend mengembalikan 503 dan tidak membaca Drive. |
 | Chat dan agen | `/api/config`, `/api/verify`, `/api/chat` (SSE), `/api/agents`, A2A di `/api/a2a/*`, tidak berubah dari backend |
-| Roster | `shared/roster.json` adalah salinan persis dari `shared/roster.json` di backend. Peta lantai dan karakter Operations ada di `shared/floors.json`, khusus milik Visual. Karakter Operations tidak termasuk agen backend dan tidak punya chat. |
+| Roster | `shared/roster.json` adalah salinan persis dari `shared/roster.json` di backend. Peta ruang laporan dan karakter Operations ada di `shared/floors.json`, khusus milik Visual (nama file dipertahankan; `level` tidak lagi dipakai untuk tampilan). Karakter Operations tidak termasuk agen backend dan tidak punya chat. |
 
 Panel laporan hanya menampilkan field yang ada (`title`, `source`, `report`, `synthetic`, `fixture_id`, `property`, `business_date`, `read_at`, `sources`, `derived.rules_status`, `derived.priority`). Panel tidak menghitung ulang angka.
 
@@ -61,7 +61,7 @@ npm run dev                 # http://127.0.0.1:5173
 
 Backend memuat `.env` dari direktori kerjanya sendiri. Simpan kredensial, SQLite (`data/`), dan state Hermes hanya di perangkat masing-masing.
 
-- Tanpa `GRUN_HERMES_OPERATIONS_FIXTURE_FILE`, lantai 2 menampilkan Morning Board sintetis bawaan backend.
+- Tanpa `GRUN_HERMES_OPERATIONS_FIXTURE_FILE`, sudut Operations menampilkan Morning Board sintetis bawaan backend.
 - Bila backend memakai `ACCESS_CODE`, halaman meminta kode itu sebelum laporan dan chat terbuka.
 - Chat memerlukan inferensi Luna di backend: `GRUN_RUST_OPENAI_API_KEY` atau mock loopback `GRUN_RUST_OPENAI_MOCK_URL`. Tanpa salah satunya, status menampilkan "GPT-6 Luna belum dikonfigurasi".
 - Server dev Vite di port 5173 sudah diizinkan backend. Untuk `npm run build && npm run preview` (port 4173), tambahkan `ALLOWED_ORIGINS=http://127.0.0.1:4173` di backend.
@@ -76,18 +76,25 @@ GRUN_CORE_DIR=/path/ke/grun-ai-office npm run e2e
 
 `npm run e2e` membangun dan menjalankan backend dari `GRUN_CORE_DIR` pada SHA yang sedang di-checkout. Backend berjalan di direktori kerja sementara, sehingga tidak ada `.env` yang termuat. Uji ini memakai fixture sintetis, token dan kode akses acak, serta mock Luna loopback, lalu memeriksa:
 
-1. Laporan lantai 1 dan lantai 2 lewat proxy Vite sama dengan `test/fixtures`, dan permintaan tanpa kode akses mendapat 401.
+1. Laporan Sales & Marketing dan Operations & Performance lewat proxy Vite sama dengan `test/fixtures`, dan permintaan tanpa kode akses mendapat 401.
 2. Chat Sales (Koordinator dan Social Media) selesai lewat proxy.
 3. `npm test` dengan tes kontrak aktif: laporan, 401, agen backend sama dengan roster, dan `roster.json` identik dengan backend.
 4. Gerbang kode akses di browser: laporan tertahan sampai kode diketik, lalu laporan Sales terbuka.
-5. DOM Chrome headless: lantai 1 menampilkan Sales & Marketing beserta laporannya, lantai 2 menampilkan Operations & Performance dengan 7 sumber, `#lantai-9` kembali ke lantai 1, dan `#coordinator` membuka panel chat.
+5. DOM Chrome headless: kantor satu ruang dengan 10 tag karakter (9 agen + Operations), tab Kantor + 9 agen + Operations, tanpa sisa tampilan lantai (label lantai, label ruang, "Fokus lantai"). Panel laporan tersembunyi sampai tombol **Laporan** diklik, tetapi isinya sudah terbaca. `#lantai-2` dialihkan ke tampilan biasa, dan `#coordinator` membuka chat.
 6. Interaksi nyata (klik mouse, tombol keyboard, ketik):
-   - Karakter Operations terlihat, dan klik di kanvas 3D membuka panel.
-   - Isi panel cocok dengan fixture: judul, sumber, tanggal, urutan tiga prioritas, aturan usulan, dan tidak ada input chat.
-   - Tombol tutup, Enter, Space, dan Esc membuka dan menutup panel, dengan fokus kembali ke tombol karakter.
-   - Tombol fokus lantai 1 kembali ke Sales (karakter Operations tetap terlihat, diredupkan), lalu pesan yang diketik di chat Koordinator mendapat balasan.
-7. Gedung dua lantai pada 1366×768, 1440×900, dan 1920×1080: teks pembuka, gedung, kartu laporan, top bar, dan status GPT-6 Luna tidak bertumpuk; tab dikelompokkan per lantai dan tidak terpotong tanpa tombol geser; label lantai berada di area gedung; tujuh label ruang tampil tanpa saling menumpuk. Lalu hover ruang menampilkan label lengkap, klik kanvas memfokuskan lantai 2 dan kembali ke lantai 1, kartu laporan bisa ditutup dan dibuka lagi, panel Operations dan chat berada di slot kanan yang sama tanpa menutupi gedung, dan semua ikon berukuran 18 px.
-8. Screenshot `.e2e/lantai-{1,2}.png`, `.e2e/lantai-2-panel-operations.png`, dan `.e2e/sesudah-*.png` (tiga ukuran, fokus lantai 1 dan 2, panel Operations, chat). Hasil lengkap tersimpan di `.e2e/result.json`. Salinan untuk tinjauan ada di `docs/screenshots/sebelum/` dan `docs/screenshots/sesudah/`.
+   - Klik karakter Operations di kanvas 3D membuka briefing dan karakternya melambai.
+   - Isi briefing cocok dengan fixture: judul, sumber, tanggal, urutan tiga prioritas, aturan usulan, dan tidak ada input chat. Hanya satu panel yang terbuka.
+   - Tombol tutup, Enter, Space, dan Esc membuka dan menutup panel, dengan fokus kembali ke tag karakter.
+   - Klik karakter Social Media membuka chat dan karakternya melambai. Pesan yang diketik di chat Koordinator mendapat balasan.
+   - Dalam 60 detik ada karakter yang berjalan, dan paling banyak dua karakter meninggalkan meja.
+7. Satu layar pada 1366×768, 1440×900, dan 1920×1080, dengan dan tanpa panel laporan:
+   - Tidak ada elemen halaman yang saling menutupi.
+   - Tidak ada teks tab yang terpotong (`scrollWidth <= clientWidth`), dan tab yang disembunyikan sama persis dengan isi menu **Lainnya**.
+   - Teks pembuka tidak terpotong, dan halaman tidak bisa digulir.
+   - Sepuluh tag nama karakter yang duduk tidak saling menutupi dan semuanya ada di dalam kanvas.
+   - Seluruh ruang (sudut lantai dan puncak dinding) ada di dalam kanvas dan mengisi lebih dari 80% sisi terpanjangnya.
+   - Panel laporan, briefing Operations (dibuka dari menu **Lainnya** di 1366), dan chat berada di slot kanan yang sama, tidak menutupi kanvas, hanya satu yang terbuka, dan masing-masing punya tombol tutup berikon. Semua ikon berukuran 18 px.
+8. Screenshot `.e2e/sesudah-*.png`: tiga ukuran, laporan, menu Lainnya, panel Operations, dan chat. Hasil lengkap tersimpan di `.e2e/result.json`. Salinan untuk tinjauan ada di `docs/screenshots/sesudah/`. Screenshot desain sebelumnya ada di `docs/screenshots/sebelum/` (sebelum gedung dua lantai).
 
 Chrome dicari otomatis, termasuk Chrome Windows dari WSL. Atur `CHROME` bila perlu. Tanpa Chrome, langkah DOM ditandai *dilewati*.
 
@@ -97,9 +104,10 @@ Langkah interaktif (4, 6, dan 7) memakai `scripts/cdp-runner.ps1`: PowerShell Wi
 
 | Uji | Hasil |
 | --- | --- |
-| `npm test` tanpa backend | 11 lulus, 4 dilewati (kontrak backend) |
+| `npm test` tanpa backend | 13 lulus, 4 dilewati (kontrak backend) |
 | `npm run build` | lulus |
-| `npm run e2e`, backend `220b58e` (draft PR #15), gedung dua lantai | 10/10 langkah lulus, tes kontrak 12/12 |
+| `npm run e2e`, backend `220b58e` (draft PR #15), kantor satu ruang | 8/8 langkah lulus, tes kontrak 12/12 |
+| `npm run e2e`, backend `220b58e`, gedung dua lantai (`e89275d`, digantikan) | 10/10 langkah lulus, tes kontrak 12/12 |
 | `npm run e2e`, backend `220b58e`, sebelum gedung dua lantai | 9/9 langkah lulus (dua kali berturut-turut), tes kontrak 12/12 |
 | Migrasi awal (Visual `b670a95`) | 7/7 langkah, tes kontrak 10/10 |
 | `npm run e2e`, backend `d6473a6` (`main`) saat migrasi | laporan lantai gagal 404, sesuai dugaan karena endpoint belum ada. Chat dan navigasi lulus. |
@@ -123,5 +131,5 @@ Perubahan saat pindah:
 ## Yang masih terbuka
 
 - Merge draft PR backend #15, lalu ganti SHA backend di atas dengan SHA `main`.
-- Chat Operations di lantai 2 menunggu kontrak integrasi. Agen Operations berjalan di Hermes dan belum ada di roster backend.
+- Chat Operations menunggu kontrak integrasi. Agen Operations berjalan di Hermes dan belum ada di roster backend.
 - Frontend lama (`src/`, `index.html`) masih ada di repo inti. Keputusan menghapus atau mempertahankannya ada di Issue #12.

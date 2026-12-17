@@ -15,7 +15,7 @@ const skip = base ? false : 'GRUN_BACKEND_URL belum diisi';
 const fixture = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const report = (room, headers = { 'x-access-code': code }) => fetch(`${base}/api/office/rooms/${room}/report`, { headers });
 
-test('Backend melayani laporan kedua lantai dari fixture sintetis', { skip }, async () => {
+test('Backend melayani laporan kedua ruang dari fixture sintetis', { skip }, async () => {
   const sales = await report('sales-marketing');
   assert.equal(sales.status, 200, 'endpoint laporan kantor tersedia (lihat README: dependensi PR backend)');
   assert.deepEqual(await sales.json(), await fixture('sales-marketing'));
@@ -30,7 +30,7 @@ test('Laporan kantor ditolak tanpa kode akses', { skip: skip || (!code && 'backe
   assert.equal((await report('operations-performance', { 'x-access-code': 'salah' })).status, 401);
 });
 
-test('Agen yang dilayani backend sama dengan roster lantai 1', { skip }, async () => {
+test('Agen yang dilayani backend sama dengan roster Sales', { skip }, async () => {
   const response = await fetch(`${base}/api/agents`);
   assert.equal(response.status, 200);
   const served = (await response.json()).agents.map((agent) => agent.id).sort();
