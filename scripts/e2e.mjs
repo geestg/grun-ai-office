@@ -270,6 +270,10 @@ try {
     assert.equal(textOf(html, 'report-title'), 'Laporan demo Sales & Marketing');
     assert.match(textOf(html, 'report-text'), /Merek A 12, Merek B 8/);
     assert.equal((html.match(/class="chip"/g) || []).length, 10, 'tombol Kantor + 9 agen Sales');
+    assert.equal((html.match(/class="chip-group"/g) || []).length, 2, 'tab dikelompokkan per lantai');
+    assert.match(html, /class="chip ops-chip"[^>]*>Operations</, 'tab Operations di grup lantai 2');
+    assert.equal((html.match(/class="room-label/g) || []).length, 7, '6 ruang Sales + 1 ruang Operations berlabel');
+    assert.doesNotMatch(html, /id="floors"/, 'pemilih lantai lama sudah dihapus');
   });
   await step('Lantai 2 menampilkan Operations & Performance dan laporannya', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };
@@ -323,9 +327,9 @@ try {
       { as: 'spaceOpened', waitFor: opened },
       { key: 'Escape' },
       { as: 'spaceClosed', waitFor: closed },
-      ...clickOn('#floors button[data-level="1"]'),
+      ...clickOn('#floor-focus button[data-level="1"]'),
       { as: 'floor1', waitFor: `document.body.dataset.floor === '1' && ${$text('report-title')} === 'Laporan demo Sales & Marketing'` },
-      { as: 'floor1State', eval: `({ subtitle: ${$text('office-subtitle')}, tagHidden: document.getElementById('ops-tag').hidden, panelHidden: document.getElementById('ops-panel').hidden })` },
+      { as: 'floor1State', eval: `({ subtitle: ${$text('office-subtitle')}, tagHidden: document.getElementById('ops-tag').hidden, tagFar: document.getElementById('ops-tag').classList.contains('far'), panelHidden: document.getElementById('ops-panel').hidden })` },
       ...clickOn('#chips button[data-id="coordinator"]'),
       { as: 'chatOpen', waitFor: `document.body.classList.contains('chatting') && ${$text('who-name')} === 'Koordinator'` },
       ...clickOn('#input'),
@@ -361,11 +365,135 @@ try {
     assert.equal(v.spaceOpened, true, 'Space pada tombol karakter membuka panel');
     assert.equal(v.spaceClosed, true);
     assert.equal(v.floor1, true, 'tombol lantai 1 kembali ke Sales & Marketing');
-    assert.deepEqual(v.floor1State, { subtitle: 'Lantai 1 · Sales & Marketing', tagHidden: true, panelHidden: true });
+    // Kedua lantai selalu terlihat: karakter Operations tetap tampil, hanya diredupkan.
+    assert.deepEqual(v.floor1State, { subtitle: 'Lantai 1 · Sales & Marketing', tagHidden: false, tagFar: true, panelHidden: true });
     assert.equal(v.chatOpen, true, 'chip Koordinator membuka chat');
     assert.equal(v.reply, true, `balasan chat Sales tampil di UI: ${JSON.stringify(v.chatText)}`);
     assert.deepEqual(v.chatState, { user: true, floor: '1' });
     return '.e2e/lantai-2-panel-operations.png';
+  });
+  await step('Gedung dua lantai: tata letak 1366/1440/1920 tidak bertumpuk, fokus per lantai, panel di kolom kanan', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const sizes = [[1366, 768], [1440, 900], [1920, 1080]];
+    // Kotak elemen (viewport px) dan pemeriksaan tumpang-tindih antar kolom halaman.
+    const layout = `(() => {
+      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null; };
+      const q = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)];
+      const hit = (a, b) => Boolean(a && b && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5);
+      const stage = box(q('#stage')), report = box(q('#floor-report')), rail = box(q('#chips')), conn = box(q('#connection'));
+      const welcome = ['#welcome h1', '#welcome p', '#start-chat', '.pilot-links', '#floor-focus'].map((s) => box(q(s))).filter(Boolean);
+      const inside = (a, c) => a && c && a.l >= c.l - 1 && a.r <= c.r + 1 && a.t >= c.t - 1 && a.b <= c.b + 1;
+      const chips = all('#chips button'), chipRail = q('#chips');
+      const cut = chips.filter((b) => { const r = box(b); return r && (r.l < rail.l - 1 || r.r > rail.r + 1); });
+      return {
+        welcomeVsStage: welcome.some((w) => hit(w, stage)), stageVsReport: hit(stage, report), welcomeVsReport: welcome.some((w) => hit(w, report)),
+        railVsConn: hit(rail, conn), headerVsStage: hit(box(q('#topbar')), stage),
+        overflow: chipRail.scrollWidth > chipRail.clientWidth + 1, nextShown: !q('#chips-next').hidden,
+        cutChips: cut.length, groups: all('.chip-group').map((g) => g.getAttribute('aria-label')),
+        floorLabels: all('.floor-label').map((el) => inside(box(el), stage)),
+        roomsOn: all('.room-label.on').length,
+        roomOverlaps: (() => { const r = all('.room-label.on').map(box); let n = 0; r.forEach((a, i) => r.slice(i + 1).forEach((b) => { if (hit(a, b)) n++; })); return n; })(),
+      };
+    })()`;
+    const steps = [];
+    for (const [w, h] of sizes) {
+      steps.push(
+        { viewport: { w, h } },
+        { nav: `${vite.url}/` },
+        { waitFor: `document.body.dataset.floor === '1' && !document.getElementById('loading') && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
+        { wait: 2500 },
+        { as: `layout${w}`, eval: layout },
+        { screenshot: windowsPath(path.join(out, `sesudah-${w}x${h}.png`)) },
+      );
+    }
+    const at = (sel) => `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
+    const below = (sel, dy) => `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom + ${dy} }; })()`;
+    const roomFull = (id) => `document.querySelector('.room-label[data-room="${id}"]').classList.contains('full')`;
+    const panelBox = (sel) => `(() => { const a = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect();
+      return { overlap: a.left < s.right && s.left < a.right && a.top < s.bottom && s.top < a.bottom, right: Math.round(innerWidth - a.right), top: Math.round(a.top), width: Math.round(a.width),
+        close: Boolean(document.querySelector(${JSON.stringify(sel)}).querySelector('[aria-label^="Tutup"] svg.ico')) }; })()`;
+    steps.push(
+      { viewport: { w: 1440, h: 900 } },
+      { nav: `${vite.url}/` },
+      { waitFor: `document.body.dataset.floor === '1' && !document.getElementById('loading')`, timeout: 20000 },
+      { wait: 2000 },
+      // Hover ruang: label ringkas menjadi lengkap (nama anggota).
+      { moveTo: below('.room-label[data-room="coordination"]', 40) },
+      { as: 'hoverFull', waitFor: roomFull('coordination'), timeout: 4000 },
+      { as: 'hoverText', eval: `document.querySelector('.room-label[data-room="coordination"] span').textContent` },
+      // Klik lantai 2 di kanvas (di bawah label ruang Operations) memfokuskan lantai 2.
+      { clickAt: below('.room-label[data-room="operations-performance"]', 30) },
+      { as: 'focus2', waitFor: `document.body.dataset.floor === '2' && ${$text('report-title')}.startsWith('Briefing')`, timeout: 8000 },
+      { wait: 1800 },
+      { as: 'focus2State', eval: `({ pressed: document.querySelector('#floor-focus [aria-pressed="true"]')?.dataset.level, label: document.querySelector('.floor-label.active')?.dataset.level, far: document.querySelectorAll('.room-label.far').length, report: ${panelBox('#floor-report')} })` },
+      { screenshot: windowsPath(path.join(out, 'sesudah-fokus-lantai-2.png')) },
+      // Klik lantai 1 di kanvas memfokuskan kembali lantai 1.
+      { clickAt: below('.room-label[data-room="mail"]', 60) },
+      { as: 'focus1', waitFor: `document.body.dataset.floor === '1' && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 8000 },
+      { wait: 1800 },
+      { screenshot: windowsPath(path.join(out, 'sesudah-fokus-lantai-1.png')) },
+      // Kartu laporan bisa ditutup dan dibuka lagi.
+      ...clickOn('#report-close'),
+      { as: 'reportClosed', waitFor: `getComputedStyle(document.getElementById('floor-report')).display === 'none' && !document.getElementById('report-open').hidden` },
+      ...clickOn('#report-open'),
+      { as: 'reportReopened', waitFor: `getComputedStyle(document.getElementById('floor-report')).display !== 'none'` },
+      // Panel Operations dan chat memakai slot kanan yang sama dan tidak menutupi gedung.
+      // Tab yang tidak muat dijangkau lewat tombol geser rail.
+      { as: 'railNext', eval: `!document.getElementById('chips-next').hidden` },
+      ...clickOn('#chips-next'),
+      { waitFor: `document.getElementById('chips-next').hidden` },
+      { wait: 400 },
+      ...clickOn('#chips .ops-chip'),
+      { as: 'opsOpen', waitFor: `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`, timeout: 8000 },
+      { wait: 1800 },
+      { as: 'opsBox', eval: panelBox('#ops-panel') },
+      { screenshot: windowsPath(path.join(out, 'sesudah-panel-operations.png')) },
+      ...clickOn('#ops-close'),
+      { waitFor: `document.getElementById('ops-panel').hidden` },
+      ...clickOn('#chips button[data-id="coordinator"]'),
+      { as: 'chatOpen', waitFor: `document.body.classList.contains('chatting') && ${$text('who-name')} === 'Koordinator'` },
+      { wait: 800 },
+      { as: 'chatBox', eval: panelBox('#panel') },
+      { as: 'icons', eval: `[...document.querySelectorAll('.icon-btn svg.ico, #btn-send svg.ico, .rail-btn svg.ico')].map((s) => { const r = s.getBoundingClientRect(); return r.width ? Math.round(r.width) + 'x' + Math.round(r.height) : null; }).filter(Boolean)` },
+      { screenshot: windowsPath(path.join(out, 'sesudah-chat.png')) },
+    );
+    const v = (await interact(steps)).named;
+    for (const [w] of sizes) {
+      const l = v[`layout${w}`];
+      assert.ok(l, `layout ${w} tidak terbaca`);
+      assert.equal(l.welcomeVsStage, false, `${w}: teks pembuka menimpa gedung`);
+      assert.equal(l.stageVsReport, false, `${w}: kartu laporan menimpa gedung`);
+      assert.equal(l.welcomeVsReport, false, `${w}: teks pembuka menimpa kartu laporan`);
+      assert.equal(l.railVsConn, false, `${w}: tab agen menabrak status GPT-6 Luna`);
+      assert.equal(l.headerVsStage, false, `${w}: top bar menimpa gedung`);
+      assert.deepEqual(l.groups, ['Lantai 1 · Sales & Marketing', 'Lantai 2 · Operations & Performance']);
+      if (l.overflow) assert.equal(l.nextShown, true, `${w}: tab tidak muat tetapi tombol geser tidak tampil`);
+      else assert.equal(l.cutChips, 0, `${w}: ada tab terpotong`);
+      assert.deepEqual(l.floorLabels, [true, true], `${w}: label lantai di luar area gedung`);
+      assert.equal(l.roomsOn, 7, `${w}: semua label ruang tampil`);
+      assert.equal(l.roomOverlaps, 0, `${w}: label ruang saling menumpuk`);
+    }
+    assert.equal(v.hoverFull, true, 'hover ruang menampilkan label lengkap');
+    assert.equal(v.hoverText, 'Koordinator · Reporting Desk');
+    assert.equal(v.focus2, true, 'klik lantai 2 di kanvas memfokuskan lantai 2');
+    assert.equal(v.focus2State.pressed, '2');
+    assert.equal(v.focus2State.label, '2');
+    assert.equal(v.focus2State.far, 6, 'label ruang lantai 1 diredupkan saat lantai 2 fokus');
+    assert.equal(v.focus2State.report.overlap, false);
+    assert.equal(v.focus1, true, 'klik lantai 1 di kanvas memfokuskan lantai 1');
+    assert.equal(v.reportClosed, true, 'kartu laporan bisa ditutup');
+    assert.equal(v.reportReopened, true, 'kartu laporan bisa dibuka lagi');
+    assert.equal(v.railNext, true, 'di 1440 tab tidak muat sehingga tombol geser tampil');
+    assert.equal(v.opsOpen, true, 'tab Operations membuka panel briefing');
+    for (const [name, b] of [['panel Operations', v.opsBox], ['chat', v.chatBox], ['kartu laporan', v.focus2State.report]]) {
+      assert.equal(b.overlap, false, `${name} menutupi gedung`);
+      assert.equal(b.close, true, `${name} punya tombol tutup berikon`);
+    }
+    // Slot kanan yang sama (toleransi 2 px untuk ujung transisi masuk panel chat).
+    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.opsBox[k] - v.chatBox[k]) <= 2, `panel Operations dan chat berbeda posisi (${k}: ${v.opsBox[k]} vs ${v.chatBox[k]})`);
+    assert.equal(v.chatOpen, true);
+    assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
+    return '.e2e/sesudah-*.png';
   });
   await step('Screenshot kedua lantai', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };

@@ -7,10 +7,12 @@
 #   {"waitFor": js, "timeout": ms}  tunggu sampai ekspresi bernilai benar
 #   {"eval": js}                    nilai ekspresi (returnByValue)
 #   {"clickAt": js}                 klik mouse kiri di {x,y} hasil ekspresi
+#   {"moveTo": js}                  gerakkan mouse (hover) ke {x,y} hasil ekspresi
 #   {"key": "Enter"|"Space"|"Escape"|"Tab"}
 #   {"type": teks}                  sisipkan teks ke elemen yang sedang fokus
 #   {"screenshot": path}         simpan PNG viewport (path Windows)
 #   {"wait": ms}
+#   {"viewport": {"w": 1366, "h": 768}}  ukuran viewport (CSS px, skala 1)
 param(
   [Parameter(Mandatory = $true)][string]$Steps,
   [Parameter(Mandatory = $true)][string]$Out,
@@ -109,6 +111,12 @@ try {
         Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseReleased'; x = $p.x; y = $p.y; button = 'left'; buttons = 0; clickCount = 1 } | Out-Null
         $entry.kind = 'click'; $entry.value = $p
       }
+      elseif ($s.moveTo) {
+        $p = Eval-Js $s.moveTo
+        if ($null -eq $p) { throw 'Titik hover tidak ditemukan' }
+        Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y } | Out-Null
+        $entry.kind = 'move'; $entry.value = $p
+      }
       elseif ($s.key) {
         $k = $keys[$s.key]
         if (-not $k) { throw "Tombol tidak dikenal: $($s.key)" }
@@ -122,6 +130,10 @@ try {
       elseif ($s.screenshot) {
         $shot = Send-Cdp 'Page.captureScreenshot' @{ format = 'png' }
         [IO.File]::WriteAllBytes($s.screenshot, [Convert]::FromBase64String($shot.data)); $entry.kind = 'screenshot'
+      }
+      elseif ($s.viewport) {
+        Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = [int]$s.viewport.w; height = [int]$s.viewport.h; deviceScaleFactor = 1; mobile = $false } | Out-Null
+        $entry.kind = 'viewport'; $entry.value = $s.viewport
       }
       elseif ($s.wait) { Start-Sleep -Milliseconds ([int]$s.wait); $entry.kind = 'wait' }
       else { throw 'Langkah tidak dikenal' }

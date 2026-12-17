@@ -1,11 +1,13 @@
 # GRÜN AI Office Visual
 
-Frontend kantor AI GRÜN dalam dua lantai 3D (Three.js + Vite):
+Frontend kantor AI GRÜN: satu halaman, satu gedung isometrik dua lantai (Three.js + Vite):
 
 - **Lantai 1: Sales & Marketing.** Enam ruang divisi, sembilan agen, dan chat ke agen melalui backend.
-- **Lantai 2: Operations & Performance.** Satu ruang Operations dengan papan laporan dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tombol namanya fokus, untuk membuka panel laporan Operations. Panel menampilkan judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Panel ditutup dengan tombol × atau Esc. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
+- **Lantai 2: Operations & Performance.** Satu ruang Operations dengan papan laporan dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tombol namanya fokus, untuk membuka panel laporan Operations. Panel menampilkan judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Panel ditutup dengan tombol tutup atau Esc. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
 
-Setiap lantai menampilkan laporan ruangnya di panel kanan bawah dan di papan 3D. Tombol lantai ada di kiri bawah. Lantai 2 juga dapat dibuka langsung dengan `#lantai-2`, dan `#<id-agen>` (misalnya `#coordinator`) membuka chat agen di lantai 1.
+Lantai 2 ditumpuk di atas lantai 1 seperti gedung yang dibelah, dan kedua lantai selalu terlihat. Tiap lantai punya pelat, label, dan warna aksen sendiri. Klik lantai di kanvas, label lantainya, atau tombol "Fokus lantai" di kiri untuk memfokuskannya: lantai itu diperbesar dan disorot, lantai lain diredupkan. Hover pada lantai lain memberi pratinjau sorotan, dan hover pada ruang menampilkan label lengkap (nama anggota).
+
+Tata letak halaman berupa grid tiga kolom yang tidak saling menutupi: teks pembuka dan indikator lantai di kiri, gedung di tengah, kartu laporan lantai yang difokuskan di kanan. Panel briefing Operations dan chat memakai slot kanan yang sama, masing-masing dengan tombol tutup. Tab agen di atas dikelompokkan per lantai (L1 Sales & Marketing, L2 Operations) dan bergulir halus dengan tombol geser bila tidak muat. Lantai 2 dapat dibuka langsung dengan `#lantai-2`, dan `#<id-agen>` (misalnya `#coordinator`) membuka chat agen di lantai 1. Ukuran yang diuji: 1366×768, 1440×900, dan 1920×1080.
 
 Repo ini **hanya frontend**. Backend Rust, profil Hermes, roster agen, dan kontrak laporan bersama tetap ada di repo privat [`geestg/grun-ai-office`](https://github.com/geestg/grun-ai-office). Backend dijalankan sebagai layanan terpisah, lalu Vite meneruskan `/api` dan `/.well-known` ke sana.
 
@@ -82,21 +84,23 @@ GRUN_CORE_DIR=/path/ke/grun-ai-office npm run e2e
 6. Interaksi nyata (klik mouse, tombol keyboard, ketik):
    - Karakter Operations terlihat, dan klik di kanvas 3D membuka panel.
    - Isi panel cocok dengan fixture: judul, sumber, tanggal, urutan tiga prioritas, aturan usulan, dan tidak ada input chat.
-   - Tombol ×, Enter, Space, dan Esc membuka dan menutup panel, dengan fokus kembali ke tombol karakter.
-   - Tombol lantai 1 kembali ke Sales, lalu pesan yang diketik di chat Koordinator mendapat balasan.
-7. Screenshot `.e2e/lantai-1.png`, `.e2e/lantai-2.png`, dan `.e2e/lantai-2-panel-operations.png`. Hasil lengkap tersimpan di `.e2e/result.json`.
+   - Tombol tutup, Enter, Space, dan Esc membuka dan menutup panel, dengan fokus kembali ke tombol karakter.
+   - Tombol fokus lantai 1 kembali ke Sales (karakter Operations tetap terlihat, diredupkan), lalu pesan yang diketik di chat Koordinator mendapat balasan.
+7. Gedung dua lantai pada 1366×768, 1440×900, dan 1920×1080: teks pembuka, gedung, kartu laporan, top bar, dan status GPT-6 Luna tidak bertumpuk; tab dikelompokkan per lantai dan tidak terpotong tanpa tombol geser; label lantai berada di area gedung; tujuh label ruang tampil tanpa saling menumpuk. Lalu hover ruang menampilkan label lengkap, klik kanvas memfokuskan lantai 2 dan kembali ke lantai 1, kartu laporan bisa ditutup dan dibuka lagi, panel Operations dan chat berada di slot kanan yang sama tanpa menutupi gedung, dan semua ikon berukuran 18 px.
+8. Screenshot `.e2e/lantai-{1,2}.png`, `.e2e/lantai-2-panel-operations.png`, dan `.e2e/sesudah-*.png` (tiga ukuran, fokus lantai 1 dan 2, panel Operations, chat). Hasil lengkap tersimpan di `.e2e/result.json`. Salinan untuk tinjauan ada di `docs/screenshots/sebelum/` dan `docs/screenshots/sesudah/`.
 
 Chrome dicari otomatis, termasuk Chrome Windows dari WSL. Atur `CHROME` bila perlu. Tanpa Chrome, langkah DOM ditandai *dilewati*.
 
-Langkah interaktif (4 dan 6) memakai `scripts/cdp-runner.ps1`: PowerShell Windows meluncurkan Chrome headless dengan port debug acak yang hanya terikat ke `127.0.0.1` Windows, lalu menghapus profil sementaranya. Langkah ini butuh WSL dengan Chrome Windows. Di lingkungan lain, langkah tersebut ditandai *dilewati*.
+Langkah interaktif (4, 6, dan 7) memakai `scripts/cdp-runner.ps1`: PowerShell Windows meluncurkan Chrome headless dengan port debug acak yang hanya terikat ke `127.0.0.1` Windows, lalu menghapus profil sementaranya. Langkah ini butuh WSL dengan Chrome Windows. Di lingkungan lain, langkah tersebut ditandai *dilewati*.
 
 ### Hasil uji
 
 | Uji | Hasil |
 | --- | --- |
-| `npm test` tanpa backend | 8 lulus, 4 dilewati (kontrak backend) |
+| `npm test` tanpa backend | 11 lulus, 4 dilewati (kontrak backend) |
 | `npm run build` | lulus |
-| `npm run e2e`, backend `220b58e` (draft PR #15) | 9/9 langkah lulus (dua kali berturut-turut), tes kontrak 12/12 |
+| `npm run e2e`, backend `220b58e` (draft PR #15), gedung dua lantai | 10/10 langkah lulus, tes kontrak 12/12 |
+| `npm run e2e`, backend `220b58e`, sebelum gedung dua lantai | 9/9 langkah lulus (dua kali berturut-turut), tes kontrak 12/12 |
 | Migrasi awal (Visual `b670a95`) | 7/7 langkah, tes kontrak 10/10 |
 | `npm run e2e`, backend `d6473a6` (`main`) saat migrasi | laporan lantai gagal 404, sesuai dugaan karena endpoint belum ada. Chat dan navigasi lulus. |
 

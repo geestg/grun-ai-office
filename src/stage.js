@@ -1,15 +1,34 @@
 import * as THREE from 'three';
 import { buildOffice } from './office.js';
 import { FLOORS } from '../shared/roster.js';
+import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale, placeWindow, unionExt } from './layout.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// Kamera isometrik (orthographic) dengan gerak yang di-damp supaya halus.
-const CAM_DIR = new THREE.Vector3(1, 0.82, 1).normalize();
-const CAM_DIST = 70;
-const SIN_ELEV = CAM_DIR.y; // sudut elevasi: y komponen dari arah ternormalisasi
-const VIEW_H = 11; // setengah tinggi frustum pada zoom = 1
+// Kamera isometrik (orthographic). Gedung dua lantai selalu dalam satu tampilan; kamera hanya
+// menggeser dan memperbesar ke lantai yang difokuskan. Kanvas hanya mengisi kolom tengah halaman.
+const CAM_DIR = new THREE.Vector3(...DIR);
+const RIGHT = new THREE.Vector3(...SCREEN_RIGHT);
+const UP = new THREE.Vector3(...SCREEN_UP);
+const CAM_DIST = 160;
+const DIM = 0.62; // seberapa pudar lantai yang tidak difokuskan
+const PREVIEW = 0.3; // pudar lantai fokus saat lantai lain di-hover
+
+function addLights(scene, y, small) {
+  scene.add(new THREE.HemisphereLight('#ffffff', '#b8c4d8', 1.55));
+  const sun = new THREE.DirectionalLight('#fff6e8', 2.1);
+  sun.position.set(26, y + 46, 40);
+  sun.target.position.set(14, y, 6);
+  scene.add(sun.target);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 140;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.03;
+  scene.add(sun);
+}
 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -17,36 +36,22 @@ export function createStage(canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.autoClear = false;
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -50, 400);
+  // Tiap lantai punya scene dan cahaya sendiri supaya bayangan lantai 2 tidak jatuh di lantai 1.
+  const scenes = { lower: new THREE.Scene(), upper: new THREE.Scene() };
+  const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -50, 600);
+  const office = buildOffice(scenes, FLOORS);
+  addLights(scenes.lower, 0, small);
+  addLights(scenes.upper, office.levels.get(FLOORS[1].level).y, small);
 
-  // ---------- cahaya ----------
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b8c4d8', 1.55));
-  const sun = new THREE.DirectionalLight('#fff6e8', 2.1);
-  sun.position.set(14, 46, 30);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-  const sc = sun.shadow.camera;
-  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.03;
-  scene.add(sun);
+  // Bentang layar per lantai (unit dunia di bidang layar), termasuk alas dan label di atas dinding.
+  const extents = new Map([...office.levels.values()].map(({ level, bounds: b, y }) => [level, boxExt({
+    minX: b.minX - 2.2, maxX: b.maxX + 2.2, minZ: b.minZ - 2.2, maxZ: b.maxZ + 2.2, y0: y - 0.7, y1: y + office.roomTop + 1.6,
+  })]));
+  const allExt = unionExt([...extents.values()]);
 
-  // ---------- kantor ----------
-  const office = buildOffice(scene, FLOORS);
-  // Tampilan per lantai: pusat, ketinggian, dan diagonal untuk zoom yang pas.
-  const views = new Map([...office.levels.values()].map(({ level, bounds: b, y }) => [level, {
-    bounds: b, y,
-    cx: (b.minX + b.maxX) / 2,
-    cz: (b.minZ + b.maxZ) / 2,
-    diagonal: ((b.maxX - b.minX) + (b.maxZ - b.minZ)) / (2 * Math.SQRT2),
-    fit: 0.5,
-  }]));
-  const view = () => views.get(office.activeFloor);
-  const { cx: centerX, cz: centerZ } = view();
-
-  // cincin penanda karyawan terpilih
+  // cincin penanda karakter terpilih
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.62, 0.82, 40),
     new THREE.MeshBasicMaterial({ color: '#4f7cff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
@@ -54,123 +59,103 @@ export function createStage(canvas) {
   ring.rotation.x = -Math.PI / 2;
   ring.visible = false;
   ring.renderOrder = 2;
-  scene.add(ring);
+  scenes.upper.add(ring);
   let ringTarget = null;
   const ringPos = new THREE.Vector3();
 
   // ---------- state kamera ----------
-  const cam = {
-    target: new THREE.Vector3(centerX, 0, centerZ),
-    goal: new THREE.Vector3(centerX, 0, centerZ),
-    goalY: 0,
-    zoom: 0.3,
-    goalZoom: 0.5,
-    fit: 0.5,
-    min: 0.45,
-    max: 3,
-    inset: { x: 0, y: 0 },
-    insetGoal: { x: 0, y: 0 },
-  };
+  // (x, y): titik pusat di bidang layar (unit dunia); scale: piksel per unit dunia.
+  const cam = { x: 0, y: 0, gx: 0, gy: 0, scale: 1, goalScale: 1, min: 0.5, max: 200 };
+  let focused = FLOORS[0].level;
+  let hovered = null;
+  const dims = new Map([...office.levels.keys()].map((level) => [level, 0]));
 
   let W = 1;
   let H = 1;
+  function frameFor(level) {
+    const part = extents.get(level);
+    const pad = Math.min(28, W * 0.04);
+    const whole = fitScale(allExt, W, H, pad);
+    // Lantai fokus tampil utuh dan lebih besar; jendela digeser supaya lantai lain tetap terlihat.
+    const scale = Math.min(fitScale(part, W, H, pad), whole * 1.12);
+    return {
+      scale,
+      x: placeWindow(allExt.minX, allExt.maxX, part.minX, part.maxX, W / scale, pad / scale),
+      y: placeWindow(allExt.minY, allExt.maxY, part.minY, part.maxY, H / scale, pad / scale),
+      whole,
+    };
+  }
+  function focusFloor(level, instant = false) {
+    if (!extents.has(level)) return;
+    focused = level;
+    const f = frameFor(level);
+    cam.gx = f.x; cam.gy = f.y; cam.goalScale = f.scale;
+    cam.min = f.whole * 0.8; cam.max = f.whole * 4;
+    if (instant) { cam.x = f.x; cam.y = f.y; cam.scale = f.scale; }
+  }
+
   const resize = () => {
-    W = canvas.clientWidth || window.innerWidth;
-    H = canvas.clientHeight || window.innerHeight;
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (w === W && h === H) return;
+    W = w; H = h;
     renderer.setSize(W, H, false);
-    const aspect = W / H;
-    // zoom agar seluruh kantor muat
-    for (const v of views.values()) {
-      v.fit = Math.min(VIEW_H / (v.diagonal * SIN_ELEV + 5), (VIEW_H * aspect) / (v.diagonal + 2));
-    }
-    cam.fit = view().fit;
-    cam.min = Math.min(...[...views.values()].map((v) => v.fit)) * 0.92;
-    cam.goalZoom = clamp(cam.goalZoom, cam.min, cam.max);
+    focusFloor(focused, true);
   };
   resize();
-  window.addEventListener('resize', resize);
-  cam.zoom = cam.fit * 0.55; // intro: zoom-in halus
-  cam.goalZoom = cam.fit;
-
-  const flatFwd = new THREE.Vector3(-CAM_DIR.x, 0, -CAM_DIR.z).normalize();
-  const right = new THREE.Vector3().crossVectors(flatFwd, new THREE.Vector3(0, 1, 0)).normalize();
-
-  const clampTarget = (v) => {
-    const { bounds } = view();
-    v.x = clamp(v.x, bounds.minX - 2, bounds.maxX + 2);
-    v.z = clamp(v.z, bounds.minZ - 2, bounds.maxZ + 2);
-  };
+  new ResizeObserver(resize).observe(canvas);
+  cam.scale *= 0.7; // intro: zoom-in halus
 
   function applyCamera() {
-    const aspect = W / H;
-    const h = VIEW_H / cam.zoom;
-    const hw = h * aspect;
-    // geser frustum agar titik fokus tampil di tengah area yang tidak tertutup panel
-    const sx = (cam.inset.x * hw) / W;
-    const sy = (cam.inset.y * h) / H;
-    camera.left = -hw + sx;
-    camera.right = hw + sx;
-    camera.top = h - sy;
-    camera.bottom = -h - sy;
-    camera.position.copy(cam.target).addScaledVector(CAM_DIR, CAM_DIST);
-    camera.lookAt(cam.target);
+    const hw = W / 2 / cam.scale;
+    const hh = H / 2 / cam.scale;
+    camera.left = -hw; camera.right = hw; camera.top = hh; camera.bottom = -hh;
+    const target = new THREE.Vector3().addScaledVector(RIGHT, cam.x).addScaledVector(UP, cam.y);
+    camera.position.copy(target).addScaledVector(CAM_DIR, CAM_DIST);
+    camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
-  // ---------- API fokus ----------
-  const zoomFor = {
-    overview: () => cam.fit,
-    room: () => clamp(Math.min(VIEW_H / 8.6, (VIEW_H * (W / H)) / 12.2), cam.min, cam.max),
-    agent: () => clamp(Math.min(VIEW_H / 5.2, (VIEW_H * (W / H)) / 6.5), cam.min, cam.max),
-  };
-
-  function focus(kind, x = 0, z = 0) {
-    const v = view();
-    cam.fit = v.fit;
-    cam.goal.set(kind === 'overview' ? v.cx : x, 0, kind === 'overview' ? v.cz : z);
-    cam.goalY = v.y;
-    clampTarget(cam.goal);
-    cam.goalZoom = zoomFor[kind]();
-  }
-
-  function setFloor(level) {
-    if (!views.has(level)) return;
-    office.setFloor(level);
-    focus('overview');
-  }
-
-  function setInset(x, y) {
-    cam.insetGoal.x = x;
-    cam.insetGoal.y = y;
-  }
-
-  // ---------- input: geser, zoom, klik ----------
+  // ---------- input: geser, zoom, klik, hover ----------
   const pointers = new Map();
   let drag = null;
   let pinch = null;
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const listeners = { click: [], hover: [] };
+  const targets = [...office.pickables, ...office.volumes];
+  const levelOfHit = new Map([...office.levels.values()].flatMap((l) => l.chars.map((c) => [c.hit, l.level])));
 
-  const unitsPerPx = () => (2 * (VIEW_H / cam.zoom)) / H;
-
+  // Hasil: { agentId, room, level } (bisa null). Karakter menang atas ruang, ruang atas lantai.
   function pick(cx, cy) {
     const r = canvas.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hits = ray.intersectObjects(office.levels.get(office.activeFloor).pickables, false);
-    return hits.length ? hits[0].object.userData.agentId : null;
+    const hits = ray.intersectObjects(targets, false);
+    const agent = hits.find((h) => h.object.userData.agentId);
+    const room = hits.find((h) => h.object.userData.room);
+    const floor = hits.find((h) => h.object.userData.level);
+    return {
+      agentId: agent?.object.userData.agentId ?? null,
+      room: room?.object.userData.room ?? null,
+      level: (agent && levelOfHit.get(agent.object)) ?? room?.object.userData.level ?? floor?.object.userData.level ?? null,
+    };
   }
+
+  const clampGoal = () => {
+    cam.gx = clamp(cam.gx, allExt.minX, allExt.maxX);
+    cam.gy = clamp(cam.gy, allExt.minY, allExt.maxY);
+  };
 
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, t: performance.now() };
+      drag = { lx: e.clientX, ly: e.clientY, moved: 0, t: performance.now() };
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.goalZoom };
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: cam.goalScale };
       drag = null;
     }
   });
@@ -178,11 +163,9 @@ export function createStage(canvas) {
   canvas.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (p) { p.x = e.clientX; p.y = e.clientY; }
-
     if (pinch && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      cam.goalZoom = clamp(pinch.z * (d / pinch.d), cam.min, cam.max);
+      cam.goalScale = clamp(pinch.s * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d), cam.min, cam.max);
       return;
     }
     if (drag && pointers.size === 1) {
@@ -193,17 +176,17 @@ export function createStage(canvas) {
       drag.moved += Math.abs(dx) + Math.abs(dy);
       if (drag.moved > 6) {
         canvas.classList.add('grab');
-        const u = unitsPerPx();
-        cam.goal.addScaledVector(right, -dx * u);
-        cam.goal.addScaledVector(flatFwd, (dy * u) / SIN_ELEV);
-        clampTarget(cam.goal);
+        cam.gx -= dx / cam.scale;
+        cam.gy += dy / cam.scale;
+        clampGoal();
       }
       return;
     }
     if (e.pointerType === 'mouse' && !e.buttons) {
-      const id = pick(e.clientX, e.clientY);
-      canvas.classList.toggle('point', Boolean(id));
-      listeners.hover.forEach((fn) => fn(id));
+      const hit = pick(e.clientX, e.clientY);
+      hovered = hit.level;
+      canvas.classList.toggle('point', Boolean(hit.agentId || (hit.level && hit.level !== focused)));
+      listeners.hover.forEach((fn) => fn(hit));
     }
   });
 
@@ -215,22 +198,24 @@ export function createStage(canvas) {
     if (pointers.size === 0) {
       drag = null;
       if (was && was.moved <= 6 && performance.now() - was.t < 600 && e.type === 'pointerup') {
-        const id = pick(e.clientX, e.clientY);
-        listeners.click.forEach((fn) => fn(id, e));
+        const hit = pick(e.clientX, e.clientY);
+        listeners.click.forEach((fn) => fn(hit, e));
       }
     }
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', () => listeners.hover.forEach((fn) => fn(null)));
+  canvas.addEventListener('pointerleave', () => {
+    hovered = null;
+    listeners.hover.forEach((fn) => fn({ agentId: null, room: null, level: null }));
+  });
 
   canvas.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : 1;
-      const f = Math.exp(-e.deltaY * unit * 0.0016);
-      cam.goalZoom = clamp(cam.goalZoom * f, cam.min, cam.max);
+      cam.goalScale = clamp(cam.goalScale * Math.exp(-e.deltaY * unit * 0.0016), cam.min, cam.max);
     },
     { passive: false },
   );
@@ -245,19 +230,25 @@ export function createStage(canvas) {
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
 
-    cam.target.x = damp(cam.target.x, cam.goal.x, 5.5, dt);
-    cam.target.z = damp(cam.target.z, cam.goal.z, 5.5, dt);
-    cam.target.y = damp(cam.target.y, cam.goalY, 4, dt);
-    cam.zoom = damp(cam.zoom, cam.goalZoom, 5, dt);
-    cam.inset.x = damp(cam.inset.x, cam.insetGoal.x, 6, dt);
-    cam.inset.y = damp(cam.inset.y, cam.insetGoal.y, 6, dt);
+    cam.x = damp(cam.x, cam.gx, 5.5, dt);
+    cam.y = damp(cam.y, cam.gy, 5.5, dt);
+    cam.scale = damp(cam.scale, cam.goalScale, 5, dt);
+
+    // Sorot: lantai fokus penuh warna, lantai lain pudar. Hover pada lantai lain memberi pratinjau.
+    const preview = hovered && hovered !== focused;
+    for (const [level, item] of office.levels) {
+      const goal = level === focused ? (preview ? PREVIEW : 0) : (preview && level === hovered ? 0.12 : DIM);
+      const value = damp(dims.get(level), goal, 7, dt);
+      dims.set(level, value);
+      item.dim(value);
+    }
 
     office.update(dt, elapsed);
 
     if (ringTarget) {
       ring.visible = true;
       ringTarget.root.getWorldPosition(ringPos);
-      ring.position.set(ringPos.x, 0.14 + office.levels.get(office.activeFloor).y, ringPos.z);
+      ring.position.set(ringPos.x, ringPos.y + 0.04, ringPos.z);
       const s = 1 + Math.sin(elapsed * 3.2) * 0.07;
       ring.scale.set(s, s, s);
     } else {
@@ -265,7 +256,9 @@ export function createStage(canvas) {
     }
 
     applyCamera();
-    renderer.render(scene, camera);
+    renderer.clear();
+    renderer.render(scenes.lower, camera);
+    renderer.render(scenes.upper, camera);
     frameHooks.forEach((fn) => fn(dt, elapsed));
     frames += 1;
     requestAnimationFrame(frame);
@@ -273,18 +266,25 @@ export function createStage(canvas) {
   applyCamera();
   requestAnimationFrame(frame);
 
+  const projected = new THREE.Vector3();
   return {
     office,
     camera,
     renderer,
     get size() { return { w: W, h: H }; },
-    get zoom() { return cam.zoom; },
+    // piksel per unit dunia: tag memakainya untuk memutuskan label mana yang muat
+    get scale() { return cam.scale; },
     get frames() { return frames; },
-    focus,
-    setFloor,
-    get floor() { return office.activeFloor; },
-    setInset,
+    get floor() { return focused; },
+    focusFloor,
     pick,
+    // Titik dunia → koordinat kanvas (px).
+    project(v) {
+      projected.copy(v).project(camera);
+      const x = (projected.x * 0.5 + 0.5) * W;
+      const y = (-projected.y * 0.5 + 0.5) * H;
+      return { x, y, visible: x > -60 && x < W + 60 && y > -40 && y < H + 40 };
+    },
     setRing(char, color) {
       ringTarget = char;
       if (char) ring.material.color.set(color);
