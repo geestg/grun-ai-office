@@ -128,7 +128,7 @@ E2E_BACKEND=rust GRUN_CORE_DIR=/path/ke/grun-ai-office npm run e2e   # butuh car
 | Komponen | Versi |
 | --- | --- |
 | Node / npm | v26.15.0 / 11.21.3 (minimum `engines`: Node 22.12) |
-| Vite / three | 8.3.4 / 0.186.1 |
+| Vite / three | 8.4.4 / 0.186.1 |
 | Chrome | Chrome Windows headless dari WSL2 |
 | Kontrak / roster | backend `220b58e` / roster `d6473a6` |
 
