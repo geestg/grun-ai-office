@@ -83,6 +83,14 @@ fn render(snapshot: &Snapshot) -> String {
     let at = snapshot.snapshot_at.with_timezone(&wita);
     let date = at.date_naive();
     let prior = snapshot.prior_snapshot_at.with_timezone(&wita);
+    let hours = (at - prior).num_seconds() as f64 / 3600.0;
+    let pickup_window = if hours > 0.0 && hours % 24.0 == 0.0 {
+        Some(format!("{:.0} hari", hours / 24.0))
+    } else if hours > 0.0 {
+        Some(format!("{hours:.2} jam"))
+    } else {
+        None
+    };
     let mut report = format!(
         "## Agent 6 · Sales Production & Booking Pace (sintetis)\n\n\
          Tanggal pembuatan booking {date} WITA · snapshot {} WITA.\n\n\
@@ -93,14 +101,24 @@ fn render(snapshot: &Snapshot) -> String {
     );
 
     for property in &snapshot.properties {
-        let target = (property.sellable_rooms * 8).div_ceil(10);
+        let target = property.sellable_rooms as f64 * 0.8;
+        let target_display = if target >= 10.0 {
+            format!("{:.0}", target.round())
+        } else {
+            format!("{target:.1}")
+        };
         let coverage = match property.coverage {
             Coverage::Lengkap => "lengkap untuk snapshot",
             Coverage::Parsial => "parsial; hari berjalan",
             Coverage::Kosong => "kosong; data belum tersedia",
         };
         writeln!(report, "### {} — {}", property.name, coverage).unwrap();
-        writeln!(report, "Target sintetis 80%: {target} room nights/hari ({} kamar dapat dijual, dibulatkan ke atas).", property.sellable_rooms).unwrap();
+        writeln!(
+            report,
+            "Target sintetis 80%: {target_display} room nights/hari ({} kamar dapat dijual).",
+            property.sellable_rooms
+        )
+        .unwrap();
 
         if property.coverage != Coverage::Kosong {
             let mut total = Production::default();
@@ -126,14 +144,14 @@ fn render(snapshot: &Snapshot) -> String {
             writeln!(report, "Produksi dan kanal: —").unwrap();
         }
 
-        match (property.otb, property.prior_otb) {
-            (Some(current), Some(previous)) => {
-                writeln!(report, "OTB tanggal menginap {}: {current} kamar | pickup 1 hari {:+} kamar (snapshot pembanding {} WITA).", snapshot.stay_date, current - previous, prior.format("%Y-%m-%d %H:%M")).unwrap();
+        match (property.otb, property.prior_otb, &pickup_window) {
+            (Some(current), Some(previous), Some(window)) => {
+                writeln!(report, "OTB tanggal menginap {}: {current} kamar | pickup {window} {:+} kamar (snapshot pembanding {} WITA).", snapshot.stay_date, current - previous, prior.format("%Y-%m-%d %H:%M")).unwrap();
             }
-            (Some(current), None) => {
-                writeln!(report, "OTB tanggal menginap {}: {current} kamar | pickup: — (snapshot pembanding belum tersedia).", snapshot.stay_date).unwrap();
+            (Some(current), _, _) => {
+                writeln!(report, "OTB tanggal menginap {}: {current} kamar | pickup: — (snapshot pembanding tidak tersedia atau tidak sebanding).", snapshot.stay_date).unwrap();
             }
-            (None, _) => writeln!(
+            (None, _, _) => writeln!(
                 report,
                 "OTB tanggal menginap {} dan pickup: —",
                 snapshot.stay_date
@@ -176,6 +194,22 @@ mod tests {
         fixture.properties[0].prior_otb = None;
         let report = render(&fixture);
         assert!(report.contains("0 booking | 0 room nights | revenue booked IDR 0 | ADR —"));
-        assert!(report.contains("12 kamar | pickup: — (snapshot pembanding belum tersedia)"));
+        assert!(report.contains(
+            "12 kamar | pickup: — (snapshot pembanding tidak tersedia atau tidak sebanding)"
+        ));
+    }
+    #[test]
+    fn pace_uses_actual_snapshot_window_and_html_target_precision() {
+        let mut fixture: Snapshot = serde_json::from_str(FIXTURE).unwrap();
+        fixture.prior_snapshot_at = "2026-12-15T10:00:00+08:00".parse().unwrap();
+        fixture.properties[0].sellable_rooms = 11;
+        fixture.properties[1].sellable_rooms = 16;
+        let report = render(&fixture);
+        assert!(report.contains("pickup 2 hari +3 kamar"));
+        assert!(!report.contains("pickup 1 hari"));
+        assert!(report.contains("8.8 room nights/hari (11 kamar"));
+        assert!(report.contains("13 room nights/hari (16 kamar"));
+        fixture.prior_snapshot_at = fixture.snapshot_at;
+        assert!(render(&fixture).contains("12 kamar | pickup: —"));
     }
 }
