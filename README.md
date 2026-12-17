@@ -50,7 +50,7 @@ Di terminal lain:
 
 ```sh
 # 2. Frontend (repo ini)
-git clone https://github.com/geestg/grun-ai-office-visual.git
+git clone https://github.com/datagrun/grun-ai-office-visual.git
 cd grun-ai-office-visual
 npm ci
 cp .env.example .env        # opsional; ubah GRUN_BACKEND_URL bila backend tidak di port 3001
