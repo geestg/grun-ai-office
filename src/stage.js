@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildOffice } from './office.js';
-import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale } from './layout.js';
+import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale, signCorners } from './layout.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -226,6 +226,13 @@ export function createStage(canvas, { ops = null } = {}) {
       const pts = [];
       for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [0, b.wallH]) pts.push(project(new THREE.Vector3(x, y, z)));
       return { l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)), w: W, h: H };
+    },
+    // Kotak layar (px kanvas) pelat papan nama tiap zona: dipakai uji "papan tidak tertutup tag nama".
+    signBoxes() {
+      return office.plan.zones.map((z) => {
+        const pts = signCorners(z.sign).map(([x, y, zz]) => project(new THREE.Vector3(x, y, zz)));
+        return { id: z.id, l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)) };
+      });
     },
     setRing(char, color) {
       ringTarget = char;

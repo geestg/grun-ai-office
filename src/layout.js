@@ -6,11 +6,11 @@ export const ROOM = { minX: -20, maxX: 20, minZ: -12, maxZ: 12, wallH: 3.6 };
 
 // Zona divisi: 3 kolom × 2 baris meja; kursi menghadap +z, meja di depannya.
 const ZONE_X = [-9, 0, 9];
-const CHAIR_Z = [-7.5, 0];
+const CHAIR_Z = [-7.5, 1.5];
 const SLOT_DX = [-2, 2];
 export const DESK = { w: 2.4, d: 1.3, gap: 1.0 }; // pusat meja = kursi.z + gap
 // Lorong untuk berjalan (tidak ada furnitur di garis ini).
-const BEHIND_Z = [-9.6, -3.0]; // di belakang kursi baris belakang / depan
+const BEHIND_Z = [-9.6, -1.5]; // di belakang kursi baris belakang / depan (lorong tengah)
 const CORRIDORS = [-13.6, -4.5, 4.5, 14.0];
 const FRONT_WALK_Z = 5.0;
 
@@ -22,18 +22,40 @@ export const AMENITY = {
   opsBoard: { wall: 'back', x: 17, w: 4.6, h: 2.0 },
 };
 
-// Papan nama tiang rendah di dalam karpet zonanya. Di layar, x = (x − z)·√½ (tidak bergantung pada tinggi),
-// jadi papan pada kedalaman z tampak tepat di atas tengah karpet bila x = karpet.x + (z − karpet.z).
-// Papan di dinding belakang (z = −12) harus digeser ±4,8 m dan menabrak jendela, rak, dan jam, bahkan
-// papan Operations akan jatuh di belakang area Social Media; karena itu semua zona memakai papan tiang.
-export function standSign(rug, z) {
-  return { kind: 'stand', x: rug.x + (z - rug.z), z };
+// Papan nama rendah di dalam karpet zonanya: pelat kecil yang hampir duduk di lantai (kaki 0,05–0,15 m),
+// diputar 45° sehingga menghadap kamera. Di layar, x = (x − z)·√½ tidak bergantung pada tinggi, jadi papan pada
+// kedalaman z tampak tepat di atas tengah karpet bila x = karpet.x + (z − karpet.z).
+// Letaknya dipilih supaya kotak layarnya tidak bertumpuk dengan meja (dan laptop), kursi, karakter yang duduk,
+// maupun tag nama karakter (lihat test/layout.test.js): baris belakang di lantai lapang di depan mejanya,
+// baris depan di antara lorong tengah dan kursi. Papan di dinding belakang ditolak karena harus digeser
+// ±3–5 m dari zonanya, keluar dari karpet, dan menabrak jendela, rak, dan jam.
+// yaw: sudut sumbu lebar pelat dari +x ke −z (45° = menghadap kamera penuh).
+export const SIGN = { frame: 0.08 };
+export function standSign(rug, z, { w, h, lift, yaw = Math.PI / 4 }) {
+  return { kind: 'stand', x: rug.x + (z - rug.z), z, w, h, y0: lift, yaw };
 }
+// Sudut pelat papan (termasuk bingkai) di dunia: [x, y, z].
+export function signCorners(sign) {
+  const hw = sign.w / 2 + SIGN.frame / 2;
+  const ux = Math.cos(sign.yaw) * hw;
+  const uz = -Math.sin(sign.yaw) * hw;
+  const y0 = sign.y0 - SIGN.frame / 2;
+  const y1 = sign.y0 + sign.h + SIGN.frame / 2;
+  return [[sign.x - ux, y0, sign.z - uz], [sign.x + ux, y0, sign.z + uz], [sign.x - ux, y1, sign.z - uz], [sign.x + ux, y1, sign.z + uz]];
+}
+
+// Karpet zona per baris (kedalaman z, dari belakang ke depan) dan papannya. Karpet baris belakang memanjang ke
+// depan sampai dekat lorong tengah supaya papan di depan meja tetap di dalamnya; jarak antarkarpet 0,3 m.
+const ROW_RUG = [{ back: -10.3, front: -2.4 }, { back: -2.1, front: 3.2 }];
+const ROW_SIGN = [{ z: -3.55, w: 3.0, h: 0.55, lift: 0.05 }, { z: -0.05, w: 2.6, h: 0.65, lift: 0.15 }];
 
 // Rencana lengkap: zona (warna karpet + papan nama), kursi (agen atau kosong), dan furnitur.
 // divisions/agents dari roster; ops = karakter Operations dari floors.json (opsional).
 export function officePlan(divisions, agents, ops = null) {
-  const sorted = [...divisions].sort((a, b) => a.row - b.row || a.col - b.col);
+  // Zona dengan lebih banyak agen di baris belakang: di depan mejanya ada lantai lapang untuk papan nama,
+  // sedangkan di baris depan tag nama dua agen akan menutup papan. Dalam jumlah yang sama, urut roster.
+  const size = (d) => agents.filter((a) => a.division === d.id).length;
+  const sorted = [...divisions].sort((a, b) => size(b) - size(a) || a.row - b.row || a.col - b.col);
   if (sorted.length > ZONE_X.length * CHAIR_Z.length) throw new Error('Terlalu banyak divisi untuk satu ruang');
   const zones = [];
   const seats = [];
@@ -44,14 +66,16 @@ export function officePlan(divisions, agents, ops = null) {
     const cz = CHAIR_Z[row];
     const members = agents.filter((a) => a.division === division.id).sort((a, b) => Number(Boolean(b.leader)) - Number(Boolean(a.leader)));
     if (members.length > SLOT_DX.length) throw new Error(`Divisi ${division.id} melebihi ${SLOT_DX.length} meja`);
-    const rug = { x: cx, z: cz + 0.3, w: 8, d: 4.4 };
-    zones.push({ id: division.id, name: division.name, color: division.color, row, rug, sign: standSign(rug, cz + 2.1) });
+    const rr = ROW_RUG[row];
+    const rug = { x: cx, z: (rr.back + rr.front) / 2, w: 8, d: rr.front - rr.back };
+    zones.push({ id: division.id, name: division.name, color: division.color, row, rug, sign: standSign(rug, ROW_SIGN[row].z, ROW_SIGN[row]) });
     SLOT_DX.forEach((dx, k) => seats.push({ x: cx + dx, z: cz, row, zone: division.id, color: division.color, agentId: members[k]?.id ?? null }));
   });
   // Sudut Operations di kanan: satu meja Operations dan satu meja kosong di belakangnya.
-  const opsRug = { x: 17, z: -3.6, w: 5.6, d: 12.4 };
+  // Papannya di lantai antara meja Operations dan meja kosong.
+  const opsRug = { x: 17, z: -3.9, w: 5.6, d: 14.2 };
   const opsZone = ops ? {
-    id: 'operations', name: ops.zoneName || 'Operations', color: ops.color, row: 0, rug: opsRug, sign: standSign(opsRug, opsRug.z),
+    id: 'operations', name: ops.zoneName || 'Operations', color: ops.color, row: 0, rug: opsRug, sign: standSign(opsRug, -3.15, { w: 3.2, h: 0.65, lift: 0.05 }),
   } : null;
   if (opsZone) {
     zones.push(opsZone);
@@ -92,7 +116,12 @@ export function footprints(plan) {
     add('chair', s.x, s.z, 0.7, 0.7, { seat: s });
     add('desk', s.x, s.z + DESK.gap, DESK.w, DESK.d, { seat: s });
   }
-  for (const z of plan.zones) add('sign', z.sign.x, z.sign.z, 2.6, 0.3);
+  for (const z of plan.zones) {
+    const c = signCorners(z.sign);
+    const xs = c.map((p) => p[0]);
+    const zs = c.map((p) => p[2]);
+    list.push({ kind: 'sign', minX: Math.min(...xs) - 0.05, maxX: Math.max(...xs) + 0.05, minZ: Math.min(...zs) - 0.05, maxZ: Math.max(...zs) + 0.05 });
+  }
   const { coffee, meeting, lounge } = plan.amenity;
   add('counter', coffee.counter.x, coffee.counter.z, coffee.counter.w, coffee.counter.d);
   add('cooler', coffee.counter.x + 2.4, coffee.counter.z, 0.5, 0.5);

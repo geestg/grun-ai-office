@@ -16,7 +16,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { AGENTS } from '../shared/roster.js';
+import { AGENTS, DIVISIONS } from '../shared/roster.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, '.e2e');
@@ -435,8 +435,16 @@ try {
       const seated = tags.filter((t) => ['seated', 'stretch', 'wave'].includes(t.dataset.action)).map((t) => [t.dataset.agent, box(t)]);
       const tagHits = [];
       seated.forEach(([ia, a], i) => seated.slice(i + 1).forEach(([ib, b]) => { if (hit(a, b)) tagHits.push(ia + '/' + ib); }));
+      // papan nama zona (pelat di kanvas): cukup besar dan tidak tertutup tag nama karakter mana pun
+      const signs = JSON.parse(q('#stage').dataset.signs || '[]').map(([id, l, t, r, b]) => ({ id, l, t, r, b }));
+      const signHits = [], signSmall = [];
+      for (const s of signs) {
+        if (s.r - s.l < 48 || s.b - s.t < 10) signSmall.push(s.id + ' ' + Math.round(s.r - s.l) + 'x' + Math.round(s.b - s.t));
+        for (const tg of tags) { const a = box(tg); if (a && a.l < s.r + 1 && s.l < a.r + 1 && a.t < s.b + 1 && s.t < a.b + 1) signHits.push(s.id + '/' + tg.dataset.agent); }
+      }
       const [l, t, r, b, w, h] = (q('#stage').dataset.roomFit || '').split(',').map(Number);
       return {
+        signs: signs.length, signHits, signSmall,
         pairs, cut, railOverflow: rail.scrollWidth > rail.clientWidth, introCut: q('#welcome p').scrollWidth > q('#welcome p').clientWidth,
         hiddenChips: chips.filter((b) => b.hidden).map((b) => b.textContent), menu: all('#more-menu button').map((b) => b.textContent), moreShown: !q('#chips-more').hidden,
         tags: tags.length, tagHits, tagsOut: tags.filter((t) => !inside(box(t), stage)).map((t) => t.dataset.agent),
@@ -518,6 +526,9 @@ try {
         assert.equal(l.tags, all, `${key}: semua karakter punya tag nama`);
         assert.deepEqual(l.tagHits, [], `${key}: tag nama saling menutupi`);
         assert.deepEqual(l.tagsOut, [], `${key}: tag di luar kanvas`);
+        assert.equal(l.signs, DIVISIONS.length + 1, `${key}: papan nama tiap zona Sales + Operations`);
+        assert.deepEqual(l.signHits, [], `${key}: tag nama menutupi papan nama zona`);
+        assert.deepEqual(l.signSmall, [], `${key}: papan nama terlalu kecil untuk dibaca`);
         assert.equal(l.room.inside, true, `${key}: ruang terpotong ${JSON.stringify(l.room)}`);
         assert.ok(l.room.fill > 0.8, `${key}: ruang terlalu kecil di kanvas (${l.room.fill.toFixed(2)})`);
         assert.equal(l.pageScroll, false, `${key}: halaman bisa digulir`);

@@ -167,6 +167,9 @@ stage?.onFrame(() => {
   const fit = [r.l, r.t, r.r, r.b, r.w, r.h].map((n) => Math.round(n)).join(',');
   $('stage').dataset.settled = fit === $('stage').dataset.roomFit ? '1' : '0';
   $('stage').dataset.roomFit = fit;
+  // pelat papan nama dalam koordinat viewport (px), untuk uji E2E terhadap kotak tag nama
+  const c = stage.renderer.domElement.getBoundingClientRect();
+  $('stage').dataset.signs = JSON.stringify(stage.signBoxes().map((s) => [s.id, ...[s.l + c.left, s.t + c.top, s.r + c.left, s.b + c.top].map((n) => Math.round(n * 10) / 10)]));
 });
 
 // ---------- laporan ruang (panel lewat tombol "Laporan") ----------

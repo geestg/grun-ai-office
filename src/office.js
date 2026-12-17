@@ -3,7 +3,7 @@ import { AGENTS, DIVISIONS } from '../shared/roster.js';
 import { box, mat, createCharacter } from './character.js';
 import * as F from './furniture.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { officePlan, walkPath, meetingChairAngles, plantSpots, DESK } from './layout.js';
+import { officePlan, walkPath, meetingChairAngles, plantSpots, DESK, SIGN } from './layout.js';
 
 const FLOOR_TOP = 0.1;
 const MAX_AWAY = 2;
@@ -18,7 +18,7 @@ const FLOOR_COLOR = '#dfe3d6';
 const rugTone = (hex, k = 0.3) => `#${new THREE.Color(FLOOR_COLOR).lerp(new THREE.Color(hex), k).getHexString()}`;
 
 // Papan nama kecil: teks putih tebal di atas warna zona.
-function makeSign(text, color, w = 3.2, h = 0.62) {
+function makeSign(text, color, w, h) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = Math.round((1024 * h) / w);
@@ -168,10 +168,15 @@ export function buildOffice(scene, ops) {
     const rug = F.rug(zone.rug.w, zone.rug.d, rugTone(zone.color, zone.id === 'operations' ? 0.38 : 0.3));
     rug.position.set(zone.rug.x, 0, zone.rug.z);
     inner.add(rug);
-    const sign = makeSign(zone.name, tint(zone.color, -0.12));
-    inner.add(box(0.08, 1.0, 0.08, '#3b4252', zone.sign.x, 0.5, zone.sign.z));
-    inner.add(box(3.36, 0.76, 0.06, tint(zone.color, -0.25), zone.sign.x, 1.25, zone.sign.z));
-    place(inner, sign, zone.sign.x, 1.25, zone.sign.z + 0.04);
+    // Papan rendah diputar ke arah kamera: kaki pendek + alas, pelat berbingkai, teks di sisi depan.
+    const { x, z, w, h, y0, yaw } = zone.sign;
+    const cy = y0 + h / 2;
+    const nx = Math.sin(yaw) * 0.04;
+    const nz = Math.cos(yaw) * 0.04;
+    place(inner, box(0.36, 0.04, 0.24, '#3b4252', 0, 0, 0), x, 0.02, z, yaw);
+    inner.add(box(0.08, y0, 0.08, '#3b4252', x, y0 / 2, z));
+    place(inner, box(w + SIGN.frame, h + SIGN.frame, 0.06, tint(zone.color, -0.25), 0, 0, 0), x, cy, z, yaw);
+    place(inner, makeSign(zone.name, tint(zone.color, -0.12), w, h), x + nx, cy, z + nz, yaw);
   }
 
   // meja: terisi oleh agen, atau kosong (kursi dan meja saja) untuk agen berikutnya

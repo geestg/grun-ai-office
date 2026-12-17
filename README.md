@@ -2,7 +2,7 @@
 
 Frontend kantor AI GRÜN: satu halaman, satu kantor isometrik open-plan (Three.js + Vite). Semua karakter bekerja di satu ruang besar tanpa sekat:
 
-- **Sales & Marketing.** Sembilan agen di enam area divisi, dengan chat ke agen melalui backend. Area dibedakan secara halus lewat warna karpet dan papan nama kecil bertiang rendah yang di layar tepat sejajar dengan tengah karpet zonanya (diuji ≤ 12 px), bukan tembok.
+- **Sales & Marketing.** Sembilan agen di enam area divisi, dengan chat ke agen melalui backend. Area dibedakan secara halus lewat warna karpet dan papan nama kecil yang hampir duduk di lantai, menghadap kamera, dan di layar tepat sejajar dengan tengah karpet zonanya (diuji ≤ 12 px), bukan tembok. Divisi dengan dua agen ada di baris belakang dengan papan di lantai depan mejanya. Divisi dengan satu agen ada di baris depan dengan papan di antara lorong tengah dan kursi. Di ketiga ukuran layar, papan tidak menutupi meja, laptop, kursi, karakter yang duduk, maupun tag nama.
 - **Operations & Performance.** Sudut kanan dengan aksen warnanya sendiri, layar laporan di dinding, dan karakter **Operations**. Klik karakter, atau tekan Enter/Space saat tag namanya fokus, untuk membuka briefing Operations: judul, sumber, tanggal bisnis, tiga prioritas teratas sesuai urutan `derived.priority`, dan penanda bahwa aturan masih usulan. Chat Operations sengaja belum tersedia sampai kontrak integrasinya ditetapkan.
 
 Suasana kantor: meja rapat bundar dengan enam kursi, area sofa, rak buku, tanaman, coffee bar dengan dispenser air, jendela, jam dinding, dan dua layar laporan. Empat meja kosong (kursi dan meja saja, tanpa karakter dan label) disiapkan untuk agen berikutnya. Karakter mengetik di meja dan sesekali berjalan ke coffee bar atau meja rapat lalu kembali, lewat lorong yang tidak melewati furnitur. Paling banyak dua karakter meninggalkan meja pada saat yang sama, dan tiap karakter punya titik berhenti sendiri. Karakter melambai saat diklik.
@@ -92,6 +92,7 @@ GRUN_CORE_DIR=/path/ke/grun-ai-office npm run e2e
    - Tidak ada teks tab yang terpotong (`scrollWidth <= clientWidth`), dan tab yang disembunyikan sama persis dengan isi menu **Lainnya**.
    - Teks pembuka tidak terpotong, dan halaman tidak bisa digulir.
    - Sepuluh tag nama karakter yang duduk tidak saling menutupi dan semuanya ada di dalam kanvas.
+   - Tujuh papan nama zona minimal 48 × 10 px dan tidak tertutup tag nama karakter mana pun. Uji unit `test/layout.test.js` juga memeriksa bahwa kotak layar papan tidak bertumpuk dengan meja (beserta laptop), kursi, dan karakter yang duduk.
    - Seluruh ruang (sudut lantai dan puncak dinding) ada di dalam kanvas dan mengisi lebih dari 80% sisi terpanjangnya.
    - Panel laporan, briefing Operations (dibuka dari menu **Lainnya** di 1366), dan chat berada di slot kanan yang sama, tidak menutupi kanvas, hanya satu yang terbuka, dan masing-masing punya tombol tutup berikon. Semua ikon berukuran 18 px.
 8. Screenshot `.e2e/sesudah-*.png`: tiga ukuran, laporan, menu Lainnya, panel Operations, dan chat. Hasil lengkap tersimpan di `.e2e/result.json`. Salinan untuk tinjauan ada di `docs/screenshots/sesudah/`. Screenshot desain sebelumnya ada di `docs/screenshots/sebelum/` (sebelum gedung dua lantai).
@@ -104,7 +105,7 @@ Langkah interaktif (4, 6, dan 7) memakai `scripts/cdp-runner.ps1`: PowerShell Wi
 
 | Uji | Hasil |
 | --- | --- |
-| `npm test` tanpa backend | 14 lulus, 4 dilewati (kontrak backend) |
+| `npm test` tanpa backend | 15 lulus, 4 dilewati (kontrak backend) |
 | `npm run build` | lulus |
 | `npm run e2e`, backend `220b58e` (draft PR #15), kantor satu ruang | 8/8 langkah lulus, tes kontrak 12/12 |
 | `npm run e2e`, backend `220b58e`, gedung dua lantai (`e89275d`, digantikan) | 10/10 langkah lulus, tes kontrak 12/12 |
