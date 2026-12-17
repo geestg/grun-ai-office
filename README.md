@@ -24,7 +24,7 @@ Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan bu
 | --- | --- | --- |
 | `coordinator` | Koordinasi | Memahami tujuan, menemukan spesialis, membagi pekerjaan, dan merangkum hasil. |
 | `ota-rank` | Distribusi OTA | Visibilitas dan kondisi pengamatan hasil pencarian OTA. |
-| `rate-parity` | Distribusi OTA | Memeriksa kesetaraan harga OTA dengan booking engine. |
+| `rate-parity` | Distribusi OTA | Membandingkan harga tampil penjual dengan Situs Resmi pada snapshot Google Hotels. |
 | `social-media` | Social Media | Analisis konten dan pengikut lintas akun organik. |
 | `meta-ads` | Paid Media | Analisis kreatif, belanja, dan atribusi Meta Ads. |
 | `google-ads` | Paid Media | Analisis kampanye, kata kunci, biaya, dan Purchase. |
@@ -41,18 +41,24 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
-## Pilot paritas tarif (Agent 2)
+## Agent 2 · Paritas harga tampil
 
-Buka agen **Paritas Tarif** dan kirim `/paritas` diikuti objek JSON dengan dua tarif, `ota` dan `direct`. Gunakan [fixture sintetis](backend/fixtures/rate-parity.json) sebagai contoh struktur tarif. Pemeriksaan berjalan di Rust tanpa konektor atau inferensi model. Gunakan nilai `null` bila sumber belum mengonfirmasi suatu kondisi.
+Gunakan satu hasil detail properti Google Hotels via SerpApi untuk setiap pasangan properti dan tanggal inap. Agen menyatukan `featured_prices` dan `prices`, menghapus listing identik, dan mempertahankan opsi yang berbeda menurut harga, tipe kamar, atau kondisi yang ditampilkan. Pembanding berasal dari opsi yang Google tandai sebagai **Situs Resmi** pada snapshot yang sama. Tautan situs penjual dan booking engine tidak diikuti. [Skema SerpApi Google Hotels Property Details](https://serpapi.com/google-hotels-property-details)
 
-- Gunakan nama atau ID yang sudah disamakan untuk `property` dan `roomType`, tanggal ISO di `checkIn` dan `checkOut`, serta kode mata uang tiga huruf kapital di `currency`.
-- Isi `rooms` dan jumlah `adults` serta `children` per kamar untuk okupansi yang sama di semua kamar. Untuk tarif dengan anak, sertakan usia per kamar dalam `childAges`.
-- Isi `package` dan `cancellationPolicy` dengan deskripsi yang sudah disamakan dari sumber. Kebijakan pembatalan harus mencakup tenggat, zona waktu, penalti, dan biaya pembatalan yang berlaku. Gunakan `publicRate: true` hanya untuk tarif publik tanpa syarat kelayakan khusus.
-- Isi `stayTotalMinor` dengan seluruh total menginap untuk semua kamar dalam satuan terkecil mata uang. Isi `taxIncluded`, `serviceIncluded`, dan `mandatoryFeesIncluded` dengan `true` hanya jika masing-masing sudah terhitung dalam total atau sumber mengonfirmasi bahwa biayanya tidak dikenakan.
+Jalankan tanpa akses jaringan untuk melihat jadwal dan menguji struktur hasil.
 
-Selisih dihitung sebagai `(OTA − direct) ÷ direct × 100` hanya untuk tarif yang setara. **Parity** mencakup −2% hingga +2% secara inklusif berdasarkan rasio sebelum pembulatan. Di bawah −2% hasilnya **Undercut**, dan di atas +2% **Website unggul**. Perbedaan kondisi atau informasi yang kurang menghasilkan **Tidak dapat dibandingkan** dengan alasan spesifik, tanpa persentase.
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml -- --google-hotels-plan 2026-12-21
+cargo run --locked --manifest-path backend/Cargo.toml -- --google-hotels-replay backend/fixtures/google-hotels-snapshot.json
+```
 
-**Pilot Forest Cabin, Grün Uluwatu.** Untuk 20–21 Desember 2026, satu kamar dan dua dewasa, SwiftBook menampilkan Forest Cabin Room Only Rp1.300.000 dengan label *Tax Inclusive* pada 13 Desember pukul 23.40.21 WITA. Cakupan biaya layanan belum terkonfirmasi. Penawaran Forest Cabin dari Booking.com, Agoda, dan Trip.com di SerpApi Google Hotels pada pukul 23.39.37 WITA belum memastikan paket Room Only dan total termasuk pajak serta biaya layanan. Penawaran dengan pembatalan gratis hingga 14 Desember pukul 23.59 juga berbeda dari aturan direct yang mencantumkan penalti 100% dalam tujuh hari sebelum kedatangan dan biaya pembayaran 3% untuk pembatalan. Hasil pilot **Tidak dapat dibandingkan**. [SwiftBook resmi](https://www.swiftbook.io/inst/#home?propertyId=242NT4YAfjFdRqY2Pc4NDM=&JDRN=Y) · [SerpApi Google Hotels](https://serpapi.com/google-hotels-api)
+Agen **Paritas Tarif** juga menerima `/harga-tampil` diikuti JSON fixture tersebut. Format `/paritas` tetap dapat memutar ulang bukti tarif berpasangan dari pilot terdahulu.
+
+Rencana harian meliputi 30 tanggal check-in mulai hari ini WITA. Pada Senin, permintaan mencakup tambahan hari 31–90 dalam run yang sama. Cakupannya Grün Uluwatu, Canggu, dan Ubud, satu malam, satu kamar, dua dewasa, tanpa anak, IDR, dan pasar Indonesia. Setelah konfigurasi ditinjau, `--google-hotels-collect` memakai `SERPAPI_API_KEY` dan token properti `GRUN_GOOGLE_HOTELS_ULUWATU_TOKEN`, `GRUN_GOOGLE_HOTELS_CANGGU_TOKEN`, dan `GRUN_GOOGLE_HOTELS_UBUD_TOKEN` dari lingkungan privat. Arahkan hasil JSON Lines ke penyimpanan privat. Status keluar gagal bila ada snapshot yang gagal. Jadwal belum dipasang.
+
+Hasil menyimpan kondisi yang tersedia dan waktu pengambilan WITA. Tarif setelah pajak dan biaya didahulukan. Jika kedua sisi hanya bisa dicocokkan dengan basis sebelum pajak/biaya, hasil menandainya. Harga malam dan total sebanding untuk satu malam pada mata uang dan cakupan pajak/biaya yang sama. Jika ada beberapa harga resmi dengan basis sebanding, digunakan yang terendah. Basis tidak diketahui, mata uang berbeda, atau pembanding resmi hilang menghasilkan harga tersedia tanpa status. Label **kesetaraan tarif belum diketahui** berlaku untuk perbandingan harga tampil; kondisi kamar, paket, dan pembatalan hanya disimpan sebagaimana terlihat.
+
+Selisih IDR adalah penjual dikurangi Situs Resmi. Persentase memakai harga Situs Resmi sebagai denominator. Batas −2% dan +2% inklusif untuk **Parity**. Di bawah −2% adalah **Undercut** dan di atas +2% adalah **Website unggul**.
 
 ## A2A JSON-RPC
 

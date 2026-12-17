@@ -1,0 +1,107 @@
+{
+  "property": "Uluwatu",
+  "check_in": "2026-12-21",
+  "fetched_at": "2026-12-17T12:00:00Z",
+  "response": {
+    "name": "Grün Uluwatu",
+    "search_metadata": {
+      "id": "synthetic-google-hotels",
+      "status": "Success"
+    },
+    "search_parameters": {
+      "engine": "google_hotels",
+      "gl": "id",
+      "currency": "IDR",
+      "check_in_date": "2026-12-21",
+      "check_out_date": "2026-12-22",
+      "adults": 2,
+      "children": 0
+    },
+    "featured_prices": [
+      {
+        "source": "Situs Resmi",
+        "total_rate": {
+          "extracted_after_taxes_fees": 1000000
+        },
+        "official": true
+      },
+      {
+        "source": "Booking.com",
+        "total_rate": {
+          "extracted_after_taxes_fees": 980000
+        },
+        "link": "https://example.invalid/sponsored"
+      }
+    ],
+    "prices": [
+      {
+        "source": "Booking.com",
+        "total_rate": {
+          "extracted_after_taxes_fees": 980000
+        },
+        "link": "https://example.invalid/all-options"
+      },
+      {
+        "source": "Booking.com",
+        "total_rate": {
+          "extracted_after_taxes_fees": 980000
+        },
+        "free_cancellation": true
+      },
+      {
+        "source": "Agoda",
+        "total_rate": {
+          "extracted_after_taxes_fees": 979999
+        }
+      },
+      {
+        "source": "Traveloka",
+        "total_rate": {
+          "extracted_after_taxes_fees": 1020000
+        }
+      },
+      {
+        "source": "Trip.com",
+        "total_rate": {
+          "extracted_after_taxes_fees": 1020001
+        }
+      },
+      {
+        "source": "Expedia",
+        "total_rate": {
+          "extracted_before_taxes_fees": 950000
+        }
+      },
+      {
+        "source": "Different currency",
+        "total_rate": {
+          "after_taxes_fees": "USD 90",
+          "extracted_after_taxes_fees": 90
+        }
+      },
+      {
+        "source": "Hotel Partner",
+        "rooms": [
+          {
+            "name": "Cabin",
+            "rates": [
+              {
+                "rate_per_night": {
+                  "extracted_after_taxes_fees": 980000
+                },
+                "rate_id": "A",
+                "breakfast_included": true
+              },
+              {
+                "rate_per_night": {
+                  "extracted_after_taxes_fees": 980000
+                },
+                "rate_id": "B"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -40,3 +40,9 @@
     - `tool/fallback.tsx:1495-1499`: baris tool yang terlipat difilter.
   - `tool_progress` hanya menentukan ada atau tidaknya tool feed (`off` menyembunyikan semuanya), bukan apakah kartu MCP tetap terlihat.
   - Bukti tool tetap diambil dari state.db (dan access log Rust setelah T5).
+
+## Asus · Agent 2 paritas harga tampil
+
+Metode pilot berganti ke satu snapshot Google Hotels via SerpApi per properti dan tanggal. Daftar bersponsor dan semua opsi dibaca bersama, dan listing identik dideduplikasi. Pembanding berasal dari label Situs Resmi pada snapshot yang sama. Perbandingan menandai basis harga, mata uang, dan cakupan pajak/biaya, serta menyimpan kondisi tarif yang tersedia. Kesetaraan tarif tetap belum diketahui. Pembanding hilang atau basis yang tidak sebanding menghasilkan harga tanpa status.
+
+Replay sintetis menguji penawaran identik dan penawaran berbeda dari penjual yang sama, pembanding hilang, perbedaan basis dan mata uang, serta batas inklusif ±2%. Rencana harian memuat 90 permintaan untuk tiga properti dan 270 pada Senin. Pengambilan produksi dan penjadwalan belum dijalankan. Hasil koordinasi dicatat di [Issue #8](https://github.com/geestg/grun-ai-office/issues/8).

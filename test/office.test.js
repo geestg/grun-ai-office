@@ -220,6 +220,12 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(parity, /Tidak dapat dibandingkan/);
   assert.match(parity, /Cakupan biaya layanan OTA belum dikonfirmasi/);
   assert.doesNotMatch(parity, /%/);
+  const snapshot = await readFile(new URL('../backend/fixtures/google-hotels-snapshot.json', import.meta.url), 'utf8');
+  const displayed = await (await chat('rate-parity', '/harga-tampil ' + snapshot)).text();
+  assert.match(displayed, /Perbandingan harga tampil Google Hotels/);
+  assert.match(displayed, /Kesetaraan tarif belum diketahui/);
+  assert.match(displayed, /Website unggul/);
+
   assert.equal(calls.length, beforeParity);
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);

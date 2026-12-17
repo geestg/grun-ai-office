@@ -147,8 +147,8 @@
       "id": "rate-parity",
       "division": "distribution",
       "name": "Paritas Tarif",
-      "role": "Kesetaraan tarif",
-      "focus": "mencocokkan tarif OTA dengan booking engine menurut kamar, tamu, pajak, dan syarat tarif",
+      "role": "Paritas harga tampil",
+      "focus": "membandingkan harga tampil penjual dan Situs Resmi dari satu snapshot Google Hotels",
       "skills": [
         {
           "id": "rate-parity",
@@ -157,12 +157,12 @@
             "ota",
             "paritas",
             "tarif",
-            "booking engine"
+            "Google Hotels"
           ]
         }
       ],
       "quick": [
-        "/paritas"
+        "/harga-tampil"
       ],
       "gender": "F",
       "look": {

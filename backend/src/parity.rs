@@ -39,9 +39,15 @@ pub fn answer(request: &str) -> String {
         .trim()
         .split_once(char::is_whitespace)
         .unwrap_or((request.trim(), ""));
+    if command == "/harga-tampil" {
+        return match crate::google_hotels::replay(body) {
+            Ok(report) => report.to_string(),
+            Err(error) => format!("{UNCOMPARABLE}. {error}"),
+        };
+    }
     if command != COMMAND || body.trim().is_empty() {
         return format!(
-            "{UNCOMPARABLE}. Kirim /paritas diikuti JSON tarif OTA dan direct sesuai format README. Gunakan null untuk informasi yang belum terkonfirmasi."
+            "{UNCOMPARABLE}. Kirim /harga-tampil diikuti fixture snapshot Google Hotels. Format /paritas untuk pemeriksaan arsip tetap tersedia."
         );
     }
     match serde_json::from_str::<Pair>(body) {
@@ -212,9 +218,13 @@ fn compare(ota: &Rate, direct: &Rate) -> String {
         return output;
     }
 
-    let ota_total = i128::from(ota.stay_total_minor.expect("validated OTA total"));
-    let direct_total = i128::from(direct.stay_total_minor.expect("validated direct total"));
-    let difference = (ota_total - direct_total) * 100;
+    let (status, percent) = classify(ota.stay_total_minor.unwrap(), direct.stay_total_minor.unwrap());
+    format!("{status} · Selisih {percent:+.2}%")
+}
+
+pub(crate) fn classify(seller: u64, official: u64) -> (&'static str, f64) {
+    let direct_total = i128::from(official);
+    let difference = (i128::from(seller) - direct_total) * 100;
     let status = if difference.abs() <= direct_total * 2 {
         "Parity"
     } else if difference < 0 {
@@ -223,7 +233,7 @@ fn compare(ota: &Rate, direct: &Rate) -> String {
         "Website unggul"
     };
     let percent = difference as f64 / direct_total as f64;
-    format!("{status} · Selisih {percent:+.2}%")
+    (status, percent)
 }
 
 #[cfg(test)]
