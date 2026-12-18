@@ -39,6 +39,14 @@ pub(crate) enum Room {
 }
 
 impl Room {
+    pub(crate) fn parse(id: &str) -> Result<Self, StatusCode> {
+        match id {
+            "sales-marketing" => Ok(Self::Sales),
+            "operations-performance" => Ok(Self::Operations),
+            _ => Err(StatusCode::NOT_FOUND),
+        }
+    }
+
     pub(crate) fn id(self) -> &'static str {
         match self {
             Self::Sales => "sales-marketing",
@@ -82,11 +90,7 @@ pub(crate) fn fixture_enabled() -> bool {
 }
 
 pub(crate) fn authorize_room(room: &str, headers: &HeaderMap) -> Result<Room, StatusCode> {
-    let room = match room {
-        "sales-marketing" => Room::Sales,
-        "operations-performance" => Room::Operations,
-        _ => return Err(StatusCode::NOT_FOUND),
-    };
+    let room = Room::parse(room)?;
     let sales = env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default();
     let operations = env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default();
     authorize(room, headers, &sales, &operations)?;

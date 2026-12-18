@@ -1,0 +1,24 @@
+[
+  {
+    "level": 1,
+    "room": "sales-marketing",
+    "name": "Sales & Marketing",
+    "color": "#376957"
+  },
+  {
+    "level": 2,
+    "room": "operations-performance",
+    "name": "Operations & Performance",
+    "color": "#4f6478",
+    "character": {
+      "id": "operations-desk",
+      "name": "Operations",
+      "role": "Briefing harian · fixture sintetis",
+      "look": {
+        "skin": 2,
+        "hair": "#2b2118",
+        "style": "bun"
+      }
+    }
+  }
+]

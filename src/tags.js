@@ -1,55 +1,59 @@
 import * as THREE from 'three';
 
-// Tag nama (DOM) yang mengikuti kepala tiap karakter.
-export function createTags(stage, container) {
+// Tag nama kecil di atas kepala tiap karakter: titik status + nama. Tidak ada label ruang yang melayang.
+// buttons: { [agentId]: HTMLElement } memakai elemen yang sudah ada (mis. tombol Operations yang bisa difokus).
+export function createTags(stage, container, { buttons = {} } = {}) {
   const items = new Map();
   const v = new THREE.Vector3();
 
   for (const c of stage.office.chars) {
-    const el = document.createElement('div');
-    el.className = 'tag';
-    el.innerHTML = '<span class="s"></span><span class="n"></span><small></small><span class="st"></span>';
-    el.querySelector('.n').textContent = c.agent.name;
-    el.querySelector('small').textContent = c.agent.role;
-    container.appendChild(el);
-    const single = stage.office.chars.filter((x) => x.agent.division === c.agent.division).length === 1;
-    items.set(c.agent.id, { c, el, st: el.querySelector('.st'), last: '', single });
+    const el = buttons[c.agent.id] || document.createElement('div');
+    el.classList.add('tag');
+    el.dataset.agent = c.agent.id;
+    el.replaceChildren();
+    const dot = document.createElement('span');
+    dot.className = 's';
+    const name = document.createElement('span');
+    name.className = 'n';
+    name.textContent = c.agent.name;
+    const st = document.createElement('span');
+    st.className = 'st';
+    el.append(dot, name, st);
+    if (!buttons[c.agent.id]) container.appendChild(el);
+    items.set(c.agent.id, { c, el, st, last: '' });
   }
 
   let hoveredId = null;
   let selectedId = null;
 
+  const body = new THREE.Vector3();
+  const canvas = stage.renderer.domElement;
   stage.onFrame(() => {
-    const { w, h } = stage.size;
-    const zoom = stage.zoom;
-    const showAll = zoom >= 1.15;
-    const showHeads = zoom >= 0.5;
-
+    const rect = canvas.getBoundingClientRect();
     for (const [id, it] of items) {
       const { c, el } = it;
-      const head = c.agent.leader;
-      const single = it.single;
-      const active = c.status !== 'idle' || id === hoveredId || id === selectedId;
-      const visible = active || showAll || (showHeads && (head || single));
-
       c.headAnchor(v);
-      v.project(stage.camera);
-      const x = (v.x * 0.5 + 0.5) * w;
-      const y = (-v.y * 0.5 + 0.5) * h;
-      const inView = v.z > -1 && v.z < 1 && x > -80 && x < w + 80 && y > -40 && y < h + 40;
-
-      const state = `${visible && inView ? 1 : 0}|${c.status}|${id === selectedId ? 1 : 0}`;
+      const p = stage.project(v);
+      // titik tubuh dalam koordinat viewport: sasaran klik kanvas untuk uji E2E
+      c.root.getWorldPosition(body);
+      body.y += 0.9;
+      const q = stage.project(body);
+      el.dataset.bodyX = (rect.left + q.x).toFixed(1);
+      el.dataset.bodyY = (rect.top + q.y).toFixed(1);
+      const state = `${p.visible ? 1 : 0}|${c.status}|${id === selectedId ? 1 : 0}|${id === hoveredId ? 1 : 0}|${c.action || ''}|${c.routine}`;
       if (state !== it.last) {
         it.last = state;
-        el.classList.toggle('on', visible && inView);
+        el.dataset.action = c.action || c.routine; // mis. wave, out (berjalan), seated
+        if (c.action === 'wave' && it.action !== 'wave') el.dataset.waves = String(Number(el.dataset.waves || 0) + 1);
+        it.action = c.action;
+        el.classList.toggle('on', p.visible);
         el.classList.toggle('working', c.status === 'working');
         el.classList.toggle('done', c.status === 'done');
         el.classList.toggle('selected', id === selectedId);
-        it.st.textContent = c.status === 'working' ? 'mengetik…' : c.status === 'done' ? 'selesai' : '';
+        el.classList.toggle('hover', id === hoveredId);
+        it.st.textContent = c.status === 'working' ? 'mengetik…' : '';
       }
-      if (visible && inView) {
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-      }
+      el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
   });
 

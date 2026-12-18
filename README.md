@@ -92,9 +92,15 @@ $response.result.task
 
 Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat statusnya `TASK_STATE_INPUT_REQUIRED`, kirim `SendMessage` berikutnya dengan `message.taskId`, `message.contextId`, dan `messageId` baru. `ListTasks` mendukung filter `contextId`, `status`, `pageSize`, `historyLength`, dan `pageToken`. `A2A_PUBLIC_URL` mengatur alamat yang diumumkan oleh card, misalnya saat layanan berada di balik proxy yang diotorisasi.
 
+### Panel laporan dan chat Visual
+
+Rust melayani `GET /api/office/rooms/{room}/report` hanya dalam mode fixture sintetis. Panel dan chat Visual memerlukan kode kantor jika dikonfigurasi, serta kode Visual per ruang dalam header `X-Office-Room-Code`. Setel `GRUN_OFFICE_SALES_CODE` dan `GRUN_OFFICE_OPERATIONS_CODE` pada proses Rust uji. Keduanya harus berbeda, minimal 32 karakter ASCII tanpa spasi, dan terpisah dari kode kantor serta token Hermes. Browser menyimpan kode Visual di memori halaman. Endpoint Hermes tetap menerima bearer ruang untuk klien Hermes.
+
+Chat di panel laporan menampilkan bukti backend dan narasi secara terpisah. Status `unavailable` menandai laporan yang tidak dapat dibaca. Chat umum tetap menggunakan gerbang kantor.
+
 ### Kontrak SSE chat ruang
 
-`POST /api/chat` dengan field `room` memakai token bearer ruang tersebut serta kode akses aplikasi jika diaktifkan. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
+`POST /api/chat` dengan field `room` menerima bearer ruang untuk klien Hermes atau kode Visual per ruang untuk panel browser, serta kode akses aplikasi jika diaktifkan. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
 
 - Event pertama berisi `roomReport` dengan `room` dan `status` (`available` atau `unavailable`).
 - Jika pembacaan berhasil, event berikutnya berisi `reportEvidence` dengan `room`, `status: "available"`, dan objek `report` yang sama dengan laporan dalam konteks mock. Objek ini memuat seluruh laporan backend, termasuk teks, judul, tautan sumber, dan metadata yang tersedia. Untuk Operations, objek ini juga memuat status per sumber dan hasil turunan.
@@ -102,6 +108,10 @@ Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat status
 - Potongan narasi tetap dikirim lewat `t`, dengan `done` atau `error` sebagai event terminal. Bukti dikirim sebelum narasi dan berasal dari satu pembacaan backend. Chat umum tetap memakai event yang sudah ada.
 
 ## Pengujian dan pengembangan
+
+`npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
+
+`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Hasil browser ditulis ke folder `.e2e-visual-*`. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
 
 ```text
 npm test

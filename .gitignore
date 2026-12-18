@@ -9,3 +9,5 @@ dist/
 !.env.example
 
 /backend/target/
+
+/.e2e-visual-*/

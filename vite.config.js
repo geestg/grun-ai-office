@@ -1,8 +1,17 @@
 import { defineConfig, loadEnv } from 'vite';
-export default defineConfig(({mode}) => {
- const env = loadEnv(mode, process.cwd(), '');
- const backend = { target: `http://127.0.0.1:${env.PORT || 3001}`, changeOrigin: true };
- return { server: { host: '127.0.0.1', port: 5173, strictPort: true,
-   proxy: { '/api': backend, '/.well-known': backend } },
-   build: { outDir: 'dist', chunkSizeWarningLimit: 900 } };
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const target = env.GRUN_BACKEND_URL || `http://127.0.0.1:${env.PORT || 3001}`;
+  const backend = { target, changeOrigin: true };
+  return {
+    server: {
+      host: '127.0.0.1',
+      port: 5173,
+      strictPort: true,
+      proxy: { '/api': backend, '/.well-known': backend },
+    },
+    optimizeDeps: { include: ['three'] },
+    build: { outDir: 'dist', chunkSizeWarningLimit: 900 },
+  };
 });

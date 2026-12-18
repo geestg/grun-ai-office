@@ -45,13 +45,22 @@ export async function fetchConfig() {
 
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
-export async function streamChat(agentId, messages, { onText, onTask, signal, taskId }) {
+export async function streamChat(agentId, messages, {
+  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room, roomCode,
+}) {
+  const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
+  const body = { agentId, messages, taskId };
+  if (room) {
+    headers['x-office-room-code'] = roomCode;
+    body.room = room;
+    delete body.taskId;
+  }
   let res;
   try {
     res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-access-code': getCode() },
-      body: JSON.stringify({ agentId, messages, taskId }),
+      headers,
+      body: JSON.stringify(body),
       signal,
     });
   } catch (e) {
@@ -84,7 +93,11 @@ export async function streamChat(agentId, messages, { onText, onTask, signal, ta
       if (!raw.startsWith('data:')) continue;
       let evt;
       try { evt = JSON.parse(raw.slice(5).trim()); } catch { continue; }
-      if (evt.task) onTask(evt.task);
+      if (evt.task) onTask?.(evt.task);
+      if (room && evt.roomReport?.room === room) onRoomReport?.(evt.roomReport);
+      if (room && evt.reportEvidence?.room === room && evt.reportEvidence.report?.room === room) {
+        onReportEvidence?.(evt.reportEvidence);
+      }
       if (evt.error) throw new Error(evt.error);
       if (evt.done) completed = true;
       if (evt.t) {

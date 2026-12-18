@@ -1,45 +1,52 @@
 import * as THREE from 'three';
 import { buildOffice } from './office.js';
+import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale, signCorners } from './layout.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// Kamera isometrik (orthographic) dengan gerak yang di-damp supaya halus.
-const CAM_DIR = new THREE.Vector3(1, 0.82, 1).normalize();
-const CAM_DIST = 70;
-const SIN_ELEV = CAM_DIR.y; // sudut elevasi: y komponen dari arah ternormalisasi
-const VIEW_H = 11; // setengah tinggi frustum pada zoom = 1
+// Kamera isometrik (orthographic) untuk satu ruang kantor. Saat dibuka, seluruh ruang dipaskan ke kanvas;
+// geser dan scroll tetap bisa, dan kanvas yang berubah ukuran (panel kanan dibuka/ditutup) memaskan ulang.
+const CAM_DIR = new THREE.Vector3(...DIR);
+const RIGHT = new THREE.Vector3(...SCREEN_RIGHT);
+const UP = new THREE.Vector3(...SCREEN_UP);
+const CAM_DIST = 160;
 
-export function createStage(canvas) {
+export function createStage(canvas, { ops = null } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   const small = Math.min(window.innerWidth, window.innerHeight) < 600;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // WebGL tanpa GPU (SwiftShader/llvmpipe, mis. laptop tanpa akselerasi atau browser headless): piksel 1:1 dan
+  // peta bayangan lebih kecil supaya animasi tetap lancar. Dengan GPU biasa tampilan tidak berubah.
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const software = /swiftshader|llvmpipe|software/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ''));
+  renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
+  canvas.dataset.renderer = software ? 'software' : 'gpu';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -50, 400);
+  const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, -50, 600);
 
-  // ---------- cahaya ----------
   scene.add(new THREE.HemisphereLight('#ffffff', '#b8c4d8', 1.55));
   const sun = new THREE.DirectionalLight('#fff6e8', 2.1);
   sun.position.set(14, 46, 30);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  const shadowSize = small || software ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const sc = sun.shadow.camera;
-  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140;
+  sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 140;
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.03;
   scene.add(sun);
 
-  // ---------- kantor ----------
-  const office = buildOffice(scene);
-  const { bounds } = office;
-  const centerX = (bounds.minX + bounds.maxX) / 2;
-  const centerZ = (bounds.minZ + bounds.maxZ) / 2;
-  const diagonal = ((bounds.maxX - bounds.minX) + (bounds.maxZ - bounds.minZ)) / (2 * Math.SQRT2);
+  const office = buildOffice(scene, ops);
+  const b = office.bounds;
+  // Bentang layar ruang: alas, dinding, dan ruang untuk tag nama di atas kepala.
+  const ext = boxExt({ minX: b.minX - 1.4, maxX: b.maxX + 1.4, minZ: b.minZ - 1.4, maxZ: b.maxZ + 1.4, y0: -0.6, y1: b.wallH + 0.6 });
+  const center = { x: (ext.minX + ext.maxX) / 2, y: (ext.minY + ext.maxY) / 2 };
 
-  // cincin penanda karyawan terpilih
+  // cincin penanda karakter terpilih
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.62, 0.82, 40),
     new THREE.MeshBasicMaterial({ color: '#4f7cff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
@@ -51,88 +58,48 @@ export function createStage(canvas) {
   let ringTarget = null;
   const ringPos = new THREE.Vector3();
 
-  // ---------- state kamera ----------
-  const cam = {
-    target: new THREE.Vector3(centerX, 0, centerZ),
-    goal: new THREE.Vector3(centerX, 0, centerZ),
-    zoom: 0.3,
-    goalZoom: 0.5,
-    fit: 0.5,
-    min: 0.45,
-    max: 3,
-    inset: { x: 0, y: 0 },
-    insetGoal: { x: 0, y: 0 },
-  };
-
-  let W = 1;
-  let H = 1;
+  // (x, y): pusat pandangan di bidang layar (unit dunia); scale: piksel per unit dunia.
+  const cam = { x: center.x, y: center.y, gx: center.x, gy: center.y, scale: 1, goalScale: 1, fit: 1 };
+  let W = 0;
+  let H = 0;
+  function fitRoom(instant = false) {
+    cam.fit = fitScale(ext, W, H, Math.min(24, W * 0.03));
+    cam.gx = center.x;
+    cam.gy = center.y;
+    cam.goalScale = cam.fit;
+    if (instant) { cam.x = cam.gx; cam.y = cam.gy; cam.scale = cam.fit; }
+  }
   const resize = () => {
-    W = canvas.clientWidth || window.innerWidth;
-    H = canvas.clientHeight || window.innerHeight;
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (w === W && h === H) return;
+    const first = W === 0;
+    W = w; H = h;
     renderer.setSize(W, H, false);
-    const aspect = W / H;
-    // zoom agar seluruh kantor muat
-    cam.fit = Math.min(VIEW_H / (diagonal * SIN_ELEV + 5), (VIEW_H * aspect) / (diagonal + 2));
-    cam.min = cam.fit * 0.92;
-    cam.goalZoom = clamp(cam.goalZoom, cam.min, cam.max);
+    fitRoom(!first);
+    if (first) { cam.scale = cam.fit * 0.8; cam.x = cam.gx; cam.y = cam.gy; } // intro: zoom-in halus
   };
   resize();
-  window.addEventListener('resize', resize);
-  cam.zoom = cam.fit * 0.55; // intro: zoom-in halus
-  cam.goalZoom = cam.fit;
-
-  const flatFwd = new THREE.Vector3(-CAM_DIR.x, 0, -CAM_DIR.z).normalize();
-  const right = new THREE.Vector3().crossVectors(flatFwd, new THREE.Vector3(0, 1, 0)).normalize();
-
-  const clampTarget = (v) => {
-    v.x = clamp(v.x, bounds.minX - 2, bounds.maxX + 2);
-    v.z = clamp(v.z, bounds.minZ - 2, bounds.maxZ + 2);
-  };
+  new ResizeObserver(resize).observe(canvas);
 
   function applyCamera() {
-    const aspect = W / H;
-    const h = VIEW_H / cam.zoom;
-    const hw = h * aspect;
-    // geser frustum agar titik fokus tampil di tengah area yang tidak tertutup panel
-    const sx = (cam.inset.x * hw) / W;
-    const sy = (cam.inset.y * h) / H;
-    camera.left = -hw + sx;
-    camera.right = hw + sx;
-    camera.top = h - sy;
-    camera.bottom = -h - sy;
-    camera.position.copy(cam.target).addScaledVector(CAM_DIR, CAM_DIST);
-    camera.lookAt(cam.target);
+    const hw = W / 2 / cam.scale;
+    const hh = H / 2 / cam.scale;
+    camera.left = -hw; camera.right = hw; camera.top = hh; camera.bottom = -hh;
+    const target = new THREE.Vector3().addScaledVector(RIGHT, cam.x).addScaledVector(UP, cam.y);
+    camera.position.copy(target).addScaledVector(CAM_DIR, CAM_DIST);
+    camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
-  // ---------- API fokus ----------
-  const zoomFor = {
-    overview: () => cam.fit,
-    room: () => clamp(Math.min(VIEW_H / 8.6, (VIEW_H * (W / H)) / 12.2), cam.min, cam.max),
-    agent: () => clamp(Math.min(VIEW_H / 5.2, (VIEW_H * (W / H)) / 6.5), cam.min, cam.max),
-  };
-
-  function focus(kind, x = 0, z = 0) {
-    cam.goal.set(kind === 'overview' ? centerX : x, 0, kind === 'overview' ? centerZ : z);
-    clampTarget(cam.goal);
-    cam.goalZoom = zoomFor[kind]();
-  }
-
-  function setInset(x, y) {
-    cam.insetGoal.x = x;
-    cam.insetGoal.y = y;
-  }
-
-  // ---------- input: geser, zoom, klik ----------
+  // ---------- input: geser, zoom, klik, hover ----------
   const pointers = new Map();
   let drag = null;
   let pinch = null;
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const listeners = { click: [], hover: [] };
-
-  const unitsPerPx = () => (2 * (VIEW_H / cam.zoom)) / H;
 
   function pick(cx, cy) {
     const r = canvas.getBoundingClientRect();
@@ -141,27 +108,28 @@ export function createStage(canvas) {
     const hits = ray.intersectObjects(office.pickables, false);
     return hits.length ? hits[0].object.userData.agentId : null;
   }
+  const clampGoal = () => {
+    cam.gx = clamp(cam.gx, ext.minX, ext.maxX);
+    cam.gy = clamp(cam.gy, ext.minY, ext.maxY);
+  };
 
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, t: performance.now() };
+      drag = { lx: e.clientX, ly: e.clientY, moved: 0, t: performance.now() };
     } else if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.goalZoom };
+      const [a, c] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - c.x, a.y - c.y), s: cam.goalScale };
       drag = null;
     }
   });
-
   canvas.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (p) { p.x = e.clientX; p.y = e.clientY; }
-
     if (pinch && pointers.size >= 2) {
-      const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      cam.goalZoom = clamp(pinch.z * (d / pinch.d), cam.min, cam.max);
+      const [a, c] = [...pointers.values()];
+      cam.goalScale = clamp(pinch.s * (Math.hypot(a.x - c.x, a.y - c.y) / pinch.d), cam.fit * 0.85, cam.fit * 4);
       return;
     }
     if (drag && pointers.size === 1) {
@@ -172,10 +140,9 @@ export function createStage(canvas) {
       drag.moved += Math.abs(dx) + Math.abs(dy);
       if (drag.moved > 6) {
         canvas.classList.add('grab');
-        const u = unitsPerPx();
-        cam.goal.addScaledVector(right, -dx * u);
-        cam.goal.addScaledVector(flatFwd, (dy * u) / SIN_ELEV);
-        clampTarget(cam.goal);
+        cam.gx -= dx / cam.scale;
+        cam.gy += dy / cam.scale;
+        clampGoal();
       }
       return;
     }
@@ -185,7 +152,6 @@ export function createStage(canvas) {
       listeners.hover.forEach((fn) => fn(id));
     }
   });
-
   const endPointer = (e) => {
     const was = drag;
     pointers.delete(e.pointerId);
@@ -202,46 +168,33 @@ export function createStage(canvas) {
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('pointerleave', () => listeners.hover.forEach((fn) => fn(null)));
-
-  canvas.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      const unit = e.deltaMode === 1 ? 16 : 1;
-      const f = Math.exp(-e.deltaY * unit * 0.0016);
-      cam.goalZoom = clamp(cam.goalZoom * f, cam.min, cam.max);
-    },
-    { passive: false },
-  );
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : 1;
+    cam.goalScale = clamp(cam.goalScale * Math.exp(-e.deltaY * unit * 0.0016), cam.fit * 0.85, cam.fit * 4);
+  }, { passive: false });
 
   // ---------- loop ----------
   const clock = new THREE.Clock();
   const frameHooks = [];
   let elapsed = 0;
   let frames = 0;
-
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
-
-    cam.target.x = damp(cam.target.x, cam.goal.x, 5.5, dt);
-    cam.target.z = damp(cam.target.z, cam.goal.z, 5.5, dt);
-    cam.zoom = damp(cam.zoom, cam.goalZoom, 5, dt);
-    cam.inset.x = damp(cam.inset.x, cam.insetGoal.x, 6, dt);
-    cam.inset.y = damp(cam.inset.y, cam.insetGoal.y, 6, dt);
-
+    cam.x = damp(cam.x, cam.gx, 5.5, dt);
+    cam.y = damp(cam.y, cam.gy, 5.5, dt);
+    cam.scale = damp(cam.scale, cam.goalScale, 5, dt);
     office.update(dt, elapsed);
-
     if (ringTarget) {
       ring.visible = true;
       ringTarget.root.getWorldPosition(ringPos);
-      ring.position.set(ringPos.x, 0.14, ringPos.z);
+      ring.position.set(ringPos.x, ringPos.y + 0.04, ringPos.z);
       const s = 1 + Math.sin(elapsed * 3.2) * 0.07;
       ring.scale.set(s, s, s);
     } else {
       ring.visible = false;
     }
-
     applyCamera();
     renderer.render(scene, camera);
     frameHooks.forEach((fn) => fn(dt, elapsed));
@@ -251,16 +204,36 @@ export function createStage(canvas) {
   applyCamera();
   requestAnimationFrame(frame);
 
+  const projected = new THREE.Vector3();
+  const project = (v) => {
+    projected.copy(v).project(camera);
+    const x = (projected.x * 0.5 + 0.5) * W;
+    const y = (-projected.y * 0.5 + 0.5) * H;
+    return { x, y, visible: x > -60 && x < W + 60 && y > -40 && y < H + 40 };
+  };
   return {
     office,
     camera,
     renderer,
     get size() { return { w: W, h: H }; },
-    get zoom() { return cam.zoom; },
+    get scale() { return cam.scale; },
     get frames() { return frames; },
-    focus,
-    setInset,
     pick,
+    project,
+    reset: () => fitRoom(),
+    // Kotak layar (px kanvas) dari sudut lantai dan puncak dinding ruang: dipakai uji "ruang terlihat utuh".
+    roomBox() {
+      const pts = [];
+      for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [0, b.wallH]) pts.push(project(new THREE.Vector3(x, y, z)));
+      return { l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)), w: W, h: H };
+    },
+    // Kotak layar (px kanvas) pelat papan nama tiap zona: dipakai uji "papan tidak tertutup tag nama".
+    signBoxes() {
+      return office.plan.zones.map((z) => {
+        const pts = signCorners(z.sign).map(([x, y, zz]) => project(new THREE.Vector3(x, y, zz)));
+        return { id: z.id, l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)) };
+      });
+    },
     setRing(char, color) {
       ringTarget = char;
       if (char) ring.material.color.set(color);
