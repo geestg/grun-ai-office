@@ -1,0 +1,5 @@
+token Ops ditemukan: True
+2026-12-14 11:18:57 WITA
+Ops   -> operations-performance   200  {'report': 'Prioritas demo: periksa kesiapan kamar. Belum ada data operasional langsung.', 'room': 'operations-performance', 'source': 'Fixture sintetis', 'title': 'Morning Board demo'}
+Ops   -> sales-marketing          401  ditolak
+none  -> operations-performance   401  {'error': 'Unauthorized'}

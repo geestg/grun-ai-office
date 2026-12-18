@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Launcher Hermes Operations & Performance (port 9121) sesuai README.
+set -euo pipefail
+. "$HOME/grun-ops/env.sh"
+cd "$HOME/src/grun-ai-office"
+exec bash hermes/launch.sh "$HOME/src/hermes-agent" "$HOME/.local/share/grun-hermes" operations-performance
