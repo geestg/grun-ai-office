@@ -1,4 +1,4 @@
-use crate::{company_drive::CompanyDrive, reporting};
+use crate::{company_drive::CompanyDrive, reporting, sales_production};
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json,
@@ -74,8 +74,16 @@ impl Room {
 
     fn read_fixture(self, fixture_on: bool, operations_bundled: &str) -> Result<Value, StatusCode> {
         match self {
-            Self::Sales => serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
+            Self::Sales => {
+                let mut report: Value =
+                    serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
+                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                let original = report["report"].as_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+                let booking_pace = sales_production::fixture_report()
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                report["report"] = json!(format!("{original}\n\n{booking_pace}"));
+                Ok(report)
+            }
             Self::Operations => operations_report(
                 fixture_on,
                 env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(),
