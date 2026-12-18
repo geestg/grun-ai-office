@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -278,7 +278,18 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const salesFixture = JSON.parse(await readFile(
     new URL('../backend/fixtures/hermes-sales-report.json', import.meta.url), 'utf8',
   ));
-  assert.deepEqual(sales.context, { room: salesRoom, status: 'available', report: salesFixture });
+  const salesReport = sales.context.report;
+  assert.deepEqual(sales.context, {
+    room: salesRoom, status: 'available', report: { ...salesFixture, report: salesReport.report },
+  });
+  assert.ok(salesReport.report.startsWith(salesFixture.report + '\n\n'));
+  const pace = salesReport.report.slice(salesFixture.report.length + 2);
+  assert.match(pace, /Sales Production & Booking Pace \(sintetis\)/);
+  assert.match(pace, /Uluwatu — parsial; hari berjalan/);
+  assert.match(pace, /Canggu — lengkap untuk snapshot/);
+  assert.match(pace, /Ubud — kosong; data belum tersedia/);
+  assert.match(pace, /pickup 1 hari/);
+  assert.match(pace, /Room Revenue Finance berdasarkan tanggal posting tidak tersedia/);
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
 
@@ -290,7 +301,16 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const panelSales = await officeReport(salesRoom, visualSales);
   assert.equal(panelSales.status, 200);
   assert.equal(panelSales.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await panelSales.json(), salesFixture);
+  assert.deepEqual(await panelSales.json(), salesReport);
+  const mcp = spawnSync(process.env.PYTHON ?? 'python3', ['-B', 'hermes/report_mcp.py'], {
+    env: { ...process.env, GRUN_HERMES_ROOM: salesRoom, GRUN_HERMES_ROOM_TOKEN: salesToken, GRUN_HERMES_RUST_URL: base },
+    input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_room_report' } }) + '\n',
+    encoding: 'utf8',
+  });
+  assert.equal(mcp.status, 0, mcp.error?.message);
+  const mcpResult = JSON.parse(mcp.stdout).result;
+  assert.ok(!mcpResult.isError);
+  assert.deepEqual(JSON.parse(mcpResult.content[0].text), salesReport);
   for (const [room, code] of [[salesRoom, ''], [opsRoom, visualSales], [salesRoom, visualOps], [salesRoom, salesToken]]) {
     assert.equal((await officeReport(room, code)).status, 401);
   }
