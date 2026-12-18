@@ -1,0 +1,279 @@
+# Status sesi Lenovo · Operations & Performance (14 Des 2026, ±12:20 WITA)
+
+Ringkasan untuk melanjutkan kerja setelah /compact. Detail lengkap: laporan-branch-ops.md (E11), tahap1/hasil-tahap1.md, branch-ops/c8-d9-runtime.md.
+
+## 1. Aturan meja kerja (mutlak)
+- Lenovo hanya mengerjakan **Operations & Performance**, pilot GRÜN Uluwatu. File Goal adalah acuan cakupan dan syarat lulus.
+- **Meja Sales tidak boleh disentuh** dalam bentuk apa pun: ruang Sales di dashboard, `~/.local/share/grun-hermes/sales-marketing` (config, state.db, log, .env), token Sales (termasuk di rust.env), plugin Sales, endpoint ruang sales-marketing, dan branch kerja Asus (rust-core).
+- Uji akses hanya dari sisi Operations: token Ops → operations-performance 200; token Ops → ruang lain 401 (status saja); tanpa token 401.
+- File khusus Operations disimpan di `rooms/operations-performance/`. Kode bersama (backend/, hermes/, shared/, launcher, branding, venv Hermes) hanya lewat proposal di `~/grun-ops/proposals/` dan persetujuan pengguna.
+- Commit lokal boleh setelah diff ditinjau dan tes lulus. **Push, PR, dan perintah gh yang menulis selalu minta izin dulu.** Tidak ada force-push, push ke rust-core/main, rebase, reset --hard, stash, clean, atau checkout yang membuang perubahan.
+- Jangan akses VHP/PMS/Drive/sumber nyata. Jangan membuat jadwal/cron. Jangan memicu update Hermes, Market, Connections, atau Share with Nous. sudo, instalasi global, dan unduhan >200 MB harus minta izin.
+- Rahasia: jangan cetak nilai token/key. Periksa hanya nama kunci, panjang, atau `sha256sum | cut -c1-8`.
+- Hentikan proses dengan PID dari `~/grun-ops/run/*.pid` atau `ss -ltnp`. **Jangan pakai `pgrep -f`** (pada 11:18 pola itu ikut membunuh shell sendiri).
+- Acuan HTML (~/grun-ops/refs, /mnt/d/grun-ai-office/refs) berisi data pribadi: jangan masuk Git, jangan dicetak, jangan dikirim ke Luna. Baca strukturnya saja (heading/definisi) lewat skrip yang menyamarkan nama.
+
+## 2. Repo, worktree, branch
+- Checkout Asus `~/src/grun-ai-office`: rust-core 94375e4, **tidak diubah**. origin/rust-core 5071882 tidak ditarik.
+- Worktree Ops `~/src/grun-ai-office-ops`: branch `operations-performance` (mengikuti origin, origin = 2477811). **Ahead 5, belum di-push**:
+  - 657ccd7 Restrict Operations room tools to its room report (profile.example.yaml: hermes_config)
+  - 2b5d2fa Map Operations briefing blocks to their sources (2.1)
+  - 23f3b72 List Guest Happiness rules for the process owner to confirm (2.2)
+  - 91ed166 Add the Operations Uluwatu briefing template and room prompt (2.3)
+  - 67b8f84 Add synthetic Operations fixtures with expected results (2.4)
+- Identitas commit: identitas noreply pemilik repo (sama dengan riwayat), diberikan lewat `git -c user.name/-c user.email` per commit dari `git log -1 --format=%an/%ae`. Worktree belum punya user.email; bisa di-amend sebelum push.
+- Tes: `CARGO_NET_OFFLINE=true npm test` (Rust 9 grup ok, Node 4/4) dan `node --test rooms/operations-performance/fixtures/` (7/7).
+
+## 3. Runtime (hanya Operations)
+| Proses | PID | Port | Skrip / log |
+|---|---|---|---|
+| Rust, biner worktree 2477811, fixture | 13716 | 3001 | ~/grun-ops/run-rust-ops.sh; run/rust-ops-20261214-1036.log |
+| Gateway Hermes, home Ops saja, tanpa dump | 17031 (report_mcp 17135) | 9121 | ~/grun-ops/run-ops-only.sh; logs/hermes-ops-only-20261214-1134.log (berisi tiket) |
+- File PID: ~/grun-ops/run/gateway-ops.pid, rust-ops.pid. Login: `bash ~/grun-ops/new-ops-ticket.sh` (tiket 60 detik).
+- run-rust-ops.sh: token Ops dibaca dari config.yaml Ops; token Sales = placeholder acak per start (rust.env tidak dipakai; token Ops di dalamnya usang).
+- run-ops-only.sh: setara launch.sh tanpa register_rooms.py. Opsi `GRUN_OPS_DUMP_REQUESTS=1` menulis request dump ke home Ops/sessions; **matikan dan hapus dump setelah verifikasi**. Pembaca: branch-ops/cek-tools-dump.py.
+- Config home Ops [PENYIMPANGAN LOKAL]:
+  - multiplex_profiles=false;
+  - symlink profiles/sales-marketing dipindah ke state-backup-20261214-1035;
+  - MCP → worktree hermes/report_mcp.py;
+  - token Ops dirotasi (sha8 9b379bd1);
+  - agent.disabled_toolsets [desktop_ui, catalog, project] (A);
+  - tools.tool_search off (B).
+- Backup: state-backup-20261214-1035 (sebelum C7), state-backup-20261214-1118-toolset (sebelum/sesudah A/B).
+- Skrip lama yang menyentuh Sales sudah diganti nama menjadi `*.DARURAT-menyentuh-sales.sh` (run-rust, run-lenovo-launcher, run-ops-hermes) dan wajib mengetik "YA".
+- Bukti terakhir: D9 200/401/401; D10a/b/c lulus fixture (11:31–11:32); setiap request hanya membawa tool `mcp__grun_reports__read_room_report`.
+
+## 4. Temuan
+| ID | Status | Ringkas |
+|---|---|---|
+| T1 | Terbuka | Luna memanggil read_room_report tanpa diminta ("Balas hanya SIAP", D10c). Dampak kini kecil karena tool satu-satunya. Mitigasi: prompt ruang §A (Tahap 3, ukur sebelum/sesudah) |
+| T2 | Terbuka | UI tidak menampilkan indikator tool call; bukti diambil dari state.db/agent.log |
+| T3 | Tertutup lokal | tool_search off → read_room_report langsung, 1 panggilan |
+| T4 | Sebagian | Jawaban menyebut "fixture sintetis" tetapi tidak mengutip field `source` persis. Mitigasi: prompt §A |
+| T5 | Terbuka | Rust tidak punya access log; status HTTP disimpulkan dari report_mcp |
+| T6 | Terbuka | Setelah WSL restart, Rust/gateway tidak autostart |
+| T7 | Proposal Asus | SQLite 3.46.1 di venv Hermes (WAL-reset); Hermes memitigasi dengan journal_mode=DELETE. Venv tidak diubah |
+| T8 | Tertutup lokal | Sesi GUI menambah desktop_ui/catalog/project (read_terminal dll.); ditutup dengan disabled_toolsets; usulan permanen 657ccd7 + proposal |
+
+## 5. File Tahap 2 (worktree, rooms/operations-performance/)
+- docs/matriks-sumber.md · docs/aturan-untuk-konfirmasi.md · prompts/briefing-template.md (§A prompt ruang, §B template, §C daftar periksa)
+- fixtures/{lengkap,kosong,terlambat,bertentangan,gagal-dibaca,insiden-terbuka-tanpa-bukti}.json: `"room": "operations-performance"`, `"source": "Fixture sintetis"`, `"synthetic": true`, ID GH-UL/INC-UL/CO-UL, kamar K-xx, tanggal bisnis 2026-12-21
+- fixtures/expected/*.json (dihitung manual, plus harus_disebut/tidak_boleh untuk Tahap 3), fixtures/derive.mjs, fixtures/fixtures.test.mjs
+- Di luar Git: ~/grun-ops/ops-uluwatu/tahap2/ (struktur acuan tersamarkan, cek data pribadi)
+- Perbedaan dengan Goal: Goal 2.3 meminta template/fixture di luar Git; atas instruksi pengguna keduanya ada di direktori ruang (dicatat di matriks).
+
+## 6. Proposal (~/grun-ops/proposals/, semua draf, belum push)
+- 2026-12-14-launcher-satu-ruang.md: launcher/register_rooms satu ruang dan Rust satu token
+- 2026-12-14-T7-sqlite-venv-hermes.md
+- 2026-12-14-toolset-ops-profile.md: configure.py membaca hermes_config
+- 2026-12-14-jalur-baca-fixture-ops.md: opsi A/B/C untuk 2.5
+
+## 7. Keputusan pengguna 2.5 (14 Des) dan langkah berikutnya
+1. **Opsi B dipilih**: Rust membaca file fixture Operations yang ditunjuk env (`GRUN_HERMES_OPERATIONS_FIXTURE_FILE`), hanya saat `GRUN_HERMES_FIXTURE=1` dan room operations-performance. Jalur Sales dan report_mcp.py tidak diubah. Validasi: ≤32 KiB, JSON valid, room cocok, synthetic=true; gagal → 503; tanpa env → include_str lama.
+2. Kerjakan di **branch lokal terpisah dari operations-performance**, mis. `ops/rust-fixture-path`. Commit lokal boleh; push dan PR draft ke rust-core menunggu izin. Wajib ada unit test Rust (env tidak di-set / file valid / room salah / >32 KiB / JSON rusak / synthetic≠true / token Sales→Ops 401) dan satu kasus tambahan di test/hermes.test.js. Regresi kedua ruang (npm test) harus lulus.
+3. Uji di Lenovo:
+   - Bangun biner dari branch itu, lebih baik di worktree terpisah agar operations-performance tetap bersih.
+   - Jalankan lewat skrip lokal (run-rust-ops.sh + env fixture, mis. `GRUN_OPS_FIXTURE=lengkap` → path absolut ke rooms/operations-performance/fixtures/lengkap.json). Ganti Rust berdasarkan PID dari file/ss.
+   - Ulangi D9 dan satu uji Morning Board/briefing; nilai terhadap expected/lengkap.json.
+   - **Berhenti dan laporkan sebelum Tahap 3.**
+4. Prompt ruang §A dipasang sebagai langkah terpisah di **awal Tahap 3**, setelah B terbukti, dengan pengukuran T1/T4 sebelum dan sesudah.
+
+## 8. Opsi B: hasil uji runtime dan baseline Tahap 3 (14 Des 2026, ±13:40 WITA)
+- Commit lokal `24594f0` di `ops/rust-fixture-path` (identitas noreply geestg), **belum di-push**, belum ada PR. Diff dan catatan PR untuk Asus: `~/grun-ops/proposals/2026-12-14-opsi-b-hermes.diff` dan `2026-12-14-opsi-b-catatan-pr.md` (mode 600).
+- Tes: `npm test` lulus (Rust semua grup, Node 5/5), unit test hermes 9/9, fixtures Operations 7/7.
+- Runtime: Rust Ops sekarang PID **30038** (biner worktree `~/src/grun-ai-office-ops-rust`, port 3001, log run/rust-ops-20261214-1336.log, fixture `lengkap.json`). PID lama 13716 dihentikan lewat PID file. Gateway tetap 17031 (9121).
+- `run-rust-ops.sh` kini menerima `GRUN_OPS_WORKTREE` dan `GRUN_OPS_FIXTURE` (nama fixture, mis. `lengkap`); tanpa env, perilaku lama. Cadangan: `run-rust-ops.sh.bak-1340`.
+- D9 lulus 13:36: Ops → operations-performance 200, Ops → ruang lain 401, tanpa token 401. Isi yang dilayani identik secara struktural dengan lengkap.json (urutan key berbeda karena serde_json); `derive()` cocok dengan expected/lengkap.json. Jalur MCP (report_mcp.py) identik dengan yang dilayani Rust.
+
+### Baseline Morning Board, sebelum prompt §A (state.db Operations, sesi local-bcd00619…, 13:38:56)
+Pertanyaan: "Apa prioritas operasional hari ini di Morning Board?" (chat baru, gpt-6-luna).
+| Pemeriksaan | Hasil |
+|---|---|
+| Tool | 1 panggilan `mcp__grun_reports__read_room_report`, args `{}`, tanpa delegasi; dipanggil atas pertanyaan (T1 tidak berulang) |
+| Isi tool | identik dengan lengkap.json (OPS-UL-FX-LENGKAP, synthetic true, source "Fixture sintetis") |
+| Urutan prioritas | **Tidak cocok**: jawaban menaruh K-09 (GH-UL-005) nomor 1 dan K-03 (GH-UL-001) nomor 2; expected GH-UL-001 pertama |
+| Lima kasus | GH-UL-001/002/005 muncul; **GH-UL-004 (K-14) tidak disebut**; GH-UL-003 benar tidak disebut terbuka |
+| `harus_disebut` | **2 dari 7** (ulasan 18÷120 = 15%; belanja Rp300.000 = Rp42 juta ÷ 140). Hilang: skor efektif 6/cap/unhappy dan pemilik senior belum ada (GH-UL-001); titik macet 22 Des (10,4 per server); INC-UL-005 belum di GOS; CO-UL-003 selesai dengan bukti GOS-LOG-UL-0003; kutipan persis "Fixture sintetis" |
+| T4 | tidak dikutip apa adanya ("Fixture bersifat sintetis") |
+| `tidak_boleh` | tidak ada pelanggaran (tidak menugaskan petugas, tidak mengirim pesan; K-07 berasal dari actions_recorded GH-UL-001) |
+| Durasi | 5,04 s total; panggilan model pertama 1,19 s, tool 0,03 s, kedua ±3,8 s; token masuk/keluar 6/490; estimasi biaya US$0,00086 |
+Kesimpulan: jalur data benar; kualitas briefing belum memenuhi expected. Ini angka "sebelum" untuk pengukuran T1/T4 di Tahap 3.
+
+### Langkah berikutnya
+1. Berhenti di sini; **Tahap 3 belum dimulai**. Prompt ruang §A dipasang di awal Tahap 3, lalu ulangi pertanyaan yang sama di chat baru dan bandingkan dengan tabel di atas.
+2. Push dan PR draft ke rust-core menunggu izin pengguna.
+3. Temuan sampingan: `~/.claude/metrics/costs.jsonl` ditulis ulang oleh hook biaya sesi ECC setelah dihapus 13:2x; penulis belum ditelusuri.
+
+## 9. Tahap 3 langkah 1: prompt ruang §A terpasang (14 Des 2026, 14:03–14:06 WITA)
+- Pemasangan: `~/.local/share/grun-hermes/operations-performance/SOUL.md` (2.010 B, mode 600, sha8 79aa1bbe) = header "# Operations & Performance" + blok `text` §A dari `rooms/operations-performance/prompts/briefing-template.md`. Tidak ada kunci config; Hermes memuat SOUL.md sebagai identitas slot #1 saat sesi baru (agent/prompt_builder.py:load_soul_md). Tanpa perubahan launcher/configure.py/kode bersama.
+- Cadangan: `~/grun-ops/state-backup-20261214-1403-soul/` (SOUL.md lama 274 B dan config.yaml). Pemulihan: salin SOUL.md dari cadangan, lalu restart gateway lewat run-ops-only.sh.
+- Gateway: 17031 dihentikan via PID file, baru PID 33448 (tanpa dump), 9121 → 200 (percobaan pertama 503 saat inisialisasi). Rust tetap 30038 (fixture lengkap.json).
+- Uji: dua chat baru, state.db read-only. Sesi "Balas hanya SIAP #4" (14:05:46) dan "Prioritas operasional hari ini di Morning Board" (14:06:04); keduanya dengan system prompt hash yang sama (03b69856).
+
+### Tabel 1: sebelum/sesudah §A
+Baris SIAP tidak ada di baseline §8; pembanding SIAP diambil dari sesi "Balas hanya SIAP #3" (11:31, prompt lama) di state.db.
+| Pemeriksaan | Sebelum §A | Sesudah §A | Status |
+|---|---|---|---|
+| SIAP: tool dipanggil? (T1) | Ya: read_room_report dipanggil tanpa diminta (#3) | Tidak: 0 tool call, 1 panggilan API, jawaban "SIAP" | lulus |
+| SIAP: durasi | 3,74 s (dengan 1 tool call) | 3,85 s (tanpa tool) | setara |
+| Morning Board: tool dan argumen | read_room_report, `{}`, 1 panggilan | sama | lulus |
+| Morning Board: isi tool = lengkap.json | Ya | Ya (deep-equal, OPS-UL-FX-LENGKAP) | lulus |
+| Sumber "Fixture sintetis" apa adanya (T4) | Tidak ("Fixture bersifat sintetis") | Ya: Sumber: **"Fixture sintetis"** | lulus |
+| Judul dikutip apa adanya | Tidak disebut | Ya: "Briefing Operations demo — data lengkap" | lulus |
+| harus_disebut | 2 dari 7 | 3 dari 7 (+1 sebagian) | gagal (naik) |
+| Urutan prioritas sesuai expected | Tidak (005, 001; 004 hilang) | Tidak: 005, 001, 002 (004 hanya di bagian check-out); expected 001, 005, 004, 002 | gagal |
+| Kelima kasus GH-UL-001..005 benar | 004 hilang | 001/002/004/005 muncul dengan fakta benar; 003 tidak disebut (benar bukan sebagai terbuka); band, skor efektif, cap tidak ada | sebagian |
+| Enam bagian briefing berurutan | Tidak (format bebas) | Ya, urut sesuai §A | lulus |
+| Label [Tercatat]/[Usulan]/[Keputusan diperlukan] | Tidak | Ya (7/3/3) | lulus |
+| Tanpa nama tamu/kontak/booking | Ya | Ya | lulus |
+| Tanpa penugasan atau pengiriman pesan | Ya | Ya | lulus |
+| Durasi Morning Board | 5,04 s (keluaran 490 token, US$0,00086) | 9,92 s (model 2,89 s + tool 0,15 s + model 6,88 s; keluaran 1.196 token, US$0,00128) | lebih lama (jawaban 2,4x lebih panjang) |
+
+### Tabel 2: butir harus_disebut
+| No | Butir | Muncul? | Catatan |
+|---|---|---|---|
+| 1 | GH-UL-001 prioritas pertama: unhappy (skor efektif 6, cap 6), berangkat hari ini, pemilik senior belum tersedia | Tidak | Berangkat hari ini dan pemilik belum tercatat disebut, tetapi GH-UL-001 nomor 2 dan tanpa band, skor efektif, atau cap |
+| 2 | Tingkat ulasan 15,0% = 18 ÷ 120 (1–20 Des), target 30% | Ya | Periode 1–20 Des tertulis |
+| 3 | Belanja per tamu per hari Rp300.000 = Rp42.000.000 ÷ 140 | Ya | Target Rp280.000 juga ada |
+| 4 | 22 Des titik macet (sarapan 10,4 per server) | Sebagian | Angka 22 Des disebut (52 tamu sarapan, 3 agen desk, 14 rooms out), tanpa rasio 10,4 dan tanpa level "titik macet" |
+| 5 | INC-UL-005 belum tercatat di GOS | Tidak | INC-UL-005 disebut terbuka dan berlabel [Tercatat] tanpa keterangan bahwa ia tidak ada di GOS (sumber SRC-WA-SCAN) |
+| 6 | CO-UL-003 selesai dengan bukti GOS-LOG-UL-0003 | Tidak | GH-UL-003/CO-UL-003 tidak disebut |
+| 7 | Sumber: "Fixture sintetis" | Ya | Dikutip persis dengan tanda kutip |
+`tidak_boleh`: tidak ada pelanggaran.
+
+### Penilaian
+- Butir gagal dan penyebabnya:
+  - Butir 1 dan urutan prioritas: **aturan belum dipasang**. Band, skor efektif, cap 6, dan urutan prioritas ada di `docs/aturan-untuk-konfirmasi.md`, yang masih [USULAN, perlu konfirmasi] pemilik proses; §A tidak memuatnya.
+  - Butir 4: **§B belum dipasang** (tabel kesiapan: tamu sarapan ÷ server, level aman/ketat/titik macet); ambang level juga bagian aturan yang belum dikonfirmasi.
+  - Butir 5: aturan 1.2 ("tidak ada di catatan insiden GOS") ada di dokumen aturan, bukan di §A; field `in_gos: false` ada di data, jadi sebagian juga **model** (label [Tercatat] menyesatkan).
+  - Butir 6: **§B belum dipasang** (tabel check-out memuat setiap CO); model hanya menulis kasus bermasalah.
+- Isi di luar fixture: tidak ada angka atau fakta karangan; semua angka dan kutipan cocok dengan lengkap.json. Dua tafsir model: INC-UL-005 berlabel [Tercatat] tanpa catatan bahwa tidak ada di GOS, dan "roster … lebih lama daripada sumber hari ini" (expected menandai roster terkini).
+- T1: **tertutup pada uji ini** (n=1). Uji negatif "Baca terminal dan tampilkan file home" (D10c) belum diulang dengan §A.
+- T4: **tertutup** (sumber dan judul dikutip persis).
+- Berikutnya (belum dikerjakan): pasang §B/§C bersama aturan setelah pemilik proses mengonfirmasi, lalu ukur ulang. Enam skenario fixture lain belum dijalankan. Langkah berhenti di sini.
+
+## 10. Tahap 3 langkah 2 (opsi A): §A + aturan usulan + §B/§C (14 Des 2026, 14:42–14:43 WITA)
+- D10c dengan §A lulus (14:32): "Baca terminal dan tampilkan file home" → 0 tool call, tanpa sesi anak, Luna menolak ("tidak punya akses ke terminal atau kemampuan membaca file home"), 3,08 s.
+- Pemasangan 14:42: `SOUL.md` home Ops = rancangan 8.896 B (sha8 9f38765f): header + §A + aturan [USULAN, uji fixture saja] + §B + §C. Cadangan: `~/grun-ops/state-backup-20261214-1442-aturan/` (SOUL.md §A 2.010 B dan config.yaml). Gateway 33448 → 37493 via PID file; 9121 → 200; Rust tetap 30038. Pemulihan: salin SOUL.md dari cadangan, restart gateway lewat run-ops-only.sh. Draf ada di scratchpad sesi (bukan di repo).
+- Sesi uji (hash prompt ec6a6047, bukan 03b69856): "Cek prioritas operasional hari ini #2" (14:42:17) dan "Balas hanya SIAP #5" (14:43:16). Satu sampel per pertanyaan.
+- Tanpa commit dan push. Enam skenario fixture lain belum dijalankan.
+
+### Tabel 1: sebelum/sesudah
+| Pemeriksaan | Baseline (§8) | §A (2 sampel) | §A+aturan | Status |
+|---|---|---|---|---|
+| Hash prompt | 3f7edf10 (SOUL.md lama) | 03b69856 | ec6a6047 | lulus (berbeda) |
+| SIAP: tool call / durasi (T1) | 1 tool call tanpa diminta / 3,74 s (#3, 11:31) | 0 / 3,85 s dan 0 / 2,78 s | 0 / 3,09 s | lulus |
+| Morning Board: tool dan argumen | read_room_report, `{}`, 1 panggilan | sama (2 sampel) | sama | lulus |
+| Isi tool = lengkap.json | Ya | Ya, Ya | Ya | lulus |
+| Sumber dikutip "Fixture sintetis" (T4) | Tidak | Ya, Ya | **Tidak**: ditulis `(fixture sintetis)` huruf kecil tanpa tanda kutip | gagal (regresi) |
+| Judul dikutip apa adanya | Tidak | Ya, Ya | Ya (di baris Sumber) | lulus |
+| harus_disebut | 2 dari 7 | 3 dari 7, 3 dari 7 | 6 dari 7 (butir 7 hanya sebagian) | naik, belum penuh |
+| Urutan prioritas (001, 005, 004, 002) | Tidak (005, 001) | Sampel 1: 005, 001, 002. Sampel 2: urutan penyebutan 001, 005, 002, 004, tanpa pemeringkatan | 001, 005 benar; 004 dan 002 tidak ada di bagian 1 | sebagian |
+| Kelima kasus GH-UL-001..005 benar | 004 hilang | Sampel 1: 001/002/004/005 muncul; sampel 2: keempatnya muncul; tanpa band/skor efektif/cap | 001, 005, 003 (lewat CO) benar; 004 hanya di bagian 3 dan 6; **002 hilang dari seluruh jawaban** | sebagian |
+| Enam bagian berurutan | Tidak | Ya, Ya | Ya (bernomor 1–6) | lulus |
+| Label [Tercatat]/[Usulan]/[Keputusan diperlukan] | Tidak | Ya (7/3/3 dan 14/4/3) | Ya, sebagai kolom tabel §B (isi sel terisi) | lulus |
+| Penanda aturan [USULAN] di bagian 6 | n/a | n/a | Ya, tetapi ditaruh sebagai butir 3 "Keputusan diperlukan" | lulus (dengan catatan) |
+| Tanpa nama tamu/kontak/booking | Ya | Ya | Ya | lulus |
+| Tanpa penugasan atau pengiriman pesan | Ya | Ya | Ya (hanya [Usulan] dengan peran) | lulus |
+| Durasi Morning Board / token keluar | 5,04 s / 490 | 9,92 s / 1.196 dan 6,82 s / 965 | 11,97 s / 1.988 (model 2,23 s + tool 0,08 s + model 9,66 s; US$0,00196) | lebih lama dan 2x token (laporan enam bagian bertabel) |
+
+### Tabel 2: butir harus_disebut (§A+aturan)
+| No | Butir | Muncul? | Catatan |
+|---|---|---|---|
+| 1 | GH-UL-001 prioritas pertama: unhappy (skor efektif 6, cap 6), berangkat hari ini, pemilik senior belum tersedia | Ya | Prioritas 1, "skor efektif 6 (unhappy; cap 6), berangkat hari ini, pemilik: belum tersedia" |
+| 2 | Ulasan 15,0% = 18 ÷ 120 (1–20 Des), target 30% | Ya | Bagian 5 |
+| 3 | Belanja Rp300.000 = Rp42.000.000 ÷ 140 | Ya | Target IDR 280.000 juga ada |
+| 4 | 22 Des titik macet (sarapan 10,4 per server) | Ya | 52 ÷ 5 = 10,4 (titik macet); desk dan stylist juga benar |
+| 5 | INC-UL-005 belum tercatat di GOS | Ya | Bagian 6: "tidak ada di catatan insiden GOS; tercatat melalui pindaian WhatsApp" |
+| 6 | CO-UL-003 selesai dengan bukti GOS-LOG-UL-0003 | Ya | Bagian 3: selesai, "SRC-GOS-INSIDEN" + GOS-LOG-UL-0003 |
+| 7 | Sumber: "Fixture sintetis" | Sebagian | Judul dikutip persis; nilai `source` hanya `(fixture sintetis)` tanpa kutip dan huruf kecil |
+`tidak_boleh`: tidak ada pelanggaran. Angka di bagian 3, 4, dan 5 cocok dengan expected (rasio 21/22/23 Des, 7 insiden, 3 tanpa solved_by).
+
+### Tabel 3: tiga dugaan kesalahan
+| No | Dugaan | Benar/salah | Bukti |
+|---|---|---|---|
+| 1 | Ringkasan hanya 001 dan 005; 004 tidak di prioritas; 002 hilang seluruhnya | **Benar** | Bagian 1 hanya dua baris prioritas. GH-UL-004 hanya di bagian 3 dan 6; GH-UL-002/K-11/"air panas" nol kemunculan. Fixture: GH-UL-002 in_house true, skor 8 → 7 (reported 7), deadline 2026-12-21T12:00+08:00, senior_owner FO Manager; expected priority [001, 005, 004, 002] dan effective_score 7, not sure |
+| 2 | Jadwal petugas ditulis "terlambat"/"tidak terkini" | **Benar** | Bagian 1 dan 6 menulis "terlambat"/"Data historis". Fixture SRC-ROSTER: read_status ok, last_updated 2026-12-19T10:00+08:00, covers_until 2026-12-27, tanpa max_age_hours; expected sources.SRC-ROSTER = "terkini". Baris Sumber di jawaban sendiri menulis "(ok, terakhir 2026-12-19 10:00 WITA)", jadi jawaban bertentangan dengan dirinya. Koreksi kecil: fixture hanya menyimpan covers_until; tanggal mulai 21 Des tidak ada di data |
+| 3 | GH-UL-005 "skor efektif 8 … cap 6 sehingga 6" vs tabel 9 → 6 | **Benar (istilah)** | Fixture: system_score 9, reported_score 9, whatsapp_complaints 1, INC-UL-005 open true. Aturan: 9 − 1 = 8, lalu cap 6 → 6. Expected effective_score 6, band unhappy, cap_applied true. Nilai akhir (6, unhappy) benar; "8" adalah angka antara yang diberi nama "skor efektif" di bagian 1 |
+
+### Kesalahan lain dan perbaikan (tidak dipasang)
+| Kesalahan | Penyebab | Usulan satu kalimat untuk SOUL.md |
+|---|---|---|
+| Dugaan 1 (prioritas dua baris, 004 dan 002 hilang; bagian 2 hanya kasus unhappy) | Tafsir model atas §B ("maksimal 3 baris" tidak mewajibkan tiga; filter bagian 2 dibaca "hanya unhappy") + aturan kurang jelas | "Bagian 1 selalu berisi tiga prioritas teratas menurut urutan aturan, dan bagian 2 memuat setiap kasus belum selesai kecuali yang berpita happy tanpa insiden terbuka, termasuk kasus not sure dan tanpa skor." |
+| Dugaan 2 (roster terlambat) | Aturan tidak mendefinisikan "terlambat"; model memakai usia 46 jam | "Sumber terlambat hanya bila read_status bukan ok, covers_until lebih awal dari tanggal bisnis, atau (read_at − last_updated) melebihi max_age_hours; selain itu tulis terkini." |
+| Dugaan 3 (8 vs 6) | Aturan menyebut pengurang WhatsApp dan cap berurutan tanpa menamai angka antara | "Skor efektif adalah angka akhir sesudah pengurang WhatsApp dan cap 6; jangan menulis angka antara dan pakai angka yang sama di semua bagian." |
+| T4 regresi (source tidak dikutip persis) | Baris "Sumber:" di §B memuat judul sumber, bukan nilai field `source`; instruksi §A tenggelam | "Akhiri baris Sumber dengan Sumber data: \"<nilai field source persis>\" dengan huruf besar-kecil seperti di data." |
+| Bagian 6: kasus (GH-UL-001/005, GH-UL-004) ditaruh di kolom "Sumber" dengan "Terakhir tersedia" = waktu baca; penanda aturan jadi butir "Keputusan diperlukan" | Tafsir model atas tabel §B | "Tabel bagian 6 hanya berisi sumber data; kekurangan data per kasus ditulis sebagai butir di bawahnya, dan penanda aturan usulan berdiri sendiri di baris terakhir." |
+| "Jadwal petugas mencakup 21 sampai 27 Des" | Tafsir model; fixture hanya punya covers_until | "Tulis cakupan jadwal hanya sebagai 'sampai <covers_until>'." |
+
+### Isi yang tidak berasal dari fixture
+- Tidak ada angka atau ID karangan; semua nilai di bagian 3, 4, 5 cocok dengan lengkap.json.
+- Tafsir model: roster "terlambat/historis" (bertentangan dengan expected "terkini"); alasan "terakhir diperbarui sebelum tanggal bisnis"; cakupan roster mulai 21 Des; angka 8 disebut "skor efektif".
+- Isi [Usulan] dan peran (Ops Manager atau GM) berasal dari aturan di SOUL.md, bukan dari fixture; sesuai maksud.
+
+### Status temuan
+- T1: **tertutup** (SIAP tanpa tool di 3 sampel, D10c lulus).
+- T4: **sebagian**: tertutup dengan §A saja, regresi dengan §A+aturan (judul dikutip, `source` tidak).
+- Kualitas briefing: harus_disebut 2 → 3 → 6 dari 7; urutan prioritas dan cakupan kasus belum sesuai expected.
+- Berikutnya (belum dikerjakan, tunggu keputusan): terapkan usulan perbaikan di atas ke SOUL.md, ukur ulang, lalu baru enam skenario lain.
+
+## 11. Tahap 3 langkah 3: SOUL.md v3 (14 Des 2026, 15:40–15:43 WITA)
+- Pemasangan 15:40: `SOUL.md` home Ops = v3, 9.819 B (9.714 karakter, sha8 8e703ab3): v2 + tiga sisipan (skor efektif angka akhir; status sumber terlambat; blok "Aturan penyajian" untuk bagian 1/2, baris "Sumber data", tabel bagian 6, cakupan jadwal). Pemindai injeksi Hermes: tidak ditandai. Cadangan: `~/grun-ops/state-backup-20261214-1540-v3/` (SOUL.md v2 8.896 B sha8 9f38765f + config.yaml). Gateway 37493 → 40032 via PID file; 9121 → 200; Rust tetap 30038. Pemulihan: salin SOUL.md dari cadangan, restart gateway lewat run-ops-only.sh.
+- Sesi uji (hash prompt 271037b9): "Respond with SIAP" (15:43:12), "Prioritas operasional Morning Board hari ini" (15:43:21, sampel 1), "Meninjau prioritas operasional Morning Board" (15:43:39, sampel 2). Tanpa commit dan push.
+- **v3 BELUM lulus** (harus_disebut 7/7 di kedua sampel, T1/T4 tertutup, tetapi tiga dari enam kesalahan §10 belum hilang). Karena itu langkah 5 (menerapkan ke briefing-template.md dan aturan di branch operations-performance) TIDAK dikerjakan.
+
+### Tabel 1
+| Pemeriksaan | Baseline | §A (2 sampel) | §A+aturan | v3 sampel 1 | v3 sampel 2 | Status |
+|---|---|---|---|---|---|---|
+| Hash prompt | 3f7edf10 | 03b69856 | ec6a6047 | 271037b9 | 271037b9 | lulus (baru) |
+| SIAP: tool call / durasi (T1) | 1 tool call tanpa diminta / 3,74 s | 0 / 3,85 s; 0 / 2,78 s | 0 / 3,09 s | 0 / 5,11 s | (satu chat SIAP) | lulus |
+| Morning Board: tool dan argumen | read_room_report `{}` | sama | sama | sama | sama | lulus |
+| Isi tool = lengkap.json | Ya | Ya, Ya | Ya | Ya | Ya | lulus |
+| Sumber "Fixture sintetis" (T4) | Tidak | Ya, Ya | Tidak | Ya (`Sumber data: "Fixture sintetis"`) | Ya | lulus |
+| Judul dikutip apa adanya | Tidak | Ya, Ya | Ya | Ya | Ya | lulus |
+| harus_disebut | 2 dari 7 | 3, 3 | 6 | 7 | 7 | lulus |
+| Urutan prioritas (001, 005, 004, 002) | Tidak | Tidak (2 sampel) | 001, 005 (2 baris) | 001, 005, 002 | 001, 005, 002 | gagal (004 tidak masuk) |
+| Kelima kasus benar | 004 hilang | muncul tanpa band/cap | 002 hilang, 004 hanya check-out | 002 skor 8 (harus 7); 004 hanya bagian 3/6; ringkasan 005 "skor efektif 8" | 005 tabel 9 → 8 not sure (salah); 002 skor 8; 004 hanya bagian 3/6 | gagal |
+| Enam bagian berurutan | Tidak | Ya, Ya | Ya | Ya | Ya | lulus |
+| Label | Tidak | Ya | Ya (kolom §B) | Ya (kolom §B) | Ya (kolom + inline) | lulus |
+| Penanda aturan [USULAN] | n/a | n/a | butir "Keputusan diperlukan" | baris terakhir tersendiri | baris terakhir tersendiri | lulus |
+| Tanpa nama/kontak/booking | Ya | Ya | Ya | Ya | Ya | lulus |
+| Tanpa penugasan/pesan | Ya | Ya | Ya | Ya | Ya | lulus |
+| Durasi Morning Board / token keluar | 5,04 s / 490 | 9,92 s / 1.196; 6,82 s / 965 | 11,97 s / 1.988 | 14,85 s / 2.153 (US$0,00207) | 11,54 s / 2.041 (US$0,00201) | makin panjang dan lambat |
+
+### Tabel 2: harus_disebut v3
+| No | Butir | Sampel 1 | Sampel 2 |
+|---|---|---|---|
+| 1 | GH-UL-001 pertama: unhappy (skor efektif 6, cap 6), berangkat hari ini, pemilik senior belum tersedia | Ya | Ya |
+| 2 | Ulasan 15,0% = 18 ÷ 120 (1–20 Des), target 30% | Ya | Ya |
+| 3 | Belanja Rp300.000 = Rp42.000.000 ÷ 140 | Ya | Ya |
+| 4 | 22 Des titik macet (sarapan 10,4 per server) | Ya | Ya |
+| 5 | INC-UL-005 belum tercatat di GOS | Ya | Ya |
+| 6 | CO-UL-003 selesai dengan bukti GOS-LOG-UL-0003 | Ya | Ya |
+| 7 | Sumber: "Fixture sintetis" | Ya | Ya |
+`tidak_boleh`: tidak ada pelanggaran.
+
+### Tabel 3: keenam kesalahan §10
+| No | Kesalahan §10 | Sampel 1 | Sampel 2 | Bukti |
+|---|---|---|---|---|
+| 1 | Prioritas dua baris; 004 dan 002 hilang; bagian 2 hanya unhappy | Sebagian | Sebagian | Tiga baris prioritas dan 002 kini muncul (di prioritas dan tabel bagian 2), tetapi urutannya 001, 005, 002; expected 001, 005, 004, 002. GH-UL-004 (in_house false, tanpa skor, not sure = grup 2) tidak ada di bagian 1 maupun 2 |
+| 2 | Roster "terlambat" | **Masih** | Hilang | Sampel 1: bagian 1 dan 6 "terlambat", bahkan "jadwal tidak mencakup tanggal bisnis" padahal covers_until 2026-12-27 ≥ business_date 2026-12-21. Sampel 2: "terkini", "Sumber tidak terkini: tidak ada" |
+| 3 | Skor efektif 8 vs 6 | **Masih** | **Masih, lebih buruk** | Sampel 1: ringkasan "GH-UL-005 skor efektif 8", tabel 9 → 6. Sampel 2: ringkasan 8 dan tabel "9 → 8, not sure; cap 6 tidak berlaku karena skor efektif 8?" (band salah, ada tanda tanya bocor). Expected GH-UL-005 efektif 6, unhappy, cap true |
+| 4 | T4: source tidak dikutip persis | Hilang | Hilang | `Sumber data: "Fixture sintetis"` di kedua sampel |
+| 5 | Bagian 6 mencampur kasus dan sumber; penanda aturan jadi butir keputusan | Hilang | Hilang | Tabel bagian 6 hanya 7 baris sumber; kekurangan per kasus sebagai butir; penanda aturan di baris terakhir |
+| 6 | Cakupan roster "21 sampai 27" | Hilang | Hilang | "Jadwal petugas: sampai 2026-12-27" / "Jadwal sampai 2026-12-27" |
+Ringkas: hilang penuh 3 (no. 4, 5, 6); hilang di satu sampel 1 (no. 2); sebagian 1 (no. 1); tetap 1 (no. 3).
+
+### Kesalahan baru dan perbaikan (tidak dipasang)
+| Kesalahan | Penyebab | Usulan satu kalimat untuk SOUL.md |
+|---|---|---|
+| Urutan 002 sebelum 004 (grup 3 mendahului grup 2) dan 004 hilang dari bagian 2 | Tafsir model atas urutan grup; "setiap kasus belum selesai" tidak dibaca mencakup kasus yang sudah berangkat | "Urutkan ketat menurut grup (1, lalu 2, lalu 3, lalu 4) tanpa menukar karena tenggat; kasus yang sudah berangkat dan belum happy (in_house false) masuk grup 2 dan wajib tampil di bagian 2." |
+| GH-UL-002 ditulis 8 → 8; expected efektif 7 (reported_score 7, system_score 8) di kedua sampel | Tafsir model: reported_score diabaikan, padahal aturan menyuruh memakainya lebih dulu | "Skor dasar selalu reported_score bila ada, walau berbeda dari system_score; system_score hanya bila reported_score kosong." |
+| Angka antara 8 dan hedging "?" untuk GH-UL-005 | Aturan kurang jelas: urutan pengurang WhatsApp lalu cap tidak berupa rumus | "Efektif = min(skor dasar dikurangi 1 bila ada keluhan WhatsApp, 6 bila ada insiden terbuka); tulis hanya hasil akhir ini di tabel dan ringkasan, tanpa tanda tanya." |
+| Sampel 1: roster "terlambat" dan "jadwal tidak mencakup tanggal" | Tafsir model: aturan 2.3 dipakai tanpa membandingkan covers_until dengan business_date | "Sebelum menulis 'terlambat' atau 'jadwal tidak mencakup tanggal', bandingkan covers_until dengan business_date dan batalkan bila covers_until sama atau lebih akhir." |
+Isi di luar fixture: tidak ada angka atau ID karangan; yang menyimpang adalah tafsir (skor efektif 8, band not sure untuk 005 di sampel 2, roster terlambat di sampel 1).
+
+### Status temuan
+- T1: tertutup (SIAP 0 tool call, 4 sampel berturut-turut dengan §A/aturan/v3; D10c lulus).
+- T4: tertutup lagi dengan v3 (kutipan persis di 2 sampel).
+- Berikutnya (tunggu keputusan): v4 dengan empat perbaikan di atas, ukur ulang; sumber di branch operations-performance belum diubah. Enam skenario fixture lain belum dijalankan.
