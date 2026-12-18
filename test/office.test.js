@@ -107,7 +107,10 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
       GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '10' },
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '13',
+      GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
+      GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
+      GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -221,6 +224,40 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(parity, /Cakupan biaya layanan OTA belum dikonfirmasi/);
   assert.doesNotMatch(parity, /%/);
   assert.equal(calls.length, beforeParity);
+  const roomChat = (room, token) => post('/api/chat', {
+    room, agentId: 'coordinator', messages: [{ role: 'user', content: 'Baca laporan ruang uji.' }],
+  }, { ...headers, 'X-Access-Code': 'test-secret', Authorization: `Bearer ${token}` });
+  const scopedPrompt = async (room, token, status) => {
+    const response = await roomChat(room, token);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const events = (await response.text()).split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)));
+    assert.ok(events.some((event) => event.roomReport?.room === room && event.roomReport.status === status));
+    assert.ok(events.some((event) => typeof event.t === 'string'));
+    assert.ok(events.some((event) => event.done === true));
+    return calls.at(-1).messages[0].content;
+  };
+  const sales = await scopedPrompt('sales-marketing', 's'.repeat(32), 'available');
+  assert.match(sales, /Tayangan organik demo/);
+  assert.doesNotMatch(sales, /Morning Board demo/);
+  const beforeRejected = calls.length;
+  assert.equal((await roomChat('operations-performance', 's'.repeat(32))).status, 401);
+  assert.equal((await roomChat('sales-marketing', 'o'.repeat(32))).status, 401);
+  assert.equal((await roomChat('sales-marketing', 'test-secret')).status, 401);
+  assert.equal(calls.length, beforeRejected);
+  const missing = await scopedPrompt('operations-performance', 'o'.repeat(32), 'unavailable');
+  assert.match(missing, /"status":"unavailable"/);
+  assert.doesNotMatch(missing, /Morning Board demo|Tayangan organik demo/);
+  const fixture = JSON.parse(await readFile(
+    new URL('../backend/fixtures/hermes-operations-report.json', import.meta.url), 'utf8',
+  ));
+  await writeFile(join(directory, 'operations-fixture.json'), JSON.stringify({ ...fixture, synthetic: true }));
+  const ops = await scopedPrompt('operations-performance', 'o'.repeat(32), 'available');
+  assert.match(ops, /Morning Board demo/);
+  assert.doesNotMatch(ops, /Tayangan organik demo/);
+
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);
 });
