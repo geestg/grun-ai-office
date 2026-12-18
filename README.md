@@ -92,6 +92,15 @@ $response.result.task
 
 Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat statusnya `TASK_STATE_INPUT_REQUIRED`, kirim `SendMessage` berikutnya dengan `message.taskId`, `message.contextId`, dan `messageId` baru. `ListTasks` mendukung filter `contextId`, `status`, `pageSize`, `historyLength`, dan `pageToken`. `A2A_PUBLIC_URL` mengatur alamat yang diumumkan oleh card, misalnya saat layanan berada di balik proxy yang diotorisasi.
 
+### Kontrak SSE chat ruang
+
+`POST /api/chat` dengan field `room` memakai token bearer ruang tersebut serta kode akses aplikasi jika diaktifkan. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
+
+- Event pertama berisi `roomReport` dengan `room` dan `status` (`available` atau `unavailable`).
+- Jika pembacaan berhasil, event berikutnya berisi `reportEvidence` dengan `room`, `status: "available"`, dan objek `report` yang sama dengan laporan dalam konteks mock. Objek ini memuat seluruh laporan backend, termasuk teks, judul, tautan sumber, dan metadata yang tersedia. Untuk Operations, objek ini juga memuat status per sumber dan hasil turunan.
+- Jika pembacaan gagal, stream mengirim `roomReport` dengan status `unavailable` tanpa event `reportEvidence`. Permintaan dengan token ruang lain menerima HTTP 401 sebelum SSE.
+- Potongan narasi tetap dikirim lewat `t`, dengan `done` atau `error` sebagai event terminal. Bukti dikirim sebelum narasi dan berasal dari satu pembacaan backend. Chat umum tetap memakai event yang sudah ada.
+
 ## Pengujian dan pengembangan
 
 ```text

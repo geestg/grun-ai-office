@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENTS, DIVISIONS, discoverAgents } from '../shared/roster.js';
 const state = (name) => `TASK_STATE_${name}`;
 import { renderMarkdown } from '../src/md.js';
+import { streamChat } from '../src/chat.js';
 
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 const freePort = async () => {
@@ -35,6 +36,8 @@ test('Chat menampilkan konten pihak ketiga dengan aman', () => {
 
 test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi, dan chat', async (t) => {
   const calls = [];
+  const roomQuestion = 'Baca laporan ruang uji.';
+  const roomNarration = 'Narasi mock: semua sumber lengkap dan nilai uji 987654321.';
   const mock = http.createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -65,6 +68,9 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       assert.match(input, /Kirim rekap booking pukul 15\.00 WITA/);
       assert.match(input, /Data booking belum dilampirkan/);
       text = 'Ringkasan: Tenggat kirim rekap: 15.00 WITA. Data booking belum dilampirkan.\nTindak lanjut: Minta lampiran data booking kepada pengirim.';
+    }
+    if (input === roomQuestion) {
+      text = roomNarration;
     }
     if (system.includes('MODE PERENCANAAN')) {
       assert.equal(body.response_format.json_schema.schema.type, 'object');
@@ -210,6 +216,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(stream, /"fromAgentId":"coordinator"/);
   assert.match(stream, /Ringkasan Koordinator/);
   assert.match(stream, /"done":true/);
+  assert.doesNotMatch(stream, /^data:\s*\{"(?:roomReport|reportEvidence)":/m);
   const failed = (await submit('grun-mail', 'gagal Luna')).result.task;
   assert.equal(failed.status.state, state('FAILED'));
   const recovered = JSON.parse(await readFile(join(directory, delegated.id + '.json'), 'utf8'));
@@ -225,29 +232,40 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.doesNotMatch(parity, /%/);
   assert.equal(calls.length, beforeParity);
   const roomChat = (room, token) => post('/api/chat', {
-    room, agentId: 'grun-mail', messages: [{ role: 'user', content: 'Baca laporan ruang uji.' }],
+    room, agentId: 'grun-mail', messages: [{ role: 'user', content: roomQuestion }],
   }, { ...headers, 'X-Access-Code': 'test-secret', Authorization: `Bearer ${token}` });
   const scopedPrompt = async (room, token, status) => {
     const before = calls.length;
     const response = await roomChat(room, token);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /text\/event-stream/);
-    const events = (await response.text()).split('\n')
+    const wire = await response.text();
+    const events = wire.split('\n')
       .filter((line) => line.startsWith('data: '))
       .map((line) => JSON.parse(line.slice(6)));
     assert.deepEqual(events[0], { roomReport: { room, status } });
-    assert.ok(events.slice(1, -1).some((event) => typeof event.t === 'string'));
     assert.deepEqual(events.at(-1), { done: true });
     assert.ok(events.every((event) => !('error' in event)));
+    assert.equal(events.map((event) => event.t ?? '').join(''), roomNarration);
     assert.equal(calls.length, before + 1);
     const system = calls.at(-1).messages[0].content;
     const soul = await readFile(new URL(`../rooms/${room}/prompts/chat-soul.md`, import.meta.url), 'utf8');
     assert.ok(system.startsWith(soul.trimEnd() + '\n'));
     assert.doesNotMatch(system, /Kamu GRÜN Mail/);
-    const [context] = system.split('\n').slice(-1);
+    const contextLine = system.split('\n').at(-1);
     const prefix = 'Konteks laporan ruang sintetis dari backend (JSON): ';
-    assert.ok(context.startsWith(prefix));
-    return { system, context: JSON.parse(context.slice(prefix.length)) };
+    assert.ok(contextLine.startsWith(prefix));
+    const context = JSON.parse(contextLine.slice(prefix.length));
+    const evidenceEvents = events.filter((event) => 'reportEvidence' in event);
+    if (status === 'available') {
+      const expected = { reportEvidence: context };
+      assert.deepEqual(evidenceEvents, [expected]);
+      assert.deepEqual(events[1], expected);
+      assert.doesNotMatch(JSON.stringify(evidenceEvents[0]), /987654321/);
+    } else {
+      assert.deepEqual(evidenceEvents, []);
+    }
+    return { system, context, wire };
   };
 
   const salesRoom = 'sales-marketing';
@@ -262,10 +280,28 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
 
+  const replay = t.mock.method(globalThis, 'fetch', async () => new Response(sales.wire, {
+    headers: { 'content-type': 'text/event-stream' },
+  }));
+  try {
+    const chunks = [];
+    const answer = await streamChat('grun-mail', [{ role: 'user', content: roomQuestion }], {
+      onText: (chunk) => chunks.push(chunk),
+      onTask: () => assert.fail('Chat ruang tidak menghasilkan event tugas'),
+    });
+    assert.equal(answer, roomNarration);
+    assert.equal(chunks.join(''), roomNarration);
+  } finally {
+    replay.mock.restore();
+  }
+
   const beforeRejected = calls.length;
-  assert.equal((await roomChat(opsRoom, salesToken)).status, 401);
-  assert.equal((await roomChat(salesRoom, opsToken)).status, 401);
-  assert.equal((await roomChat(salesRoom, 'test-secret')).status, 401);
+  for (const [room, token] of [[opsRoom, salesToken], [salesRoom, opsToken], [salesRoom, 'test-secret']]) {
+    const rejected = await roomChat(room, token);
+    assert.equal(rejected.status, 401);
+    assert.match(rejected.headers.get('content-type'), /application\/json/);
+    assert.deepEqual(await rejected.json(), { error: 'Akses ruang ditolak atau tidak tersedia.' });
+  }
   assert.equal(calls.length, beforeRejected);
 
   const missing = await scopedPrompt(opsRoom, opsToken, 'unavailable');

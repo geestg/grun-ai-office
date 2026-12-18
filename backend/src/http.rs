@@ -361,6 +361,9 @@ async fn chat(
                 _ => (json!({"room": room_id, "status": "unavailable"}), "unavailable"),
             };
             emit(&events, json!({"roomReport": {"room": room_id, "status": status}})).await;
+            if status == "available" {
+                emit(&events, json!({"reportEvidence": &context})).await;
+            }
             let result = tokio::select! {
                 _ = tx.closed() => {
                     cancel.cancel();
