@@ -21,26 +21,44 @@ pub async fn report(Path(room): Path<String>, headers: HeaderMap) -> Response {
 }
 
 async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
-    let fixture = match room {
-        "sales-marketing" => include_str!("../fixtures/hermes-sales-report.json"),
-        "operations-performance" => include_str!("../fixtures/hermes-operations-report.json"),
-        _ => return Err(StatusCode::NOT_FOUND),
-    };
-    let sales = env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default();
-    let operations = env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default();
-    authorize(room, headers, &sales, &operations)?;
-    let fixture_on = env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1");
-    // The fixture file applies only to the Operations room, and only when GRUN_HERMES_FIXTURE=1.
-    if room == "operations-performance" {
-        return operations_report(fixture_on, env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(), fixture);
+    if !matches!(room, "sales-marketing" | "operations-performance") {
+        return Err(StatusCode::NOT_FOUND);
     }
-    if fixture_on {
-        return serde_json::from_str(fixture).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+    authorize_room(room, headers)?;
+    let fixture_on = fixture_enabled();
+    if fixture_on || room == "operations-performance" {
+        return read_fixture(room, fixture_on);
     }
     tokio::task::spawn_blocking(published_report)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+}
+
+pub(crate) fn fixture_enabled() -> bool {
+    env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1")
+}
+
+pub(crate) fn authorize_room(room: &str, headers: &HeaderMap) -> Result<(), StatusCode> {
+    if !matches!(room, "sales-marketing" | "operations-performance") {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let sales = env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default();
+    let operations = env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default();
+    authorize(room, headers, &sales, &operations)
+}
+
+pub(crate) fn read_fixture(room: &str, fixture_on: bool) -> Result<Value, StatusCode> {
+    match room {
+        "sales-marketing" => serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
+        "operations-performance" => operations_report(
+            fixture_on,
+            env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(),
+            include_str!("../fixtures/hermes-operations-report.json"),
+        ),
+        _ => Err(StatusCode::NOT_FOUND),
+    }
 }
 
 fn authorize(room: &str, headers: &HeaderMap, sales: &str, operations: &str) -> Result<(), StatusCode> {

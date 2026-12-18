@@ -327,6 +327,52 @@ async fn chat(
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return error(StatusCode::BAD_REQUEST, "Pesan kosong.");
     };
+    if let Some(room) = body.get("room") {
+        let Some(room) = room.as_str() else {
+            return error(StatusCode::BAD_REQUEST, "Ruang tidak valid.");
+        };
+        if let Err(status) = crate::hermes::authorize_room(room, &headers) {
+            return error(status, "Akses ruang ditolak atau tidak tersedia.");
+        }
+        if !crate::hermes::fixture_enabled()
+            || state.config.luna_key.is_some()
+            || state.config.luna_url.scheme() != "http"
+        {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "Chat ruang memerlukan fixture dan mock lokal.");
+        }
+        if body.get("taskId").is_some() {
+            return error(StatusCode::BAD_REQUEST, "Chat fixture ruang tidak memakai tugas tersimpan.");
+        }
+        if let Some(response) = state.daily_error() {
+            return response;
+        }
+        let (tx, rx) = mpsc::channel(32);
+        let room = room.to_owned();
+        tokio::spawn(async move {
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let events = Some(tx.clone());
+            let filed = room.clone();
+            let report = tokio::task::spawn_blocking(move || crate::hermes::read_fixture(&filed, true)).await;
+            let (context, status) = match report {
+                Ok(Ok(value)) => (json!({"room": room, "status": "available", "report": value}), "available"),
+                _ => (json!({"room": room, "status": "unavailable"}), "unavailable"),
+            };
+            emit(&events, json!({"roomReport": {"room": room, "status": status}})).await;
+            let result = tokio::select! {
+                _ = tx.closed() => {
+                    cancel.cancel();
+                    return;
+                }
+                result = state.runtime.chat_with_room_report(agent, &messages, &context, &events, &cancel) => result,
+            };
+            let terminal = match result {
+                Ok(_) => json!({"done": true}),
+                Err(_) => json!({"error": "Jawaban mock untuk chat ruang tidak tersedia."}),
+            };
+            emit(&events, terminal).await;
+        });
+        return chat_stream(rx);
+    }
     let mut message = Message::new("ROLE_USER", last.content.clone());
     if let Some(id) = body.get("taskId") {
         let Some(text) = id.as_str().filter(|text| text.chars().count() <= 128) else {
@@ -367,6 +413,10 @@ async fn chat(
         };
         emit(&events, value).await;
     });
+    chat_stream(rx)
+}
+
+fn chat_stream(rx: mpsc::Receiver<Value>) -> Response {
     let stream = ReceiverStream::new(rx)
         .map(|value| Ok::<_, Infallible>(Event::default().data(value.to_string())));
     let mut response = Sse::new(stream)
