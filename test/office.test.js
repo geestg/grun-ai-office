@@ -107,7 +107,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
       GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '13',
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '15',
       GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
       GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
       GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
@@ -225,38 +225,81 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.doesNotMatch(parity, /%/);
   assert.equal(calls.length, beforeParity);
   const roomChat = (room, token) => post('/api/chat', {
-    room, agentId: 'coordinator', messages: [{ role: 'user', content: 'Baca laporan ruang uji.' }],
+    room, agentId: 'grun-mail', messages: [{ role: 'user', content: 'Baca laporan ruang uji.' }],
   }, { ...headers, 'X-Access-Code': 'test-secret', Authorization: `Bearer ${token}` });
   const scopedPrompt = async (room, token, status) => {
+    const before = calls.length;
     const response = await roomChat(room, token);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /text\/event-stream/);
     const events = (await response.text()).split('\n')
       .filter((line) => line.startsWith('data: '))
       .map((line) => JSON.parse(line.slice(6)));
-    assert.ok(events.some((event) => event.roomReport?.room === room && event.roomReport.status === status));
-    assert.ok(events.some((event) => typeof event.t === 'string'));
-    assert.ok(events.some((event) => event.done === true));
-    return calls.at(-1).messages[0].content;
+    assert.deepEqual(events[0], { roomReport: { room, status } });
+    assert.ok(events.slice(1, -1).some((event) => typeof event.t === 'string'));
+    assert.deepEqual(events.at(-1), { done: true });
+    assert.ok(events.every((event) => !('error' in event)));
+    assert.equal(calls.length, before + 1);
+    const system = calls.at(-1).messages[0].content;
+    const soul = await readFile(new URL(`../rooms/${room}/prompts/chat-soul.md`, import.meta.url), 'utf8');
+    assert.ok(system.startsWith(soul.trimEnd() + '\n'));
+    assert.doesNotMatch(system, /Kamu GRÜN Mail/);
+    const [context] = system.split('\n').slice(-1);
+    const prefix = 'Konteks laporan ruang sintetis dari backend (JSON): ';
+    assert.ok(context.startsWith(prefix));
+    return { system, context: JSON.parse(context.slice(prefix.length)) };
   };
-  const sales = await scopedPrompt('sales-marketing', 's'.repeat(32), 'available');
-  assert.match(sales, /Tayangan organik demo/);
-  assert.doesNotMatch(sales, /Morning Board demo/);
-  const beforeRejected = calls.length;
-  assert.equal((await roomChat('operations-performance', 's'.repeat(32))).status, 401);
-  assert.equal((await roomChat('sales-marketing', 'o'.repeat(32))).status, 401);
-  assert.equal((await roomChat('sales-marketing', 'test-secret')).status, 401);
-  assert.equal(calls.length, beforeRejected);
-  const missing = await scopedPrompt('operations-performance', 'o'.repeat(32), 'unavailable');
-  assert.match(missing, /"status":"unavailable"/);
-  assert.doesNotMatch(missing, /Morning Board demo|Tayangan organik demo/);
-  const fixture = JSON.parse(await readFile(
-    new URL('../backend/fixtures/hermes-operations-report.json', import.meta.url), 'utf8',
+
+  const salesRoom = 'sales-marketing';
+  const opsRoom = 'operations-performance';
+  const salesToken = 's'.repeat(32);
+  const opsToken = 'o'.repeat(32);
+  const sales = await scopedPrompt(salesRoom, salesToken, 'available');
+  const salesFixture = JSON.parse(await readFile(
+    new URL('../backend/fixtures/hermes-sales-report.json', import.meta.url), 'utf8',
   ));
-  await writeFile(join(directory, 'operations-fixture.json'), JSON.stringify({ ...fixture, synthetic: true }));
-  const ops = await scopedPrompt('operations-performance', 'o'.repeat(32), 'available');
-  assert.match(ops, /Morning Board demo/);
-  assert.doesNotMatch(ops, /Tayangan organik demo/);
+  assert.deepEqual(sales.context, { room: salesRoom, status: 'available', report: salesFixture });
+  assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
+  assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
+
+  const beforeRejected = calls.length;
+  assert.equal((await roomChat(opsRoom, salesToken)).status, 401);
+  assert.equal((await roomChat(salesRoom, opsToken)).status, 401);
+  assert.equal((await roomChat(salesRoom, 'test-secret')).status, 401);
+  assert.equal(calls.length, beforeRejected);
+
+  const missing = await scopedPrompt(opsRoom, opsToken, 'unavailable');
+  assert.deepEqual(missing.context, { room: opsRoom, status: 'unavailable' });
+  assert.match(missing.system, /^Anda Koordinator Operations & Performance/);
+  assert.doesNotMatch(missing.system, /Morning Board demo|Tayangan organik demo/);
+
+  for (const scenario of ['lengkap', 'kosong', 'gagal-dibaca']) {
+    const source = new URL(`../rooms/operations-performance/fixtures/derived/${scenario}.json`, import.meta.url);
+    const fixtureText = await readFile(source, 'utf8');
+    await writeFile(join(directory, 'operations-fixture.json'), fixtureText);
+    const { system, context } = await scopedPrompt(opsRoom, opsToken, 'available');
+    assert.deepEqual(context, { room: opsRoom, status: 'available', report: JSON.parse(fixtureText) }, scenario);
+    assert.match(system, /^Anda Koordinator Operations & Performance/, scenario);
+    assert.deepEqual([...system.matchAll(/^## ([1-6])\. /gm)].map((match) => match[1]), ['1','2','3','4','5','6']);
+    assert.match(system, /\[USULAN\] Aturan skor dan prioritas masih usulan/, scenario);
+    assert.doesNotMatch(system, /Tayangan organik demo|Koordinator Sales & Marketing/, scenario);
+
+    const { derived } = context.report;
+    assert.equal(derived.rules_status, 'USULAN: belum dikonfirmasi pemilik proses');
+    if (scenario === 'lengkap') {
+      assert.ok(derived.priority.length > 0);
+      assert.equal(context.report.cases.find((item) => item.id === derived.priority[0]).derived.priority_rank, 1);
+    } else if (scenario === 'kosong') {
+      assert.equal(derived.cases_section, 0);
+      assert.equal(derived.cases_confirmed_note, '0 kasus terbuka (terkonfirmasi)');
+      assert.deepEqual(derived.priority, []);
+    } else {
+      assert.equal(context.report.sources['SRC-REVIEW-DB'].derived.freshness, 'gagal dibaca');
+      assert.equal(derived.indicators.review_rate.value, null);
+      assert.match(derived.indicators.review_rate.reason, /sumber gagal dibaca/);
+      assert.ok(Object.values(context.report.sources).some((item) => item.derived.freshness === 'terkini'));
+    }
+  }
 
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);

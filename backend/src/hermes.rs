@@ -21,13 +21,10 @@ pub async fn report(Path(room): Path<String>, headers: HeaderMap) -> Response {
 }
 
 async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
-    if !matches!(room, "sales-marketing" | "operations-performance") {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    authorize_room(room, headers)?;
+    let room = authorize_room(room, headers)?;
     let fixture_on = fixture_enabled();
-    if fixture_on || room == "operations-performance" {
-        return read_fixture(room, fixture_on);
+    if fixture_on || matches!(room, Room::Operations) {
+        return room.read_fixture(fixture_on, include_str!("../fixtures/hermes-operations-report.json"));
     }
     tokio::task::spawn_blocking(published_report)
         .await
@@ -35,37 +32,75 @@ async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Room {
+    Sales,
+    Operations,
+}
+
+impl Room {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Sales => "sales-marketing",
+            Self::Operations => "operations-performance",
+        }
+    }
+
+    pub(crate) fn chat_soul(self) -> &'static str {
+        match self {
+            Self::Sales => include_str!("../../rooms/sales-marketing/prompts/chat-soul.md"),
+            Self::Operations => include_str!("../../rooms/operations-performance/prompts/chat-soul.md"),
+        }
+    }
+
+    pub(crate) fn chat_fixture(self) -> Result<Value, StatusCode> {
+        let report = self.read_fixture(
+            true,
+            include_str!("../../rooms/operations-performance/fixtures/derived/lengkap.json"),
+        )?;
+        if matches!(self, Self::Operations) && !report["derived"].is_object() {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        Ok(report)
+    }
+
+    fn read_fixture(self, fixture_on: bool, operations_bundled: &str) -> Result<Value, StatusCode> {
+        match self {
+            Self::Sales => serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
+            Self::Operations => operations_report(
+                fixture_on,
+                env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(),
+                operations_bundled,
+            ),
+        }
+    }
+}
+
 pub(crate) fn fixture_enabled() -> bool {
     env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1")
 }
 
-pub(crate) fn authorize_room(room: &str, headers: &HeaderMap) -> Result<(), StatusCode> {
-    if !matches!(room, "sales-marketing" | "operations-performance") {
-        return Err(StatusCode::NOT_FOUND);
-    }
+pub(crate) fn authorize_room(room: &str, headers: &HeaderMap) -> Result<Room, StatusCode> {
+    let room = match room {
+        "sales-marketing" => Room::Sales,
+        "operations-performance" => Room::Operations,
+        _ => return Err(StatusCode::NOT_FOUND),
+    };
     let sales = env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default();
     let operations = env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default();
-    authorize(room, headers, &sales, &operations)
+    authorize(room, headers, &sales, &operations)?;
+    Ok(room)
 }
 
-pub(crate) fn read_fixture(room: &str, fixture_on: bool) -> Result<Value, StatusCode> {
-    match room {
-        "sales-marketing" => serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
-        "operations-performance" => operations_report(
-            fixture_on,
-            env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(),
-            include_str!("../fixtures/hermes-operations-report.json"),
-        ),
-        _ => Err(StatusCode::NOT_FOUND),
-    }
-}
-
-fn authorize(room: &str, headers: &HeaderMap, sales: &str, operations: &str) -> Result<(), StatusCode> {
+fn authorize(room: Room, headers: &HeaderMap, sales: &str, operations: &str) -> Result<(), StatusCode> {
     if sales.len() < 32 || operations.len() < 32 || sales == operations {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let expected = if room == "sales-marketing" { sales } else { operations };
+    let expected = match room {
+        Room::Sales => sales,
+        Room::Operations => operations,
+    };
     let presented = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -186,10 +221,10 @@ mod tests {
             h.insert("authorization", format!("Bearer {t}").parse().unwrap());
             h
         };
-        assert_eq!(authorize("operations-performance", &bearer(&sales), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
-        assert_eq!(authorize("operations-performance", &HeaderMap::new(), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
-        assert_eq!(authorize("operations-performance", &bearer(&ops), &sales, &ops), Ok(()));
-        assert_eq!(authorize("sales-marketing", &bearer(&ops), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
-        assert_eq!(authorize("sales-marketing", &bearer(&sales), &sales, &ops), Ok(()));
+        assert_eq!(authorize(Room::Operations, &bearer(&sales), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(authorize(Room::Operations, &HeaderMap::new(), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(authorize(Room::Operations, &bearer(&ops), &sales, &ops), Ok(()));
+        assert_eq!(authorize(Room::Sales, &bearer(&ops), &sales, &ops), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(authorize(Room::Sales, &bearer(&sales), &sales, &ops), Ok(()));
     }
 }
