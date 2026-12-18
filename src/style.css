@@ -179,7 +179,11 @@ body.slot-open #stage { right: calc(var(--gutter) + var(--right) + var(--gap)); 
 #report-sources li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f0f3ee; }
 #report-sources li span:last-child { color: var(--muted); white-space: nowrap; }
 #report-sources li.bad span:last-child { color: #a2412f; font-weight: 600; }
-.report-note { font-size: 10px; color: #859288; margin: 10px 0 0; }
+.room-form { margin-top: 12px; }
+.room-form label, .room-form input, .room-form textarea { display: block; width: 100%; margin-bottom: 5px; }
+.room-form input, .room-form textarea { font: inherit; }
+#room-evidence { border-top: 1px solid var(--line); margin-top: 12px; }
+#evidence-text, #evidence-json, #room-narration { white-space: pre-wrap; overflow-wrap: anywhere; }
 #report-panel.error h2 { color: #a2412f; }
 .ops-panel ol { margin: 0; padding-left: 20px; }
 .ops-panel li { padding: 3px 0; }

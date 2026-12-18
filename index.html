@@ -13,8 +13,21 @@
  <main id="stage"><canvas id="scene" aria-label="Kantor GRÜN satu ruang dalam 3D. Pilih agen melalui tab di atas."></canvas><div id="tags" aria-hidden="true"></div>
   <button id="ops-tag" class="ops-tag" type="button" aria-haspopup="dialog" aria-controls="ops-panel" aria-expanded="false"></button>
   <div id="hint">Klik karakter untuk membuka · Geser untuk pindah · Scroll untuk zoom</div></main>
- <section id="report-panel" class="side-card" role="dialog" aria-labelledby="report-title" hidden><header class="card-head"><small id="report-kicker"></small><button id="report-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup laporan" title="Tutup"></button></header><div id="report-tabs" class="seg" role="tablist" aria-label="Laporan ruang"></div><h2 id="report-title">Memuat laporan…</h2><div id="report-badges" class="badges"></div><dl id="report-meta"></dl><p id="report-text"></p><ul id="report-sources"></ul><p class="report-note">Data sama dengan yang dibaca Hermes melalui <code>read_room_report</code>. Hanya mode fixture sintetis.</p></section>
- <aside id="ops-panel" class="ops-panel side-card" role="dialog" aria-labelledby="ops-title" hidden><header class="card-head"><small id="ops-kicker"></small><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup laporan Operations" title="Tutup"></button></header><h2 id="ops-title">Memuat laporan…</h2><p id="ops-rules" class="ops-rules" hidden></p><dl><dt>Sumber</dt><dd id="ops-source"></dd><dt>Tanggal bisnis</dt><dd id="ops-date"></dd></dl><h3>Tiga prioritas teratas</h3><ol id="ops-priority"></ol><p class="ops-note">Chat Operations belum tersedia: kontrak integrasinya belum ditetapkan.</p></aside>
+ <section id="report-panel" class="side-card" role="dialog" aria-labelledby="report-title" hidden><header class="card-head"><small id="report-kicker"></small><button id="report-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup laporan" title="Tutup"></button></header><div id="report-tabs" class="seg" role="tablist" aria-label="Laporan ruang"></div><h2 id="report-title">Memuat laporan…</h2><div id="report-badges" class="badges"></div><dl id="report-meta"></dl><p id="report-text"></p><ul id="report-sources"></ul><form id="room-access" class="room-form" hidden>
+  <label for="room-code">Kode Visual ruang</label><input id="room-code" type="password" required autocomplete="off">
+  <button type="submit">Buka laporan</button>
+ </form>
+ <form id="room-chat" class="room-form" hidden>
+  <label for="room-question">Tanya laporan ruang</label><textarea id="room-question" required maxlength="4000" rows="2"></textarea>
+  <button type="submit">Kirim</button>
+ </form>
+ <p id="room-chat-status" role="status" hidden></p>
+ <article id="room-evidence" hidden aria-label="Bukti laporan backend">
+  <h3>Bukti laporan backend</h3><strong id="evidence-title"></strong><p id="evidence-source"></p><p id="evidence-text"></p>
+  <details><summary>JSON bukti backend</summary><pre id="evidence-json"></pre></details>
+ </article>
+ <p id="room-narration" aria-label="Narasi chat" hidden></p></section>
+ <aside id="ops-panel" class="ops-panel side-card" role="dialog" aria-labelledby="ops-title" hidden><header class="card-head"><small id="ops-kicker"></small><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup laporan Operations" title="Tutup"></button></header><h2 id="ops-title">Memuat laporan…</h2><p id="ops-rules" class="ops-rules" hidden></p><dl><dt>Sumber</dt><dd id="ops-source"></dd><dt>Tanggal bisnis</dt><dd id="ops-date"></dd></dl><h3>Tiga prioritas teratas</h3><ol id="ops-priority"></ol><button id="ops-report" class="ops-note" type="button">Buka laporan dan chat Operations</button></aside>
  <div id="banner" hidden role="status"></div>
  <aside id="panel" aria-label="Chat" aria-hidden="true" inert>
   <div class="panel-head"><div id="avatar" class="avatar"></div><div class="who"><strong id="who-name"></strong><span id="who-role"></span></div><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>

@@ -116,6 +116,8 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '15',
       GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
       GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
+      GRUN_OFFICE_SALES_CODE: 'v'.repeat(32),
+      GRUN_OFFICE_OPERATIONS_CODE: 'w'.repeat(32),
       GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -280,6 +282,28 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
 
+  const visualSales = 'v'.repeat(32);
+  const visualOps = 'w'.repeat(32);
+  const officeReport = (room, code) => fetch(`${base}/api/office/rooms/${room}/report`, {
+    headers: { 'x-access-code': 'test-secret', 'x-office-room-code': code },
+  });
+  const panelSales = await officeReport(salesRoom, visualSales);
+  assert.equal(panelSales.status, 200);
+  assert.equal(panelSales.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await panelSales.json(), salesFixture);
+  for (const [room, code] of [[salesRoom, ''], [opsRoom, visualSales], [salesRoom, visualOps], [salesRoom, salesToken]]) {
+    assert.equal((await officeReport(room, code)).status, 401);
+  }
+  assert.equal((await officeReport('unknown', visualSales)).status, 404);
+  const noOfficeGate = await fetch(`${base}/api/office/rooms/${salesRoom}/report`, {
+    headers: { 'x-office-room-code': visualSales },
+  });
+  assert.equal(noOfficeGate.status, 401);
+  const hermesWithVisualCode = await fetch(`${base}/api/hermes/rooms/${salesRoom}/report`, {
+    headers: { Authorization: `Bearer ${visualSales}` },
+  });
+  assert.equal(hermesWithVisualCode.status, 401);
+
   const replay = t.mock.method(globalThis, 'fetch', async () => new Response(sales.wire, {
     headers: { 'content-type': 'text/event-stream' },
   }));
@@ -304,6 +328,15 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   }
   assert.equal(calls.length, beforeRejected);
 
+  const deniedVisualChat = await post('/api/chat', {
+    room: opsRoom, agentId: 'coordinator', messages: [{ role: 'user', content: roomQuestion }],
+  }, { ...headers, 'x-office-room-code': visualSales });
+  assert.equal(deniedVisualChat.status, 401);
+  assert.equal(calls.length, beforeRejected);
+
+  const missingPanel = await officeReport(opsRoom, visualOps);
+  assert.equal(missingPanel.status, 503);
+  assert.deepEqual(await missingPanel.json(), { roomReport: { room: opsRoom, status: 'unavailable' } });
   const missing = await scopedPrompt(opsRoom, opsToken, 'unavailable');
   assert.deepEqual(missing.context, { room: opsRoom, status: 'unavailable' });
   assert.match(missing.system, /^Anda Koordinator Operations & Performance/);
@@ -314,7 +347,11 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     const fixtureText = await readFile(source, 'utf8');
     await writeFile(join(directory, 'operations-fixture.json'), fixtureText);
     const { system, context } = await scopedPrompt(opsRoom, opsToken, 'available');
-    assert.deepEqual(context, { room: opsRoom, status: 'available', report: JSON.parse(fixtureText) }, scenario);
+    const fixture = JSON.parse(fixtureText);
+    assert.deepEqual(context, { room: opsRoom, status: 'available', report: fixture }, scenario);
+    const panelOps = await officeReport(opsRoom, visualOps);
+    assert.equal(panelOps.status, 200);
+    assert.deepEqual(await panelOps.json(), fixture);
     assert.match(system, /^Anda Koordinator Operations & Performance/, scenario);
     assert.deepEqual([...system.matchAll(/^## ([1-6])\. /gm)].map((match) => match[1]), ['1','2','3','4','5','6']);
     assert.match(system, /\[USULAN\] Aturan skor dan prioritas masih usulan/, scenario);

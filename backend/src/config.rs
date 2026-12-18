@@ -5,6 +5,7 @@ use std::{collections::HashSet, env, path::PathBuf};
 pub struct Config {
     pub port: u16,
     pub access_code: String,
+    pub visual_room_codes: Option<[String; 2]>,
     pub origins: HashSet<String>,
     pub public_url: String,
     pub luna_url: Url,
@@ -60,11 +61,26 @@ impl Config {
             Some(url) => mock_url(&url)?,
             None => Url::parse(LUNA_ENDPOINT)?,
         };
+        let access_code = env::var("ACCESS_CODE").unwrap_or_default();
+        let visual_codes = [
+            env::var("GRUN_OFFICE_SALES_CODE").unwrap_or_default(),
+            env::var("GRUN_OFFICE_OPERATIONS_CODE").unwrap_or_default(),
+        ];
+        let hermes_codes = [
+            env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default(),
+            env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default(),
+        ];
+        let visual_room_codes = (visual_codes[0] != visual_codes[1]
+            && visual_codes.iter().all(|code| {
+                code.len() >= 32 && code.bytes().all(|b| b.is_ascii_graphic())
+                    && code != &access_code && !hermes_codes.contains(code)
+            })).then_some(visual_codes);
         Ok(Self {
             port,
             origins,
             public_url: public_url.trim_end_matches('/').into(),
-            access_code: env::var("ACCESS_CODE").unwrap_or_default(),
+            access_code,
+            visual_room_codes,
             luna_url,
             luna_key,
             max_tokens: positive("MAX_TOKENS", 1500)?,

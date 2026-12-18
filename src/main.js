@@ -5,7 +5,7 @@ import { createStage } from './stage.js';
 import { createTags } from './tags.js';
 import { createPanel } from './panel.js';
 import { applyIcons } from './icons.js';
-import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
+import { fetchConfig, getCode, setCode, getHistory, streamChat } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
@@ -107,6 +107,7 @@ new ResizeObserver(fitChips).observe($('topbar'));
 
 // ---------- slot kanan: satu panel saja (chat, briefing Operations, atau laporan) ----------
 function setOpen(kind) {
+  if (open === 'report' && kind !== 'report') resetRoomChat();
   open = kind;
   document.body.dataset.panel = kind;
   document.body.classList.toggle('slot-open', Boolean(kind));
@@ -174,13 +175,39 @@ stage?.onFrame(() => {
 
 // ---------- laporan ruang (panel lewat tombol "Laporan") ----------
 const reports = new Map();
+const roomCodes = new Map();
+const reportRequests = new Map();
+let roomChat = null;
+
+function resetRoomChat() {
+  roomChat?.abort();
+  roomChat = null;
+  $('room-question').value = '';
+  $('room-chat').querySelector('button').disabled = false;
+  for (const id of ['room-chat-status', 'room-narration']) {
+    $(id).textContent = '';
+    $(id).hidden = true;
+  }
+  delete $('room-chat-status').dataset.status;
+  $('room-evidence').hidden = true;
+  for (const id of ['evidence-title', 'evidence-source', 'evidence-text', 'evidence-json']) {
+    $(id).textContent = '';
+  }
+}
+
+function selectReport(roomId) {
+  resetRoomChat();
+  $('room-code').value = '';
+  reportRoom = roomId;
+  showReport(roomId);
+}
 for (const r of ROOMS) {
   const b = document.createElement('button');
   b.type = 'button';
   b.setAttribute('role', 'tab');
   b.dataset.room = r.id;
   b.textContent = r.name;
-  b.addEventListener('click', () => { reportRoom = r.id; showReport(r.id); });
+  b.addEventListener('click', () => selectReport(r.id));
   $('report-tabs').append(b);
 }
 function renderReport(roomId, state) {
@@ -195,6 +222,8 @@ function renderReport(roomId, state) {
   card.style.setProperty('--c', room.color);
   $('report-kicker').textContent = 'Laporan ruang';
   $('report-title').textContent = state.error || s?.title || 'Memuat laporan…';
+  $('room-access').hidden = !state.denied;
+  $('room-chat').hidden = !roomCodes.has(roomId) || !(state.report || state.unavailable);
   const badges = $('report-badges');
   const meta = $('report-meta');
   const list = $('report-sources');
@@ -226,18 +255,28 @@ function renderReport(roomId, state) {
     list.append(li);
   }
 }
-async function loadReport(roomId) {
+async function loadReport(roomId, code = roomCodes.get(roomId)) {
+  const request = Symbol();
+  reportRequests.set(roomId, request);
   let state;
   try {
-    const r = await fetch(`/api/office/rooms/${encodeURIComponent(roomId)}/report`, { headers: { 'x-access-code': getCode() } });
-    if (r.status === 401) { state = { error: 'Masukkan kode akses untuk melihat laporan.' }; showGate(); }
-    else if (r.status === 503) state = { error: 'Mode fixture sintetis belum aktif di backend.' };
-    else if (!r.ok) state = { error: 'Laporan ruang tidak dapat dibaca.' };
-    else state = { report: await r.json() };
+    const headers = { 'x-access-code': getCode(), 'x-office-room-code': code || '' };
+    const response = await fetch(`/api/office/rooms/${encodeURIComponent(roomId)}/report`, { headers });
+    const payload = await response.json();
+    if (response.ok && payload.room === roomId) state = { report: payload };
+    else if (response.status === 401) state = { denied: true, error: 'Masukkan kode Visual yang sah untuk ruang ini.' };
+    else if (response.status === 503 && payload.roomReport?.room === roomId
+      && payload.roomReport.status === 'unavailable') {
+      state = { unavailable: true, error: 'Laporan ruang tidak tersedia.' };
+    } else state = { error: 'Laporan ruang tidak dapat dibaca.' };
   } catch {
     state = { error: 'Backend tidak dapat dihubungi.' };
   }
+  if (reportRequests.get(roomId) !== request) return;
+  if (code && (state.report || state.unavailable)) roomCodes.set(roomId, code);
+  else roomCodes.delete(roomId);
   if (state.report) reports.set(roomId, state);
+  else reports.delete(roomId);
   renderReport(roomId, state);
 }
 function showReport(roomId) {
@@ -252,9 +291,67 @@ $('report-btn').addEventListener('click', () => {
   $('report-close').focus({ preventScroll: true });
 });
 $('report-close').addEventListener('click', () => closeSlot($('report-btn')));
+$('room-access').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('room-code');
+  const code = input.value.trim();
+  input.value = '';
+  if (code) loadReport(reportRoom, code);
+});
+$('room-chat').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = $('room-question').value.trim();
+  const room = reportRoom;
+  const roomCode = roomCodes.get(room);
+  if (!question || !roomCode || roomChat) return;
+  resetRoomChat();
+  const turn = new AbortController();
+  roomChat = turn;
+  const submit = $('room-chat').querySelector('button');
+  const status = $('room-chat-status');
+  submit.disabled = true;
+  status.hidden = false;
+  status.textContent = 'Menunggu jawaban…';
+  try {
+    await streamChat('coordinator', [{ role: 'user', content: question }], {
+      room, roomCode, signal: turn.signal,
+      onText: (_, full) => {
+        if (roomChat !== turn) return;
+        $('room-narration').hidden = false;
+        $('room-narration').textContent = full;
+      },
+      onRoomReport: (event) => {
+        if (roomChat !== turn) return;
+        status.dataset.status = event.status;
+        status.textContent = event.status === 'unavailable' ? 'Laporan ruang tidak tersedia.' : 'Laporan ruang tersedia.';
+      },
+      onReportEvidence: ({ status: availability, report }) => {
+        if (roomChat !== turn || availability !== 'available') return;
+        $('evidence-title').textContent = report.title || 'Laporan ruang';
+        $('evidence-source').textContent = report.source || '';
+        $('evidence-text').textContent = typeof report.report === 'string' ? report.report : '';
+        $('evidence-json').textContent = JSON.stringify(report, null, 2);
+        $('room-evidence').hidden = false;
+      },
+    });
+  } catch (error) {
+    if (roomChat !== turn) return;
+    status.textContent = error.message;
+    if (error.code === 401) {
+      roomCodes.delete(room);
+      reports.delete(room);
+      renderReport(room, { denied: true, error: 'Masukkan kode Visual yang sah untuk ruang ini.' });
+    }
+  } finally {
+    if (roomChat === turn) {
+      roomChat = null;
+      submit.disabled = false;
+    }
+  }
+});
 
 // ---------- karakter Operations (sudut kanan) ----------
-// Klik karakter, tag namanya, atau tab Operations membuka briefing. Chat Operations sengaja belum ada.
+// Klik karakter, tag namanya, atau tab Operations membuka briefing.
 function fillOps(state) {
   const b = state.report ? opsBriefing(state.report) : null;
   $('ops-title').textContent = state.error || b?.title || 'Memuat laporan…';
@@ -291,6 +388,11 @@ if (OPS) {
   tag.setAttribute('aria-label', `${OPS.name}: buka briefing Operations`);
   tag.addEventListener('click', openOps);
   $('ops-close').addEventListener('click', () => closeSlot(tag));
+  $('ops-report').addEventListener('click', () => {
+    setOpen('report');
+    selectReport(OPS_ROOM.id);
+    $('report-close').focus({ preventScroll: true });
+  });
   if (!stage) { tag.textContent = OPS.name; tag.classList.add('static'); }
 } else {
   $('ops-tag').hidden = true;
@@ -322,6 +424,8 @@ $('gate-form').addEventListener('submit', async (e) => {
     $('gate').hidden = true;
     $('gate-input').value = '';
     reports.clear();
+    roomCodes.clear();
+    resetRoomChat();
     for (const r2 of ROOMS) loadReport(r2.id);
   } catch {
     showGate('Backend tidak dapat dihubungi.');

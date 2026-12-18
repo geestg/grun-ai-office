@@ -1,6 +1,7 @@
 use crate::{
     access_log,
     config::Config,
+    hermes::Room,
     luna::ChatMessage,
     roster::{self, Agent},
     runtime::{ApiError, ApiResult, Runtime, emit},
@@ -59,6 +60,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
     let api = Router::new()
         .route("/config", get(config_endpoint))
         .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
+        .route("/office/rooms/{room}/report", get(office_report))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
@@ -131,7 +133,24 @@ async fn check_origin(State(state): State<App>, request: Request, next: Next) ->
     response
 }
 
+const VISUAL_ROOM_CODE_HEADER: &str = "x-office-room-code";
+
 impl App {
+    fn authorize_visual_room(&self, id: &str, headers: &HeaderMap) -> Result<Room, StatusCode> {
+        let room = Room::parse(id)?;
+        let codes = self.config.visual_room_codes.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        let expected = match room {
+            Room::Sales => &codes[0],
+            Room::Operations => &codes[1],
+        };
+        let presented = headers.get(VISUAL_ROOM_CODE_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if bool::from(expected.as_bytes().ct_eq(presented.as_bytes())) {
+            Ok(room)
+        } else {
+            Err(StatusCode::UNAUTHORIZED)
+        }
+    }
+
     fn authorization_error(&self, headers: &HeaderMap) -> Option<Response> {
         let stored = &self.config.access_code;
         if stored.is_empty() {
@@ -242,6 +261,35 @@ async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {
         .unwrap_or_else(|| Json(json!({"ok": true})).into_response())
 }
 
+// Derived from the fixture-only office route in PR #15. The office gate and
+// the Visual room capability are both checked before the fixture is read.
+async fn office_report(
+    State(state): State<App>,
+    Path(id): Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.authorization_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    let room = match state.authorize_visual_room(&id, &headers) {
+        Ok(room) => room,
+        Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
+    };
+    if !crate::hermes::fixture_enabled() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Mode fixture sintetis belum aktif.");
+    }
+    let mut response = match tokio::task::spawn_blocking(move || room.chat_fixture()).await {
+        Ok(Ok(report)) => Json(report).into_response(),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"roomReport": {"room": room.id(), "status": "unavailable"}})),
+        ).into_response(),
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
 async fn card(State(state): State<App>, Path(agent): Path<String>) -> Response {
     match roster::find(&agent) {
         Some(agent) => Json(state.agent_card(agent)).into_response(),
@@ -331,7 +379,12 @@ async fn chat(
         let Some(room) = room.as_str() else {
             return error(StatusCode::BAD_REQUEST, "Ruang tidak valid.");
         };
-        let room = match crate::hermes::authorize_room(room, &headers) {
+        let authorized = if headers.contains_key(VISUAL_ROOM_CODE_HEADER) {
+            state.authorize_visual_room(room, &headers)
+        } else {
+            crate::hermes::authorize_room(room, &headers)
+        };
+        let room = match authorized {
             Ok(room) => room,
             Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
         };

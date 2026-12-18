@@ -341,7 +341,7 @@ try {
     assert.equal(p.date, ops.business_date);
     assert.deepEqual(p.priorities, ops.derived.priority.slice(0, 3));
     assert.match(p.rules, /usulan/i);
-    assert.match(p.note, /Chat Operations belum tersedia/);
+    assert.match(p.note, /Buka laporan dan chat Operations/);
     assert.equal(p.inputs, 0, 'tidak ada input chat di panel Operations');
     assert.equal(p.focus, 'ops-close');
     assert.equal(p.expanded, 'true');
