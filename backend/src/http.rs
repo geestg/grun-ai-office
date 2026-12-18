@@ -331,9 +331,10 @@ async fn chat(
         let Some(room) = room.as_str() else {
             return error(StatusCode::BAD_REQUEST, "Ruang tidak valid.");
         };
-        if let Err(status) = crate::hermes::authorize_room(room, &headers) {
-            return error(status, "Akses ruang ditolak atau tidak tersedia.");
-        }
+        let room = match crate::hermes::authorize_room(room, &headers) {
+            Ok(room) => room,
+            Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
+        };
         if !crate::hermes::fixture_enabled()
             || state.config.luna_key.is_some()
             || state.config.luna_url.scheme() != "http"
@@ -347,23 +348,25 @@ async fn chat(
             return response;
         }
         let (tx, rx) = mpsc::channel(32);
-        let room = room.to_owned();
         tokio::spawn(async move {
             let cancel = tokio_util::sync::CancellationToken::new();
             let events = Some(tx.clone());
-            let filed = room.clone();
-            let report = tokio::task::spawn_blocking(move || crate::hermes::read_fixture(&filed, true)).await;
+            let room_id = room.id();
+            let report = tokio::task::spawn_blocking(move || room.chat_fixture()).await;
             let (context, status) = match report {
-                Ok(Ok(value)) => (json!({"room": room, "status": "available", "report": value}), "available"),
-                _ => (json!({"room": room, "status": "unavailable"}), "unavailable"),
+                Ok(Ok(value)) => (
+                    json!({"room": room_id, "status": "available", "report": value}),
+                    "available",
+                ),
+                _ => (json!({"room": room_id, "status": "unavailable"}), "unavailable"),
             };
-            emit(&events, json!({"roomReport": {"room": room, "status": status}})).await;
+            emit(&events, json!({"roomReport": {"room": room_id, "status": status}})).await;
             let result = tokio::select! {
                 _ = tx.closed() => {
                     cancel.cancel();
                     return;
                 }
-                result = state.runtime.chat_with_room_report(agent, &messages, &context, &events, &cancel) => result,
+                result = state.runtime.chat_with_room_report(room, &messages, &context, &events, &cancel) => result,
             };
             let terminal = match result {
                 Ok(_) => json!({"done": true}),
