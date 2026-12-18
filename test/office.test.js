@@ -232,6 +232,20 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(parity, /Tidak dapat dibandingkan/);
   assert.match(parity, /Cakupan biaya layanan OTA belum dikonfirmasi/);
   assert.doesNotMatch(parity, /%/);
+  const snapshot = await readFile(new URL('../backend/fixtures/google-hotels-snapshot.json', import.meta.url), 'utf8');
+  const displayed = await chat('rate-parity', '/harga-tampil ' + snapshot);
+  assert.equal(displayed.status, 200);
+  assert.match(displayed.headers.get('content-type'), /^text\/event-stream/);
+  const events = (await displayed.text()).split('\n\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => JSON.parse(line.slice(5)));
+  assert.ok(events.some((event) => event.done));
+  const displayedReport = JSON.parse(events.map((event) => event.t ?? '').join(''));
+  assert.equal(displayedReport.synthetic, true);
+  assert.equal(displayedReport.rate_equivalence, 'Kesetaraan tarif belum diketahui');
+  assert.equal(displayedReport.offers.length, 10);
+  assert.ok(displayedReport.offers.some((offer) => offer.comparison?.status === 'Website unggul'));
+
   assert.equal(calls.length, beforeParity);
   const roomChat = (room, token) => post('/api/chat', {
     room, agentId: 'grun-mail', messages: [{ role: 'user', content: roomQuestion }],

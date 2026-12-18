@@ -8,8 +8,9 @@
   "roster": {
     "file": "shared/roster.json",
     "copiedFrom": { "repo": "geestg/grun-ai-office", "ref": "main", "sha": "d6473a679695bfef39f77d94ce0044a377bfd800", "path": "shared/roster.json" },
-    "sha256": "64ea5da9c6c04b5dcd0abe20007136db2117ac5d688c4fe03163b85bb6c1150b",
-    "note": "Isi identik dengan shared/roster.json di 220b58e. Perubahan roster PR #17 (Paritas Tarif) belum diterapkan."
+    "copiedSha256": "64ea5da9c6c04b5dcd0abe20007136db2117ac5d688c4fe03163b85bb6c1150b",
+    "sha256": "6ab33f43568fc486527b8f5ba8b0c8d412f2f89bc417a724383e247512f79113",
+    "note": "Roster Visual dan Rust memakai file bersama. SHA-256 terkini mencakup label dan perintah Paritas Tarif sesudah replay offline ditambahkan."
   },
   "fixtures": {
     "sales-marketing": { "file": "test/fixtures/sales-marketing.json", "copiedFrom": "backend/fixtures/hermes-sales-report.json", "sha256": "1303ab9ba374738b74a0d209e48fea63db5d86eadab52d0f658fbd00e85aa870" },

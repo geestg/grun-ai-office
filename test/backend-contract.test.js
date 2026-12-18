@@ -86,10 +86,10 @@ const card = (value, withSecurity) => {
 };
 const parseSse = (text) => text.split('\n\n').map((l) => l.trim()).filter((l) => l.startsWith('data:')).map((l) => JSON.parse(l.slice(5)));
 
-test('Snapshot dipatok ke backend 220b58e; roster dan fixture sama dengan salinan yang dicatat', async () => {
+test('Snapshot tetap dipatok ke backend 220b58e; hash roster terkini dan fixture cocok', async () => {
   assert.equal(contract.source.sha, '220b58e7aa1e4ae4d7f18c554b42c0a6d044fe1a');
   assert.equal(contract.roster.copiedFrom.sha, 'd6473a679695bfef39f77d94ce0044a377bfd800');
-  assert.equal(sha256(await read('../shared/roster.json')), contract.roster.sha256, 'shared/roster.json berubah dari salinan d6473a6');
+  assert.equal(sha256(await read(`../${contract.roster.file}`)), contract.roster.sha256, 'Hash roster Visual dan Rust berbeda dari yang dicatat');
   for (const [name, f] of Object.entries(contract.fixtures)) {
     assert.equal(sha256(await read(`../${f.file}`)), f.sha256, `fixture ${name} berubah`);
   }
