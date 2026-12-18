@@ -24,7 +24,7 @@ Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan bu
 | --- | --- | --- |
 | `coordinator` | Koordinasi | Memahami tujuan, menemukan spesialis, membagi pekerjaan, dan merangkum hasil. |
 | `ota-rank` | Distribusi OTA | Visibilitas dan kondisi pengamatan hasil pencarian OTA. |
-| `rate-parity` | Distribusi OTA | Memeriksa kesetaraan harga OTA dengan booking engine. |
+| `rate-parity` | Distribusi OTA | Membandingkan harga tampil Google Hotels dan memeriksa pasangan tarif OTA dengan booking engine. |
 | `social-media` | Social Media | Analisis konten dan pengikut lintas akun organik. |
 | `meta-ads` | Paid Media | Analisis kreatif, belanja, dan atribusi Meta Ads. |
 | `google-ads` | Paid Media | Analisis kampanye, kata kunci, biaya, dan Purchase. |
@@ -42,6 +42,15 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
 ## Pilot paritas tarif (Agent 2)
+
+Kirim `/harga-tampil` dan JSON [fixture sintetis Google Hotels](backend/fixtures/google-hotels-snapshot.json) ke agen **Paritas Tarif**. Replay memakai satu snapshot dengan cakupan satu malam, dua dewasa, IDR, dan pasar Indonesia. Opsi bersponsor dan opsi lain digabung, penawaran berbeda dipertahankan, dan harga Situs Resmi berasal dari snapshot yang sama. Rentang ±2% termasuk kedua batas. Klasifikasi ditahan jika referensi hilang, basis harga tidak sebanding, atau harga resmi bertentangan. Kesetaraan syarat tarif perlu konfirmasi terpisah.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml -- --google-hotels-replay backend/fixtures/google-hotels-snapshot.json
+cargo run --locked --manifest-path backend/Cargo.toml -- --google-hotels-plan 2026-12-21
+```
+
+CLI perencanaan menerima tanggal WITA dan menyusun 30 tanggal menginap per properti, atau 90 pada Senin, untuk Uluwatu, Canggu, dan Ubud. Kedua perintah berjalan secara lokal.
 
 Buka agen **Paritas Tarif** dan kirim `/paritas` diikuti objek JSON dengan dua tarif, `ota` dan `direct`. Gunakan [fixture sintetis](backend/fixtures/rate-parity.json) sebagai contoh struktur tarif. Pemeriksaan berjalan di Rust tanpa konektor atau inferensi model. Gunakan nilai `null` bila sumber belum mengonfirmasi suatu kondisi.
 

@@ -1,6 +1,7 @@
 mod access_log;
 mod company_drive;
 mod config;
+mod google_hotels;
 mod hermes;
 mod http;
 mod luna;
@@ -22,6 +23,17 @@ async fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [] => {}
+        [action, day] if action == "--google-hotels-plan" => {
+            println!("{}", google_hotels::plan(day.parse()?));
+            return Ok(());
+        }
+        [action, fixture] if action == "--google-hotels-replay" => {
+            println!(
+                "{}",
+                google_hotels::replay(&std::fs::read_to_string(fixture)?)?
+            );
+            return Ok(());
+        }
         [action] if action == "--company-drive-check" => {
             let drive = company_drive::CompanyDrive::connect(&reporting::credential_path()?)?;
             println!("{}", drive.preflight()?);
@@ -54,7 +66,9 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
-        _ => anyhow::bail!("Gunakan --company-drive-check atau --publish-company-report ID_TUGAS."),
+        _ => anyhow::bail!(
+            "Gunakan --google-hotels-plan TANGGAL_WITA, --google-hotels-replay FILE, --company-drive-check, atau --publish-company-report ID_TUGAS."
+        ),
     }
     let access = access_log::Sink::from_env().context("Access log tidak dapat dibuka")?;
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, config.port));
