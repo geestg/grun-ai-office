@@ -10,14 +10,16 @@
     "dev:api": "cargo run --locked --manifest-path backend/Cargo.toml",
     "build": "vite build",
     "start": "cargo run --locked --release --manifest-path backend/Cargo.toml",
-    "test": "cargo test --locked --manifest-path backend/Cargo.toml --all-targets && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js"
+    "test": "cargo test --locked --manifest-path backend/Cargo.toml --all-targets && cargo build --locked --manifest-path backend/Cargo.toml && node --test test/*.test.js",
+    "test:visual": "node --test test/backend-contract.test.js test/floors.test.js test/layout.test.js test/report.test.js",
+    "e2e:visual": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "three": "0.186.1"
   },
   "devDependencies": {
     "concurrently": "10.0.6",
-    "vite": "8.3.4"
+    "vite": "8.4.4"
   },
   "engines": {
     "node": ">=22.12"

@@ -1,0 +1,105 @@
+{
+  "about": "Snapshot kontrak HTTP backend yang dipakai frontend Visual. Dicatat dengan membaca backend/src/http.rs, config.rs, roster.rs, runtime.rs dan hermes.rs pada SHA di bawah (hanya dibaca, tidak disalin). test/backend-contract.test.js menguji backend lokal (server/) terhadap snapshot ini. Notasi bentuk: \"<string>\", \"<boolean>\", \"<number>\", \"<uuid>\" untuk tipe; array berisi satu templat berarti setiap elemen mengikuti templat itu; nilai lain harus sama persis.",
+  "source": {
+    "repo": "geestg/grun-ai-office",
+    "sha": "220b58e7aa1e4ae4d7f18c554b42c0a6d044fe1a",
+    "files": ["backend/src/http.rs", "backend/src/config.rs", "backend/src/roster.rs", "backend/src/runtime.rs", "backend/src/hermes.rs", "backend/src/luna.rs"]
+  },
+  "roster": {
+    "file": "shared/roster.json",
+    "copiedFrom": { "repo": "geestg/grun-ai-office", "ref": "main", "sha": "d6473a679695bfef39f77d94ce0044a377bfd800", "path": "shared/roster.json" },
+    "sha256": "64ea5da9c6c04b5dcd0abe20007136db2117ac5d688c4fe03163b85bb6c1150b",
+    "note": "Isi identik dengan shared/roster.json di 220b58e. Perubahan roster PR #17 (Paritas Tarif) belum diterapkan."
+  },
+  "fixtures": {
+    "sales-marketing": { "file": "test/fixtures/sales-marketing.json", "copiedFrom": "backend/fixtures/hermes-sales-report.json", "sha256": "1303ab9ba374738b74a0d209e48fea63db5d86eadab52d0f658fbd00e85aa870" },
+    "operations-performance": { "file": "test/fixtures/operations-performance.json", "copiedFrom": "backend/fixtures/hermes-operations-report.json", "sha256": "f264be25ca16bf27a7e9def73fa7f10d091eae994a6b1712f3d861f39465ce63" },
+    "operations-lengkap": { "file": "test/fixtures/operations-lengkap.json", "copiedFrom": "rooms/operations-performance/fixtures/derived/lengkap.json", "sha256": "3a0532fafae2eff0d6873096719a5fb488139e9d72815d47e6d778c8e34466d5" },
+    "operations-gagal-dibaca": { "file": "test/fixtures/operations-gagal-dibaca.json", "copiedFrom": "rooms/operations-performance/fixtures/derived/gagal-dibaca.json", "sha256": "3bdd774ecdab3e87d67a2d560f8aa3f5dffbb67833a1a4271bee8e23158fcf8d" }
+  },
+  "headers": {
+    "everyResponse": { "x-content-type-options": "nosniff", "referrer-policy": "same-origin" }
+  },
+  "errors": {
+    "unauthorized": { "status": 401, "headers": { "www-authenticate": "Bearer" }, "body": { "error": "Kode akses salah atau belum diisi." } },
+    "originRejected": { "status": 403, "body": { "error": "Origin ditolak." } },
+    "unknownApi": { "status": 404, "body": { "error": "Endpoint tidak ditemukan." } },
+    "unknownDiscovery": { "status": 404, "body": { "error": "Dokumen discovery tidak ditemukan." } },
+    "badBody": { "status": [400, 413], "body": { "error": "Format permintaan tidak valid atau terlalu besar." } },
+    "rateLimited": { "status": 429, "body": { "error": "Terlalu cepat. Tunggu sebentar lalu coba lagi." } },
+    "dailyLimited": { "status": 429, "body": { "error": "Batas pemakaian harian tercapai. Coba lagi besok." } }
+  },
+  "auth": "Bila ACCESS_CODE diisi, endpoint bertanda auth menerima kode lewat header x-access-code atau Authorization: Bearer (dibandingkan waktu-konstan).",
+  "agentCard": {
+    "name": "<string>",
+    "description": "<string>",
+    "version": "1.0.0",
+    "provider": { "organization": "<string>", "url": "<string>" },
+    "supportedInterfaces": [{ "url": "<string>", "protocolBinding": "JSONRPC", "protocolVersion": "1.0" }],
+    "capabilities": {},
+    "defaultInputModes": ["text/plain"],
+    "defaultOutputModes": ["text/plain"],
+    "skills": [{ "id": "<string>", "name": "<string>", "tags": ["<string>"], "description": "<string>", "examples": ["<string>"] }]
+  },
+  "agentCardSecurityWhenCode": {
+    "securitySchemes": { "token": { "httpAuthSecurityScheme": { "scheme": "Bearer" } } },
+    "securityRequirements": [{ "schemes": { "token": { "list": [] } } }]
+  },
+  "taskEvent": {
+    "id": "<uuid>", "contextId": "<uuid>", "state": "<string>", "agentId": "<string>", "rootTaskId": "<uuid>", "createdAt": "<string>"
+  },
+  "endpoints": [
+    {
+      "method": "GET", "path": "/api/config", "auth": false, "usedBy": "src/chat.js fetchConfig",
+      "status": 200, "body": { "needsCode": "<boolean>", "provider": "openai", "model": "gpt-6-luna", "configured": "<boolean>" }
+    },
+    {
+      "method": "GET", "path": "/api/verify", "auth": true, "usedBy": "src/main.js gerbang kode akses",
+      "status": 200, "body": { "ok": true }
+    },
+    {
+      "method": "GET", "path": "/api/office/rooms/{room}/report", "auth": true, "usedBy": "src/main.js loadReport",
+      "rooms": { "sales-marketing": "sales-marketing", "operations-performance": "operations-performance (atau fixture Operations yang dipilih)" },
+      "status": 200, "body": "fixture ruang itu, sama persis",
+      "unknownRoom": { "status": 404, "body": { "error": "Ruang tidak ditemukan." } },
+      "fixtureOff": { "status": 503, "body": { "error": "Laporan fixture sintetis belum tersedia." } },
+      "authBeforeRoom": "auth diperiksa sebelum nama ruang: tanpa kode, ruang tak dikenal pun 401"
+    },
+    {
+      "method": "GET", "path": "/api/agents", "query": { "skill": "opsional; cocok (huruf kecil, mengandung) dengan id, nama, atau tag skill" }, "auth": false,
+      "status": 200, "body": { "agents": [{ "id": "<string>", "division": "<string>", "card": "agentCard" }] },
+      "agents": "agen aktif di roster, urutan roster"
+    },
+    {
+      "method": "GET", "path": "/api/a2a/{agent}/agent-card.json", "auth": false,
+      "status": 200, "body": "agentCard",
+      "unknownAgent": { "status": 404, "body": { "error": "Agen tidak ditemukan." } }
+    },
+    {
+      "method": "GET", "path": "/.well-known/agent-card.json", "auth": false,
+      "status": 200, "body": "agentCard koordinator"
+    },
+    {
+      "method": "POST", "path": "/api/chat", "auth": true, "usedBy": "src/chat.js streamChat",
+      "request": { "agentId": "<string>", "messages": [{ "role": "user|assistant", "content": "<string>" }], "taskId": "opsional, string ≤128 karakter" },
+      "errors": {
+        "unknownAgent": { "status": 400, "body": { "error": "Agen tidak ditemukan." } },
+        "noUserMessage": { "status": 400, "body": { "error": "Pesan kosong." } },
+        "badTaskId": { "status": 400, "body": { "error": "ID tugas tidak valid." } }
+      },
+      "status": 200,
+      "headers": { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" },
+      "events": "baris 'data: {json}'. {task: taskEvent} untuk perubahan status, {t: string} potongan teks, diakhiri {done: true} atau {error: string}"
+    },
+    {
+      "method": "POST", "path": "/api/a2a/{agent}", "auth": true, "usedBy": "klien A2A (frontend dan E2E tidak memanggilnya)",
+      "protocol": "JSON-RPC 2.0, header A2A-Version: 1.0",
+      "errors": {
+        "missingVersion": { "code": -32009, "message": "Gunakan header A2A-Version: 1.0." },
+        "invalidRequest": { "code": -32600 },
+        "unknownMethod": { "code": -32601 }
+      },
+      "localSubset": "Backend lokal hanya menyediakan SendMessage (sinkron) dan GetTask. CancelTask dan ListTasks di backend Rust tidak dipakai Visual."
+    }
+  ]
+}

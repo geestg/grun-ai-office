@@ -103,6 +103,10 @@ Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat status
 
 ## Pengujian dan pengembangan
 
+`npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
+
+`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Hasil browser ditulis ke folder `.e2e-visual-*`. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
+
 ```text
 npm test
 npm run build
