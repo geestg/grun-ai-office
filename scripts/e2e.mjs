@@ -177,7 +177,7 @@ try {
     assert.equal(sales.status, 200, `HTTP ${sales.status}: endpoint laporan kantor belum ada di backend ini?`);
     assert.deepEqual(await sales.json(), await fixture('sales-marketing'));
     assert.deepEqual(await (await get('operations-performance', { 'x-access-code': code })).json(), await fixture('operations-lengkap'));
-    assert.equal((await get('sales-marketing', {})).status, 401);
+    assert.equal((await get('sales-marketing', {})).status, 401, 'request laporan Sales tanpa kode harus mendapat 401');
   });
   await step('Chat Sales: Koordinator dan Social Media menjawab lewat proxy (mock Luna)', async () => {
     await chat(vite.url, 'coordinator', code);
@@ -188,16 +188,16 @@ try {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const v = (await interact([
       { nav: `${vite.url}/` },
-      { as: 'gate', waitFor: `!document.getElementById('gate').hidden`, timeout: 20000 },
+      { as: 'gate', waitFor: `!document.getElementById('gate').hidden && !document.getElementById('room-access').hidden`, timeout: 20000 },
       { as: 'before', eval: $text('report-title') },
       ...clickOn('#gate-input'),
       { type: code },
       { key: 'Enter' },
-      { as: 'opened', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
-      { as: 'state', eval: `({ gate: document.getElementById('gate').hidden, error: ${$text('gate-error')}, title: ${$text('report-title')} })` },
+      { as: 'opened', waitFor: `document.getElementById('gate').hidden && document.getElementById('room-access').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
+      { as: 'state', eval: `({ gateHidden: document.getElementById('gate').hidden, roomAccessHidden: document.getElementById('room-access').hidden, error: ${$text('gate-error')}, title: ${$text('report-title')} })` },
     ])).named;
-    assert.equal(v.gate, true, 'gerbang kode tidak muncul');
-    assert.match(v.before, /kode akses/i, 'laporan seharusnya tertahan sebelum kode dimasukkan');
+    assert.equal(v.gate, true, 'gerbang kode dan permintaan kode ruang seharusnya muncul');
+    assert.equal(v.before, 'Masukkan kode Visual yang sah untuk ruang ini.', 'laporan seharusnya tertahan sebelum kode dimasukkan');
     assert.equal(v.opened, true, `setelah kode benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
