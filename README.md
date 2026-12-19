@@ -16,7 +16,7 @@ npm run dev
 
 Buka **http://127.0.0.1:5173**. Untuk inferensi Rust, atur `GRUN_RUST_OPENAI_API_KEY` dengan key khusus backend di luar Git. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
 
-Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Atur `ACCESS_CODE` agar API tugas dan chat membutuhkan kode. Backend mendengarkan di loopback. Inferensi memanggil API OpenAI jika key backend tersedia. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
+Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Untuk memakai gerbang Visual, atur `ACCESS_CODE` secara privat sebagai teks berisi tepat 4 angka, termasuk nol di depan. PIN itu juga mengautentikasi API tugas dan chat jika diaktifkan. Kode Visual Sales dan Operations diatur terpisah. Backend mendengarkan di loopback. Inferensi memanggil API OpenAI jika key backend tersedia. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
 
 ## Direktori agen
 

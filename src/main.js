@@ -44,7 +44,7 @@ function setStatus(id, status) {
   c.status = status;
   if (status === 'done') timers.set(id, setTimeout(() => { if (c.status === 'done') c.status = 'idle'; }, 5000));
 }
-const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => showGate('Kode akses salah atau belum diisi.'), isDemo: () => false });
+const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => showGate('Masukkan PIN kantor yang benar.'), isDemo: () => false });
 
 // ---------- tab agen + menu "Lainnya" untuk tab yang tidak muat ----------
 const entries = [
@@ -406,7 +406,7 @@ addEventListener('keydown', (e) => {
   else if (open === 'chat') closeSlot();
 });
 
-// ---------- gerbang kode akses ----------
+// ---------- gerbang PIN kantor ----------
 function showGate(message = '') {
   $('gate').hidden = false;
   $('gate-error').hidden = !message;
@@ -415,14 +415,16 @@ function showGate(message = '') {
 }
 $('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const code = $('gate-input').value.trim();
-  if (!code) return;
+  const input = $('gate-input');
+  const pin = input.value;
+  if (!/^[0-9]{4}$/.test(pin)) return showGate('Masukkan tepat 4 angka.');
+  input.value = '';
   try {
-    const r = await fetch('/api/verify', { headers: { 'x-access-code': code } });
-    if (!r.ok) return showGate('Kode akses salah atau server belum siap.');
-    setCode(code);
+    const r = await fetch('/api/verify', { headers: { 'x-access-code': pin } });
+    if (r.status === 401) return showGate('PIN kantor salah.');
+    if (!r.ok) return showGate('Server belum siap.');
+    setCode(pin);
     $('gate').hidden = true;
-    $('gate-input').value = '';
     reports.clear();
     roomCodes.clear();
     resetRoomChat();

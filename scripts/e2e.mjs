@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS, DIVISIONS } from '../shared/roster.js';
@@ -163,7 +163,7 @@ const info = {
 };
 
 try {
-  const code = randomBytes(12).toString('hex');
+  const code = String(randomInt(1000)).padStart(4, '0');
   const vitePort = await freePort();
 
   // Tahap 1: backend dengan kode akses, untuk HTTP lewat proxy Vite, chat, dan tes kontrak.
@@ -183,14 +183,26 @@ try {
     await chat(vite.url, 'coordinator', code);
     await chat(vite.url, 'social-media', code);
   });
-  await step('Gerbang kode akses di browser: kode dimasukkan, laporan Sales terbaca', async () => {
+  await step('Gerbang PIN kantor menolak format dan PIN yang salah, lalu membuka kantor', async () => {
     const bin = findChrome();
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const v = (await interact([
       { nav: `${vite.url}/` },
       { as: 'gate', waitFor: `!document.getElementById('gate').hidden && !document.getElementById('room-access').hidden`, timeout: 20000 },
       { as: 'before', eval: $text('report-title') },
+      { as: 'input', eval: `(() => {
+        const input = document.getElementById('gate-input');
+        const valid = ['', '123', '12345', '12a4'].map((value) => {
+          input.value = value;
+          return input.checkValidity();
+        });
+        input.value = '';
+        return { valid, type: input.type, inputMode: input.inputMode, label: input.labels[0].textContent };
+      })()` },
       ...clickOn('#gate-input'),
+      { type: `9${code.slice(1)}` },
+      { key: 'Enter' },
+      { as: 'denied', waitFor: `!document.getElementById('gate').hidden && ${$text('gate-error')} === 'PIN kantor salah.'` },
       { type: code },
       { key: 'Enter' },
       { as: 'opened', waitFor: `document.getElementById('gate').hidden && document.getElementById('room-access').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
@@ -198,7 +210,9 @@ try {
     ])).named;
     assert.equal(v.gate, true, 'gerbang kode dan permintaan kode ruang seharusnya muncul');
     assert.equal(v.before, 'Masukkan kode Visual yang sah untuk ruang ini.', 'laporan seharusnya tertahan sebelum kode dimasukkan');
-    assert.equal(v.opened, true, `setelah kode benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
+    assert.deepEqual(v.input, { valid: [false, false, false, false], type: 'password', inputMode: 'numeric', label: 'PIN kantor' });
+    assert.equal(v.denied, true, 'PIN yang salah harus menjaga gerbang tetap tertutup');
+    assert.equal(v.opened, true, `setelah PIN benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
     const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js', 'test/report.test.js'], {

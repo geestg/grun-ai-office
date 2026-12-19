@@ -34,6 +34,12 @@
   <div id="mates" class="mates"></div><div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div><div id="quick" class="quick"></div>
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" type="submit" data-icon="send" aria-label="Kirim"></button></form><div class="panel-foot">GPT-6 Luna · Riwayat tersimpan di browser · Periksa kembali jawaban AI</div>
  </aside>
- <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card"><h2>Selamat datang.</h2><p>Masukkan kode akses kantor ini.</p><input id="gate-input" type="password" aria-label="Kode akses" placeholder="Kode akses" autocomplete="current-password"><p id="gate-error" class="gate-error" hidden></p><button type="submit">Masuk ke kantor</button></form></div>
+ <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">
+  <h2><label for="gate-input">PIN kantor</label></h2>
+  <p id="gate-hint">Masukkan 4 angka.</p>
+  <input id="gate-input" type="password" inputmode="numeric" pattern="[0-9]{4}" required autocomplete="off" aria-describedby="gate-hint gate-error">
+  <p id="gate-error" class="gate-error" role="alert" hidden></p>
+  <button type="submit">Masuk ke kantor</button>
+ </form></div>
  <div id="loading" class="loading"><div class="spinner"></div><span>Menyiapkan kantor…</span></div><script type="module" src="/src/main.js"></script>
 </body></html>
