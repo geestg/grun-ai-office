@@ -9,6 +9,18 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,
+      fs: {
+        deny: [
+          '.env',
+          '.env.*',
+          '*.{crt,pem,key,p12,pfx,cer,der}',
+          '.npmrc',
+          '.yarnrc.yml',
+          '**/.git/**',
+          '**/.local-work/**',
+          'client_secret*.json',
+        ],
+      },
       proxy: { '/api': backend, '/.well-known': backend },
     },
     optimizeDeps: { include: ['three'] },
