@@ -1,6 +1,7 @@
 import './style.css';
 import { AGENTS, OFFICE, FLOORS, agentById } from '../shared/roster.js';
 import { summarize, boardLines, opsBriefing } from './report.js';
+import { renderMarkdown } from './md.js';
 import { createStage } from './stage.js';
 import { createTags } from './tags.js';
 import { createPanel } from './panel.js';
@@ -230,7 +231,9 @@ function renderReport(roomId, state) {
   badges.replaceChildren();
   meta.replaceChildren();
   list.replaceChildren();
-  $('report-text').textContent = s?.text || '';
+  const reportText = $('report-text');
+  if (room === SALES_ROOM) reportText.innerHTML = renderMarkdown(s?.text || '');
+  else reportText.textContent = s?.text || '';
   if (!s) return;
   for (const b of s.badges) {
     const el = document.createElement('span');
