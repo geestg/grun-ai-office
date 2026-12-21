@@ -3,9 +3,9 @@
   "prior_snapshot_at": "2026-12-16T10:00:00+08:00",
   "stay_date": "2026-12-24",
   "properties": [
-    {"name":"Uluwatu","sellable_rooms":20,"coverage":"parsial","otb":12,"prior_otb":9},
-    {"name":"Canggu","sellable_rooms":10,"coverage":"lengkap","otb":6,"prior_otb":6},
-    {"name":"Ubud","sellable_rooms":15,"coverage":"kosong","otb":null,"prior_otb":null}
+    {"name":"Uluwatu","sellable_rooms":20,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":20},"coverage":"parsial","otb":12,"prior_otb":9},
+    {"name":"Canggu","sellable_rooms":10,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":8},"coverage":"lengkap","otb":6,"prior_otb":6},
+    {"name":"Ubud","sellable_rooms":15,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":15},"coverage":"kosong","otb":null,"prior_otb":null}
   ],
   "bookings": [
     {"property":"Uluwatu","created_at":"2026-12-16T16:30:00Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":2,"rooms":2,"revenue_idr":4800000},
@@ -15,5 +15,17 @@
     {"property":"Uluwatu","created_at":"2026-12-16T15:59:00Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":4,"rooms":1,"revenue_idr":4000000},
     {"property":"Uluwatu","created_at":"2026-12-17T10:01:00+08:00","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":1,"rooms":1,"revenue_idr":800000},
     {"property":"Canggu","created_at":"2026-12-17T08:00:00+08:00","channel":"Agents & wholesale","status":"CONFIRMED","complimentary":false,"nights":2,"rooms":1,"revenue_idr":1500000}
-  ]
+  ],
+  "last_year_production": {
+    "snapshot_at": "2025-12-18T02:00:00Z",
+    "coverage": {"Uluwatu":"parsial"},
+    "bookings": [
+      {"property":"Uluwatu","created_at":"2025-12-17T16:00:00Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":3,"rooms":1,"revenue_idr":2400000},
+      {"property":"Uluwatu","created_at":"2025-12-18T10:00:00+08:00","channel":"OTA","status":"CONFIRMED","complimentary":false,"nights":1,"rooms":1,"revenue_idr":1200000},
+      {"property":"Uluwatu","created_at":"2025-12-17T15:59:59Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":4,"rooms":1,"revenue_idr":4000000},
+      {"property":"Uluwatu","created_at":"2025-12-18T10:00:01+08:00","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":1,"rooms":1,"revenue_idr":800000},
+      {"property":"Uluwatu","created_at":"2025-12-18T08:00:00+08:00","channel":"Direct","status":"CANCEL RESERVATION","complimentary":false,"nights":2,"rooms":1,"revenue_idr":1900000},
+      {"property":"Uluwatu","created_at":"2025-12-18T09:00:00+08:00","channel":"OTA","status":"CONFIRMED","complimentary":true,"nights":2,"rooms":1,"revenue_idr":1500000}
+    ]
+  }
 }
