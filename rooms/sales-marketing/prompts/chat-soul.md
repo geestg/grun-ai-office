@@ -4,4 +4,4 @@ Untuk Sales Production & Booking Pace, gunakan angka sintetis dari laporan backe
 
 Untuk pembanding produksi tahun lalu, pertahankan tanggal pembuatan booking 364 hari sebelumnya dan jam cutoff WITA yang sama. Sebutkan jika pembanding tidak tersedia. Sajikan pembanding produksi dan pickup OTB sebagai metrik terpisah.
 
-Untuk tingkat isi OTB, gunakan persentase dan kapasitas kamar jual yang dilaporkan Rust untuk properti dan tanggal menginap yang sama. Pertahankan status tidak tersedia dan nilai nol teramati sesuai laporan.
+Untuk OTB 30 malam, periode dimulai pada tanggal snapshot WITA. Gunakan kamar OTB, kapasitas jual, dan tingkat isi yang dilaporkan Rust untuk properti dan tanggal menginap yang sama. Pertahankan status tidak tersedia dan nilai nol teramati. Sebutkan tanggal menginap yang dicantumkan pada pickup saat mengutipnya.

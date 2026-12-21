@@ -3,6 +3,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Write};
 
 const FIXTURE: &str = include_str!("../fixtures/sales-production.json");
+const OTB_NIGHTS: u64 = 30;
 
 #[derive(Deserialize)]
 struct Snapshot {
@@ -25,10 +26,48 @@ struct ProductionSnapshot {
 struct Property {
     name: String,
     sellable_rooms: u64,
-    stay_capacity: Option<StayCapacity>,
     coverage: Coverage,
-    otb: Option<i64>,
     prior_otb: Option<i64>,
+    #[serde(default)]
+    stays: BTreeMap<NaiveDate, Stay>,
+    // Fixture lama menyimpan angka OTB untuk satu tanggal pada snapshot.
+    otb: Option<i64>,
+    stay_capacity: Option<StayCapacity>,
+}
+
+impl Property {
+    fn stay(&self, date: NaiveDate, pickup_date: NaiveDate) -> Stay {
+        if let Some(stay) = self.stays.get(&date) {
+            return *stay;
+        }
+        if date != pickup_date {
+            return Stay::default();
+        }
+        Stay {
+            otb: self.otb,
+            sellable_rooms: self
+                .stay_capacity
+                .as_ref()
+                .filter(|capacity| capacity.stay_date == Some(date))
+                .and_then(|capacity| capacity.sellable_rooms),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+struct Stay {
+    otb: Option<i64>,
+    sellable_rooms: Option<u64>,
+}
+
+impl Stay {
+    fn occupancy(&self) -> Option<String> {
+        let otb = self.otb.filter(|&rooms| rooms >= 0)?;
+        let sellable = self.sellable_rooms.filter(|&rooms| rooms > 0)?;
+        let percent = format!("{:.2}", otb as f64 * 100.0 / sellable as f64);
+        let percent = percent.trim_end_matches('0').trim_end_matches('.');
+        Some(format!("{percent}%"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,6 +155,7 @@ fn render(snapshot: &Snapshot) -> String {
     let wita = FixedOffset::east_opt(8 * 3600).unwrap();
     let at = snapshot.snapshot_at.with_timezone(&wita);
     let date = at.date_naive();
+    let last_stay = date + Days::new(OTB_NIGHTS - 1);
     let last_year_at = at - Days::new(364);
     let last_year = snapshot
         .last_year_production
@@ -133,6 +173,7 @@ fn render(snapshot: &Snapshot) -> String {
     let mut report = format!(
         "## Agent 6 · Sales Production & Booking Pace (sintetis)\n\n\
          Tanggal pembuatan booking {date} WITA · snapshot {} WITA.\n\n\
+         Periode OTB {OTB_NIGHTS} malam {date}–{last_stay} WITA, dimulai pada tanggal snapshot.\n\n\
          Pembanding produksi tahun lalu (−364 hari) memakai tanggal pembuatan booking {} WITA.\n\n\
          Revenue booked adalah nilai kamar yang dipesan berdasarkan tanggal pembuatan booking. \
          Room Revenue Finance berdasarkan tanggal posting tidak tersedia dalam laporan ini. \
@@ -197,7 +238,8 @@ fn render(snapshot: &Snapshot) -> String {
             .unwrap();
         }
 
-        match (property.otb, property.prior_otb, &pickup_window) {
+        let pickup_stay = property.stay(snapshot.stay_date, snapshot.stay_date);
+        match (pickup_stay.otb, property.prior_otb, &pickup_window) {
             (Some(current), Some(previous), Some(window)) => {
                 writeln!(report, "OTB tanggal menginap {}: {current} kamar | pickup {window} {:+} kamar (snapshot pembanding {} WITA).", snapshot.stay_date, current - previous, prior.format("%Y-%m-%d %H:%M")).unwrap();
             }
@@ -211,26 +253,25 @@ fn render(snapshot: &Snapshot) -> String {
             )
             .unwrap(),
         }
-        let sellable_for_stay = property
-            .stay_capacity
-            .as_ref()
-            .filter(|capacity| capacity.stay_date == Some(snapshot.stay_date))
-            .and_then(|capacity| capacity.sellable_rooms)
-            .filter(|&rooms| rooms > 0);
-        let occupancy = match (property.otb, sellable_for_stay) {
-            (Some(otb), Some(sellable)) if otb >= 0 => {
-                let percent = format!("{:.2}", otb as f64 * 100.0 / sellable as f64);
-                let percent = percent.trim_end_matches('0').trim_end_matches('.');
-                format!("{percent}% ({otb} dari {sellable} kamar jual)")
-            }
-            _ => "tidak tersedia".into(),
-        };
-        writeln!(
-            report,
-            "Tingkat isi OTB tanggal menginap {}: {occupancy}.",
-            snapshot.stay_date
-        )
-        .unwrap();
+        writeln!(report, "\n#### OTB {OTB_NIGHTS} malam").unwrap();
+        for offset in 0..OTB_NIGHTS {
+            let stay_date = date + Days::new(offset);
+            let stay = property.stay(stay_date, snapshot.stay_date);
+            let otb = stay
+                .otb
+                .filter(|&rooms| rooms >= 0)
+                .map(|rooms| rooms.to_string());
+            let capacity = stay.sellable_rooms.map(|rooms| rooms.to_string());
+            let occupancy = stay.occupancy();
+            writeln!(
+                report,
+                "- {stay_date} · Kamar OTB {} | kapasitas jual {} | tingkat isi {}",
+                otb.as_deref().unwrap_or("tidak tersedia"),
+                capacity.as_deref().unwrap_or("tidak tersedia"),
+                occupancy.as_deref().unwrap_or("tidak tersedia"),
+            )
+            .unwrap();
+        }
         report.push('\n');
     }
     report.push_str("Pace OTB vs STLY, pickup 7/14 hari, dan forecast menunggu snapshot historis. VHP, Analytics, Ads, WhatsApp, dan Finance belum diintegrasikan untuk laporan ini.");
@@ -244,7 +285,7 @@ mod tests {
     const LAST_YEAR_PRODUCTION: &str = "Produksi tahun lalu: 2 booking | 4 room nights | revenue booked IDR 3600000 | ADR IDR 900000.00";
     const LAST_YEAR_UNAVAILABLE: &str =
         "Produksi tahun lalu: — (data pembanding tidak tersedia atau tidak sebanding)";
-    const OCCUPANCY_LABEL: &str = "Tingkat isi OTB tanggal menginap 2026-12-24:";
+    const PICKUP_NIGHT: &str = "- 2026-12-24 · Kamar OTB";
 
     #[test]
     fn production_uses_creation_day_wita_snapshot_and_eligible_rows() {
@@ -284,39 +325,101 @@ mod tests {
         let report = fixture_report().unwrap();
         let sections = report.split("\n### ").skip(1);
         for (section, (name, result)) in sections.zip([
-            ("Uluwatu", "60% (12 dari 20 kamar jual)"),
-            ("Canggu", "75% (6 dari 8 kamar jual)"),
-            ("Ubud", "tidak tersedia"),
+            ("Uluwatu", "12 | kapasitas jual 20 | tingkat isi 60%"),
+            ("Canggu", "6 | kapasitas jual 8 | tingkat isi 75%"),
+            (
+                "Ubud",
+                "tidak tersedia | kapasitas jual 15 | tingkat isi tidak tersedia",
+            ),
         ]) {
             assert!(section.starts_with(name));
-            assert!(section.contains(&format!("{OCCUPANCY_LABEL} {result}.")));
+            assert!(section.contains(&format!("{PICKUP_NIGHT} {result}\n")));
         }
-        assert_eq!(report.matches(OCCUPANCY_LABEL).count(), 3);
+        assert_eq!(report.matches(PICKUP_NIGHT).count(), 3);
     }
 
     #[test]
-    fn otb_occupancy_displays_observed_zero_with_positive_capacity() {
+    fn otb_schedule_lists_thirty_consecutive_nights_from_the_wita_snapshot_date() {
         let mut fixture: Snapshot = serde_json::from_str(FIXTURE).unwrap();
-        fixture.properties[0].otb = Some(0);
-        assert!(
-            render(&fixture).contains(&format!("{OCCUPANCY_LABEL} 0% (0 dari 20 kamar jual)."))
-        );
+        fixture.snapshot_at = "2026-12-16T16:30:00Z".parse().unwrap();
+        let report = render(&fixture);
+        assert!(report.contains("Periode OTB 30 malam 2026-12-17–2027-01-15 WITA"));
+        for section in report.split("\n### ").skip(1) {
+            let dates: Vec<NaiveDate> = section
+                .lines()
+                .filter_map(|line| line.strip_prefix("- ")?.split_once(" · Kamar OTB "))
+                .map(|(date, _)| date.parse().unwrap())
+                .collect();
+            assert_eq!(dates.len(), 30);
+            assert_eq!(dates[0].to_string(), "2026-12-17");
+            assert_eq!(dates[14].to_string(), "2026-12-31");
+            assert_eq!(dates[15].to_string(), "2027-01-01");
+            assert_eq!(dates[29].to_string(), "2027-01-15");
+            assert!(
+                dates
+                    .windows(2)
+                    .all(|pair| pair[0].succ_opt() == Some(pair[1]))
+            );
+        }
     }
 
     #[test]
-    fn otb_occupancy_rejects_missing_zero_or_differently_dated_capacity() {
+    fn otb_schedule_distinguishes_zero_from_missing_data_per_property() {
+        let report = fixture_report().unwrap();
+        let (uluwatu, others) = report.split_once("### Canggu").unwrap();
+        let (canggu, ubud) = others.split_once("### Ubud").unwrap();
+        assert!(
+            uluwatu.contains("- 2026-12-18 · Kamar OTB 0 | kapasitas jual 20 | tingkat isi 0%\n")
+        );
+        assert!(
+            canggu.contains("- 2026-12-18 · Kamar OTB 2 | kapasitas jual 8 | tingkat isi 25%\n")
+        );
+        assert!(uluwatu.contains("- 2026-12-19 · Kamar OTB tidak tersedia | kapasitas jual tidak tersedia | tingkat isi tidak tersedia\n"));
+        assert!(
+            canggu.contains("- 2026-12-19 · Kamar OTB 1 | kapasitas jual 8 | tingkat isi 12.5%\n")
+        );
+        assert!(uluwatu.contains("- 2026-12-23 · Kamar OTB tidak tersedia | kapasitas jual 20 | tingkat isi tidak tersedia\n"));
+        assert!(canggu.contains("- 2027-01-10 · Kamar OTB 1 | kapasitas jual tidak tersedia | tingkat isi tidak tersedia\n"));
+        assert!(canggu.contains(
+            "- 2027-01-15 · Kamar OTB 0 | kapasitas jual 0 | tingkat isi tidak tersedia\n"
+        ));
+        assert!(ubud.contains("- 2027-01-01 · Kamar OTB 0 | kapasitas jual 3 | tingkat isi 0%\n"));
+    }
+
+    #[test]
+    fn legacy_otb_uses_capacity_only_when_the_stay_date_matches() {
         use serde_json::json;
 
-        for capacity in [
-            None,
-            Some(json!({"stay_date": "2026-12-24", "sellable_rooms": null})),
-            Some(json!({"stay_date": "2026-12-24", "sellable_rooms": 0})),
-            Some(json!({"sellable_rooms": 20})),
-            Some(json!({"stay_date": "2026-12-25", "sellable_rooms": 20})),
+        for (capacity, expected) in [
+            (
+                None,
+                "kapasitas jual tidak tersedia | tingkat isi tidak tersedia",
+            ),
+            (
+                Some(json!({"stay_date": "2026-12-24", "sellable_rooms": null})),
+                "kapasitas jual tidak tersedia | tingkat isi tidak tersedia",
+            ),
+            (
+                Some(json!({"stay_date": "2026-12-24", "sellable_rooms": 0})),
+                "kapasitas jual 0 | tingkat isi tidak tersedia",
+            ),
+            (
+                Some(json!({"sellable_rooms": 20})),
+                "kapasitas jual tidak tersedia | tingkat isi tidak tersedia",
+            ),
+            (
+                Some(json!({"stay_date": "2026-12-25", "sellable_rooms": 20})),
+                "kapasitas jual tidak tersedia | tingkat isi tidak tersedia",
+            ),
+            (
+                Some(json!({"stay_date": "2026-12-24", "sellable_rooms": 20})),
+                "kapasitas jual 20 | tingkat isi 60%",
+            ),
         ] {
             let mut fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
             let uluwatu = fixture["properties"][0].as_object_mut().unwrap();
-            uluwatu.remove("stay_capacity");
+            uluwatu.remove("stays");
+            uluwatu.insert("otb".into(), json!(12));
             if let Some(capacity) = capacity {
                 uluwatu.insert("stay_capacity".into(), capacity);
             }
@@ -324,11 +427,11 @@ mod tests {
             let fixture = serde_json::from_value(fixture).unwrap();
             let report = render(&fixture);
             let (uluwatu, canggu_onward) = report.split_once("### Canggu").unwrap();
-            assert!(uluwatu.contains(&format!("{OCCUPANCY_LABEL} tidak tersedia.")));
+            assert!(uluwatu.contains(&format!("{PICKUP_NIGHT} 12 | {expected}\n")));
             assert!(uluwatu.contains("pickup 1 hari +3 kamar"));
-            assert!(
-                canggu_onward.contains(&format!("{OCCUPANCY_LABEL} 75% (6 dari 8 kamar jual)."))
-            );
+            assert!(canggu_onward.contains(&format!(
+                "{PICKUP_NIGHT} 6 | kapasitas jual 8 | tingkat isi 75%\n"
+            )));
         }
     }
 

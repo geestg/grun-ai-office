@@ -306,8 +306,15 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(pace, /tahun lalu: 2 booking \| 4 room nights \| revenue booked IDR 3600000 \| ADR IDR 900000\.00/);
   assert.match(pace, /tahun lalu: — \(data pembanding tidak tersedia atau tidak sebanding\)/);
   assert.match(pace, /pickup 1 hari/);
-  assert.match(pace, /Tingkat isi OTB tanggal menginap 2026-12-24: 75% \(6 dari 8 kamar jual\)/);
-  assert.match(pace, /Tingkat isi OTB tanggal menginap 2026-12-24: tidak tersedia/);
+  assert.match(pace, /Periode OTB 30 malam 2026-12-17–2027-01-15 WITA/);
+  const [, uluwatu, canggu, ubud] = pace.split('\n### ');
+  for (const section of [uluwatu, canggu, ubud]) {
+    assert.equal([...section.matchAll(/^- \d{4}-\d{2}-\d{2} · Kamar OTB /gm)].length, 30);
+  }
+  assert.match(uluwatu, /2026-12-18 · Kamar OTB 0 \| kapasitas jual 20 \| tingkat isi 0%/);
+  assert.match(uluwatu, /2026-12-19 · Kamar OTB tidak tersedia \| kapasitas jual tidak tersedia \| tingkat isi tidak tersedia/);
+  assert.match(canggu, /2026-12-24 · Kamar OTB 6 \| kapasitas jual 8 \| tingkat isi 75%/);
+  assert.match(ubud, /2026-12-24 · Kamar OTB tidak tersedia \| kapasitas jual 15 \| tingkat isi tidak tersedia/);
   assert.match(pace, /Room Revenue Finance berdasarkan tanggal posting tidak tersedia/);
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
