@@ -3,9 +3,9 @@
   "prior_snapshot_at": "2026-12-16T10:00:00+08:00",
   "stay_date": "2026-12-24",
   "properties": [
-    {"name":"Uluwatu","sellable_rooms":20,"coverage":"parsial","otb":12,"prior_otb":9},
-    {"name":"Canggu","sellable_rooms":10,"coverage":"lengkap","otb":6,"prior_otb":6},
-    {"name":"Ubud","sellable_rooms":15,"coverage":"kosong","otb":null,"prior_otb":null}
+    {"name":"Uluwatu","sellable_rooms":20,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":20},"coverage":"parsial","otb":12,"prior_otb":9},
+    {"name":"Canggu","sellable_rooms":10,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":8},"coverage":"lengkap","otb":6,"prior_otb":6},
+    {"name":"Ubud","sellable_rooms":15,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":15},"coverage":"kosong","otb":null,"prior_otb":null}
   ],
   "bookings": [
     {"property":"Uluwatu","created_at":"2026-12-16T16:30:00Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":2,"rooms":2,"revenue_idr":4800000},
