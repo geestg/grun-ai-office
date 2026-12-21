@@ -3,9 +3,40 @@
   "prior_snapshot_at": "2026-12-16T10:00:00+08:00",
   "stay_date": "2026-12-24",
   "properties": [
-    {"name":"Uluwatu","sellable_rooms":20,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":20},"coverage":"parsial","otb":12,"prior_otb":9},
-    {"name":"Canggu","sellable_rooms":10,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":8},"coverage":"lengkap","otb":6,"prior_otb":6},
-    {"name":"Ubud","sellable_rooms":15,"stay_capacity":{"stay_date":"2026-12-24","sellable_rooms":15},"coverage":"kosong","otb":null,"prior_otb":null}
+    {
+      "name":"Uluwatu","sellable_rooms":20,"coverage":"parsial","prior_otb":9,
+      "stays": {
+        "2026-12-17":{"otb":9,"sellable_rooms":20},
+        "2026-12-18":{"otb":0,"sellable_rooms":20},
+        "2026-12-23":{"sellable_rooms":20},
+        "2026-12-24":{"otb":12,"sellable_rooms":20},
+        "2026-12-25":{"otb":15,"sellable_rooms":20},
+        "2026-12-31":{"otb":20,"sellable_rooms":20},
+        "2027-01-01":{"otb":18,"sellable_rooms":20},
+        "2027-01-15":{"otb":3,"sellable_rooms":20}
+      }
+    },
+    {
+      "name":"Canggu","sellable_rooms":10,"coverage":"lengkap","prior_otb":6,
+      "stays": {
+        "2026-12-17":{"otb":4,"sellable_rooms":10},
+        "2026-12-18":{"otb":2,"sellable_rooms":8},
+        "2026-12-19":{"otb":1,"sellable_rooms":8},
+        "2026-12-24":{"otb":6,"sellable_rooms":8},
+        "2026-12-31":{"otb":8,"sellable_rooms":8},
+        "2027-01-01":{"otb":4,"sellable_rooms":8},
+        "2027-01-10":{"otb":1},
+        "2027-01-15":{"otb":0,"sellable_rooms":0}
+      }
+    },
+    {
+      "name":"Ubud","sellable_rooms":15,"coverage":"kosong","prior_otb":null,
+      "stays": {
+        "2026-12-24":{"sellable_rooms":15},
+        "2026-12-31":{"otb":1,"sellable_rooms":3},
+        "2027-01-01":{"otb":0,"sellable_rooms":3}
+      }
+    }
   ],
   "bookings": [
     {"property":"Uluwatu","created_at":"2026-12-16T16:30:00Z","channel":"Direct","status":"CONFIRMED","complimentary":false,"nights":2,"rooms":2,"revenue_idr":4800000},
