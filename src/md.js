@@ -14,12 +14,29 @@ function inline(text) {
   return s;
 }
 
+function tableRow(line) {
+  const row = line?.trim();
+  if (!row?.startsWith('|') || !row.endsWith('|')) return null;
+  return row.slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
+}
+
 export function renderMarkdown(src) {
   const lines = String(src).replace(/\r\n/g, '\n').split('\n');
   const out = [];
   let i = 0;
 
-  const isBlockStart = (l) => /^```/.test(l) || /^\s*([-*•]|\d+[.)])\s+/.test(l) || /^#{1,4}\s+/.test(l);
+  const tableHeader = (index) => {
+    const header = tableRow(lines[index]);
+    if (!header) return null;
+    const separator = tableRow(lines[index + 1]);
+    return separator?.length === header.length && separator.every((cell) => /^:?-{3,}:?$/.test(cell))
+      ? header : null;
+  };
+  const isBlockStart = (index) => {
+    const line = lines[index];
+    return /^```/.test(line) || /^\s*([-*•]|\d+[.)])\s+/.test(line)
+      || /^#{1,4}\s+/.test(line) || tableHeader(index);
+  };
 
   while (i < lines.length) {
     const line = lines[i];
@@ -63,13 +80,27 @@ export function renderMarkdown(src) {
       continue;
     }
 
+    const header = tableHeader(i);
+    if (header) {
+      const headings = header.map((cell) => `<th scope="col">${inline(cell)}</th>`).join('');
+      const rows = [];
+      i += 2;
+      for (let row = tableRow(lines[i]); row?.length === header.length; row = tableRow(lines[i])) {
+        const [label, ...values] = row.map(inline);
+        rows.push(`<tr><th scope="row">${label}</th>${values.map((value) => `<td>${value}</td>`).join('')}</tr>`);
+        i += 1;
+      }
+      out.push(`<div class="md-table-scroll" tabindex="0"><table><thead><tr>${headings}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+      continue;
+    }
+
     if (!line.trim()) {
       i += 1;
       continue;
     }
 
     const buf = [];
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !isBlockStart(i)) {
       buf.push(inline(lines[i]));
       i += 1;
     }

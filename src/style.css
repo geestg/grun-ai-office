@@ -175,6 +175,12 @@ body.slot-open #stage { right: calc(var(--gutter) + var(--right) + var(--gap)); 
 .badges span:first-child { background: #fbe9c8; color: #6b4a12; }
 #report-text { line-height: 1.6; margin: 10px 0 0; }
 #report-text:empty, #report-sources:empty { display: none; }
+.md-table-scroll { max-width: 100%; overflow-x: auto; }
+.md-table-scroll table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.md-table-scroll th, .md-table-scroll td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.md-table-scroll thead th { background: #eef2ec; }
+.md-table-scroll th:first-child { position: sticky; left: 0; text-align: left; }
+.md-table-scroll tbody th { background: var(--card-solid); }
 #report-sources { list-style: none; padding: 0; margin: 12px 0 0; border-top: 1px solid #e6ece4; }
 #report-sources li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f0f3ee; }
 #report-sources li span:last-child { color: var(--muted); white-space: nowrap; }

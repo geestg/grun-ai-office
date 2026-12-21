@@ -1,9 +1,13 @@
 use chrono::{DateTime, Days, FixedOffset, NaiveDate};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 const FIXTURE: &str = include_str!("../fixtures/sales-production.json");
 const OTB_NIGHTS: u64 = 30;
+const SALES_CHANNELS: [&str; 5] = ["Agents & wholesale", "Direct", "Event", "OTA", "Other"];
 
 #[derive(Deserialize)]
 struct Snapshot {
@@ -92,37 +96,62 @@ struct Booking {
     channel: Option<String>,
     status: String,
     complimentary: bool,
-    nights: u64,
-    rooms: u64,
-    revenue_idr: u64,
+    nights: Option<u64>,
+    rooms: Option<u64>,
+    revenue_idr: Option<u64>,
 }
 
-#[derive(Default)]
 struct Production {
     bookings: u64,
-    room_nights: u64,
-    revenue_idr: u64,
+    room_nights: Option<u64>,
+    revenue_idr: Option<u64>,
+}
+
+impl Default for Production {
+    fn default() -> Self {
+        Self {
+            bookings: 0,
+            room_nights: Some(0),
+            revenue_idr: Some(0),
+        }
+    }
 }
 
 impl Production {
     fn add(&mut self, booking: &Booking) {
         self.bookings += 1;
-        self.room_nights += booking.nights * booking.rooms;
-        self.revenue_idr += booking.revenue_idr;
+        let room_nights = booking
+            .nights
+            .zip(booking.rooms)
+            .map(|(nights, rooms)| nights * rooms);
+        self.room_nights = self
+            .room_nights
+            .zip(room_nights)
+            .map(|(total, value)| total + value);
+        self.revenue_idr = self
+            .revenue_idr
+            .zip(booking.revenue_idr)
+            .map(|(total, value)| total + value);
+    }
+
+    fn adr(&self) -> Option<String> {
+        let room_nights = self.room_nights.filter(|&nights| nights > 0)?;
+        Some(format!(
+            "{:.2}",
+            self.revenue_idr? as f64 / room_nights as f64
+        ))
     }
 
     fn line(&self) -> String {
-        let adr = if self.room_nights > 0 {
-            format!(
-                "IDR {:.2}",
-                self.revenue_idr as f64 / self.room_nights as f64
-            )
-        } else {
-            "—".into()
-        };
+        let adr = self.adr().map(|value| format!("IDR {value}"));
+        let room_nights = self.room_nights.map(|value| value.to_string());
+        let revenue = self.revenue_idr.map(|value| format!("IDR {value}"));
         format!(
-            "{} booking | {} room nights | revenue booked IDR {} | ADR {}",
-            self.bookings, self.room_nights, self.revenue_idr, adr
+            "{} booking | {} room nights | revenue booked {} | ADR {}",
+            self.bookings,
+            room_nights.as_deref().unwrap_or("tidak tersedia"),
+            revenue.as_deref().unwrap_or("tidak tersedia"),
+            adr.as_deref().unwrap_or("—"),
         )
     }
 }
@@ -149,6 +178,58 @@ fn eligible_bookings<'a>(
             && booking.status != "CANCEL RESERVATION"
             && !booking.complimentary
     })
+}
+
+#[derive(Default)]
+struct DailyProduction<'a> {
+    total: Production,
+    channels: BTreeMap<&'a str, Production>,
+}
+
+fn daily_production<'a>(
+    bookings: &'a [Booking],
+    property: &'a Property,
+    at: DateTime<FixedOffset>,
+) -> DailyProduction<'a> {
+    let mut daily = DailyProduction::default();
+    if property.coverage != Coverage::Kosong {
+        for booking in eligible_bookings(bookings, &property.name, at) {
+            daily.total.add(booking);
+            daily
+                .channels
+                .entry(booking.channel.as_deref().unwrap_or("Other"))
+                .or_default()
+                .add(booking);
+        }
+    }
+    daily
+}
+
+fn write_adr_matrix(
+    report: &mut String,
+    properties: &[Property],
+    production: &[DailyProduction<'_>],
+) {
+    let mut channels = BTreeSet::from(SALES_CHANNELS);
+    channels.extend(
+        production
+            .iter()
+            .flat_map(|daily| daily.channels.keys().copied()),
+    );
+    report.push_str("#### ADR per properti dan kanal (IDR)\n\n| Properti |");
+    for channel in &channels {
+        write!(report, " {} |", channel.replace('|', "\\|")).unwrap();
+    }
+    writeln!(report, "\n| --- |{}", " --- |".repeat(channels.len())).unwrap();
+    for (property, daily) in properties.iter().zip(production) {
+        write!(report, "| {} |", property.name.replace('|', "\\|")).unwrap();
+        for channel in &channels {
+            let adr = daily.channels.get(channel).and_then(Production::adr);
+            write!(report, " {} |", adr.as_deref().unwrap_or("tidak tersedia")).unwrap();
+        }
+        report.push('\n');
+    }
+    report.push('\n');
 }
 
 fn render(snapshot: &Snapshot) -> String {
@@ -182,7 +263,14 @@ fn render(snapshot: &Snapshot) -> String {
         last_year_at.format("%Y-%m-%d hingga %H:%M")
     );
 
-    for property in &snapshot.properties {
+    let production: Vec<_> = snapshot
+        .properties
+        .iter()
+        .map(|property| daily_production(&snapshot.bookings, property, at))
+        .collect();
+    write_adr_matrix(&mut report, &snapshot.properties, &production);
+
+    for (property, daily) in snapshot.properties.iter().zip(&production) {
         let target = property.sellable_rooms as f64 * 0.8;
         let target_display = if target >= 10.0 {
             format!("{:.0}", target.round())
@@ -203,17 +291,8 @@ fn render(snapshot: &Snapshot) -> String {
         .unwrap();
 
         if property.coverage != Coverage::Kosong {
-            let mut total = Production::default();
-            let mut channels = BTreeMap::<&str, Production>::new();
-            for booking in eligible_bookings(&snapshot.bookings, &property.name, at) {
-                total.add(booking);
-                channels
-                    .entry(booking.channel.as_deref().unwrap_or("Other"))
-                    .or_default()
-                    .add(booking);
-            }
-            writeln!(report, "Produksi: {}.", total.line()).unwrap();
-            for (channel, metrics) in channels {
+            writeln!(report, "Produksi: {}.", daily.total.line()).unwrap();
+            for (channel, metrics) in &daily.channels {
                 writeln!(report, "- {channel}: {}", metrics.line()).unwrap();
             }
         } else {
@@ -309,12 +388,65 @@ mod tests {
     }
 
     #[test]
+    fn adr_matrix_uses_weighted_daily_channel_totals_for_each_property() {
+        use serde_json::json;
+
+        let mut fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
+        let bookings = fixture["bookings"].as_array_mut().unwrap();
+        for (property, channel, nights, rooms, revenue) in [
+            ("Uluwatu", Some("Direct"), Some(1), Some(1), Some(700_000)),
+            ("Canggu", Some("Direct"), Some(2), Some(1), Some(1_200_000)),
+            ("Canggu", Some("Event"), Some(0), Some(1), Some(100_000)),
+            ("Canggu", None, Some(1), Some(1), Some(0)),
+            ("Canggu", Some("OTA"), Some(1), Some(1), Some(800_000)),
+            ("Canggu", Some("OTA"), Some(1), Some(1), None),
+            ("Uluwatu", Some("Other"), Some(1), None, Some(500_000)),
+            ("Ubud", Some("Direct"), Some(1), Some(1), Some(1_000_000)),
+        ] {
+            bookings.push(json!({
+                "property": property,
+                "created_at": "2026-12-17T02:00:00Z",
+                "channel": channel,
+                "status": "CONFIRMED",
+                "complimentary": false,
+                "nights": nights,
+                "rooms": rooms,
+                "revenue_idr": revenue,
+            }));
+        }
+        let report = render(&serde_json::from_value(fixture).unwrap());
+        assert_eq!(
+            report
+                .matches("#### ADR per properti dan kanal (IDR)")
+                .count(),
+            1
+        );
+        assert!(report.contains(concat!(
+            "| Properti | Agents & wholesale | Direct | Event | OTA | Other |\n",
+            "| --- | --- | --- | --- | --- | --- |\n",
+            "| Uluwatu | tidak tersedia | 1100000.00 | tidak tersedia | 900000.00 | tidak tersedia |\n",
+            "| Canggu | 750000.00 | 600000.00 | tidak tersedia | tidak tersedia | 0.00 |\n",
+            "| Ubud | tidak tersedia | tidak tersedia | tidak tersedia | tidak tersedia | tidak tersedia |\n",
+        )));
+        assert!(report.contains(
+            "Direct: 2 booking | 5 room nights | revenue booked IDR 5500000 | ADR IDR 1100000.00"
+        ));
+    }
+
+    #[test]
     fn observed_zero_has_no_adr_and_missing_comparison_has_no_pickup() {
         let mut fixture: Snapshot = serde_json::from_str(FIXTURE).unwrap();
         fixture.bookings.clear();
         fixture.properties[0].prior_otb = None;
         let report = render(&fixture);
         assert!(report.contains("0 booking | 0 room nights | revenue booked IDR 0 | ADR —"));
+        for property in &fixture.properties {
+            assert!(report.contains(&format!(
+                "| {} |{}\n",
+                property.name,
+                " tidak tersedia |".repeat(SALES_CHANNELS.len()),
+            )));
+        }
         assert!(report.contains(
             "12 kamar | pickup: — (snapshot pembanding tidak tersedia atau tidak sebanding)"
         ));
