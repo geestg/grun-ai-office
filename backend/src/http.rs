@@ -133,29 +133,16 @@ async fn check_origin(State(state): State<App>, request: Request, next: Next) ->
     response
 }
 
-const VISUAL_ROOM_CODE_HEADER: &str = "x-office-room-code";
-
 impl App {
-    fn authorize_visual_room(&self, id: &str, headers: &HeaderMap) -> Result<Room, StatusCode> {
-        let room = Room::parse(id)?;
-        let codes = self.config.visual_room_codes.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        let expected = match room {
-            Room::Sales => &codes[0],
-            Room::Operations => &codes[1],
-        };
-        let presented = headers.get(VISUAL_ROOM_CODE_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
-        if bool::from(expected.as_bytes().ct_eq(presented.as_bytes())) {
-            Ok(room)
-        } else {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-    }
-
     fn authorization_error(&self, headers: &HeaderMap) -> Option<Response> {
-        let stored = &self.config.access_code;
-        if stored.is_empty() {
+        if self.config.access_code.is_empty() {
             return None;
         }
+        self.office_pin_error(headers)
+    }
+
+    fn office_pin_error(&self, headers: &HeaderMap) -> Option<Response> {
+        let stored = &self.config.access_code;
         let bearer = headers
             .get("authorization")
             .and_then(|value| value.to_str().ok())
@@ -168,7 +155,7 @@ impl App {
             .filter(|token| !token.is_empty())
             .or(bearer)
             .unwrap_or_default();
-        if bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
+        if !stored.is_empty() && bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
             return None;
         }
         let mut response = error(
@@ -261,18 +248,16 @@ async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {
         .unwrap_or_else(|| Json(json!({"ok": true})).into_response())
 }
 
-// Derived from the fixture-only office route in PR #15. The office gate and
-// the Visual room capability are both checked before the fixture is read.
 async fn office_report(
     State(state): State<App>,
     Path(id): Path<String>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(response) = state.authorization_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
-    let room = match state.authorize_visual_room(&id, &headers) {
+    let room = match Room::parse(&id) {
         Ok(room) => room,
         Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
     };
@@ -358,10 +343,15 @@ async fn chat(
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    if let Some(response) = state
-        .authorization_error(&headers)
-        .or_else(|| state.rate_error(peer.ip()))
-    {
+    // Authorization identifies a Hermes room request. The browser sends only the office PIN.
+    let office_room = !headers.contains_key("authorization")
+        && body.as_ref().is_ok_and(|Json(body)| body.get("room").is_some());
+    let denied = if office_room {
+        state.office_pin_error(&headers)
+    } else {
+        state.authorization_error(&headers)
+    };
+    if let Some(response) = denied.or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
     let Json(body) = match body {
@@ -379,8 +369,8 @@ async fn chat(
         let Some(room) = room.as_str() else {
             return error(StatusCode::BAD_REQUEST, "Ruang tidak valid.");
         };
-        let authorized = if headers.contains_key(VISUAL_ROOM_CODE_HEADER) {
-            state.authorize_visual_room(room, &headers)
+        let authorized = if office_room {
+            Room::parse(room)
         } else {
             crate::hermes::authorize_room(room, &headers)
         };

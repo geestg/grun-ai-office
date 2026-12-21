@@ -46,15 +46,10 @@ export async function fetchConfig() {
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room, roomCode,
+  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
-  const body = { agentId, messages, taskId };
-  if (room) {
-    headers['x-office-room-code'] = roomCode;
-    body.room = room;
-    delete body.taskId;
-  }
+  const body = room ? { agentId, messages, room } : { agentId, messages, taskId };
   let res;
   try {
     res = await fetch('/api/chat', {

@@ -186,10 +186,11 @@ try {
   await step('Gerbang PIN kantor menolak format dan PIN yang salah, lalu membuka kantor', async () => {
     const bin = findChrome();
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const opsTitle = JSON.stringify((await fixture('operations-lengkap')).title);
     const v = (await interact([
       { nav: `${vite.url}/` },
-      { as: 'gate', waitFor: `!document.getElementById('gate').hidden && !document.getElementById('room-access').hidden`, timeout: 20000 },
-      { as: 'before', eval: $text('report-title') },
+      { as: 'gate', waitFor: `!document.getElementById('gate').hidden`, timeout: 20000 },
+      { as: 'before', eval: `document.getElementById('report-text').textContent === ''` },
       { as: 'input', eval: `(() => {
         const input = document.getElementById('gate-input');
         const valid = ['', '123', '12345', '12a4'].map((value) => {
@@ -205,14 +206,17 @@ try {
       { as: 'denied', waitFor: `!document.getElementById('gate').hidden && ${$text('gate-error')} === 'PIN kantor salah.'` },
       { type: code },
       { key: 'Enter' },
-      { as: 'opened', waitFor: `document.getElementById('gate').hidden && document.getElementById('room-access').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing'`, timeout: 20000 },
-      { as: 'state', eval: `({ gateHidden: document.getElementById('gate').hidden, roomAccessHidden: document.getElementById('room-access').hidden, error: ${$text('gate-error')}, title: ${$text('report-title')} })` },
+      { as: 'opened', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing' && !document.getElementById('room-chat').hidden`, timeout: 20000 },
+      ...clickOn('#report-btn'),
+      ...clickOn('#report-tabs [data-room="operations-performance"]'),
+      { as: 'ops', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === ${opsTitle} && !document.getElementById('room-chat').hidden`, timeout: 20000 },
     ])).named;
-    assert.equal(v.gate, true, 'gerbang kode dan permintaan kode ruang seharusnya muncul');
-    assert.equal(v.before, 'Masukkan kode Visual yang sah untuk ruang ini.', 'laporan seharusnya tertahan sebelum kode dimasukkan');
+    assert.equal(v.gate, true, 'gerbang PIN seharusnya muncul');
+    assert.equal(v.before, true, 'laporan seharusnya tertahan sebelum PIN dimasukkan');
     assert.deepEqual(v.input, { valid: [false, false, false, false], type: 'password', inputMode: 'numeric', label: 'PIN kantor' });
     assert.equal(v.denied, true, 'PIN yang salah harus menjaga gerbang tetap tertutup');
-    assert.equal(v.opened, true, `setelah PIN benar, gerbang tertutup dan laporan Sales tampil: ${JSON.stringify(v.state)}`);
+    assert.equal(v.opened, true, 'laporan dan chat Sales tersedia setelah PIN benar');
+    assert.equal(v.ops, true, 'laporan dan chat Operations tersedia dengan PIN yang sama');
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
     const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js', 'test/report.test.js'], {

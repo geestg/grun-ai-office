@@ -45,7 +45,7 @@ function setStatus(id, status) {
   c.status = status;
   if (status === 'done') timers.set(id, setTimeout(() => { if (c.status === 'done') c.status = 'idle'; }, 5000));
 }
-const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => showGate('Masukkan PIN kantor yang benar.'), isDemo: () => false });
+const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'), isDemo: () => false });
 
 // ---------- tab agen + menu "Lainnya" untuk tab yang tidak muat ----------
 const entries = [
@@ -176,9 +176,9 @@ stage?.onFrame(() => {
 
 // ---------- laporan ruang (panel lewat tombol "Laporan") ----------
 const reports = new Map();
-const roomCodes = new Map();
 const reportRequests = new Map();
 let roomChat = null;
+let needsOfficePin = false;
 
 function resetRoomChat() {
   roomChat?.abort();
@@ -198,7 +198,6 @@ function resetRoomChat() {
 
 function selectReport(roomId) {
   resetRoomChat();
-  $('room-code').value = '';
   reportRoom = roomId;
   showReport(roomId);
 }
@@ -223,8 +222,7 @@ function renderReport(roomId, state) {
   card.style.setProperty('--c', room.color);
   $('report-kicker').textContent = 'Laporan ruang';
   $('report-title').textContent = state.error || s?.title || 'Memuat laporan…';
-  $('room-access').hidden = !state.denied;
-  $('room-chat').hidden = !roomCodes.has(roomId) || !(state.report || state.unavailable);
+  $('room-chat').hidden = !(state.report || state.unavailable);
   const badges = $('report-badges');
   const meta = $('report-meta');
   const list = $('report-sources');
@@ -258,16 +256,22 @@ function renderReport(roomId, state) {
     list.append(li);
   }
 }
-async function loadReport(roomId, code = roomCodes.get(roomId)) {
+async function loadReport(roomId) {
+  if (!$('gate').hidden) return;
   const request = Symbol();
   reportRequests.set(roomId, request);
   let state;
   try {
-    const headers = { 'x-access-code': getCode(), 'x-office-room-code': code || '' };
+    const headers = { 'x-access-code': getCode() };
     const response = await fetch(`/api/office/rooms/${encodeURIComponent(roomId)}/report`, { headers });
+    if (reportRequests.get(roomId) !== request) return;
+    if (response.status === 401 && needsOfficePin) {
+      lockOffice('Masukkan PIN kantor yang benar.');
+      return;
+    }
     const payload = await response.json();
     if (response.ok && payload.room === roomId) state = { report: payload };
-    else if (response.status === 401) state = { denied: true, error: 'Masukkan kode Visual yang sah untuk ruang ini.' };
+    else if (response.status === 401) state = { error: 'Akses laporan memerlukan PIN kantor.' };
     else if (response.status === 503 && payload.roomReport?.room === roomId
       && payload.roomReport.status === 'unavailable') {
       state = { unavailable: true, error: 'Laporan ruang tidak tersedia.' };
@@ -276,8 +280,6 @@ async function loadReport(roomId, code = roomCodes.get(roomId)) {
     state = { error: 'Backend tidak dapat dihubungi.' };
   }
   if (reportRequests.get(roomId) !== request) return;
-  if (code && (state.report || state.unavailable)) roomCodes.set(roomId, code);
-  else roomCodes.delete(roomId);
   if (state.report) reports.set(roomId, state);
   else reports.delete(roomId);
   renderReport(roomId, state);
@@ -294,19 +296,11 @@ $('report-btn').addEventListener('click', () => {
   $('report-close').focus({ preventScroll: true });
 });
 $('report-close').addEventListener('click', () => closeSlot($('report-btn')));
-$('room-access').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const input = $('room-code');
-  const code = input.value.trim();
-  input.value = '';
-  if (code) loadReport(reportRoom, code);
-});
 $('room-chat').addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = $('room-question').value.trim();
   const room = reportRoom;
-  const roomCode = roomCodes.get(room);
-  if (!question || !roomCode || roomChat) return;
+  if (!question || $('room-chat').hidden || !$('gate').hidden || roomChat) return;
   resetRoomChat();
   const turn = new AbortController();
   roomChat = turn;
@@ -317,7 +311,7 @@ $('room-chat').addEventListener('submit', async (event) => {
   status.textContent = 'Menunggu jawaban…';
   try {
     await streamChat('coordinator', [{ role: 'user', content: question }], {
-      room, roomCode, signal: turn.signal,
+      room, signal: turn.signal,
       onText: (_, full) => {
         if (roomChat !== turn) return;
         $('room-narration').hidden = false;
@@ -341,9 +335,7 @@ $('room-chat').addEventListener('submit', async (event) => {
     if (roomChat !== turn) return;
     status.textContent = error.message;
     if (error.code === 401) {
-      roomCodes.delete(room);
-      reports.delete(room);
-      renderReport(room, { denied: true, error: 'Masukkan kode Visual yang sah untuk ruang ini.' });
+      lockOffice('Masukkan PIN kantor yang benar.');
     }
   } finally {
     if (roomChat === turn) {
@@ -416,6 +408,14 @@ function showGate(message = '') {
   $('gate-error').textContent = message;
   setTimeout(() => $('gate-input').focus(), 50);
 }
+function lockOffice(message) {
+  setCode('');
+  reports.clear();
+  reportRequests.clear();
+  resetRoomChat();
+  showGate(message);
+  for (const { id } of ROOMS) renderReport(id, { error: 'Akses laporan memerlukan PIN kantor.' });
+}
 $('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('gate-input');
@@ -429,7 +429,7 @@ $('gate-form').addEventListener('submit', async (e) => {
     setCode(pin);
     $('gate').hidden = true;
     reports.clear();
-    roomCodes.clear();
+    reportRequests.clear();
     resetRoomChat();
     for (const r2 of ROOMS) loadReport(r2.id);
   } catch {
@@ -455,10 +455,11 @@ $('btn-export').addEventListener('click', () => {
     $('banner').hidden = false;
     $('banner').textContent = 'Backend belum terhubung. Jalankan npm run dev atau npm start.';
   }
-  if (cfg.needsCode) {
+  needsOfficePin = cfg.needsCode;
+  if (needsOfficePin) {
     let valid = false;
     if (getCode()) { try { valid = (await fetch('/api/verify', { headers: { 'x-access-code': getCode() } })).ok; } catch {} }
-    if (!valid) showGate();
+    if (!valid) lockOffice();
   }
   let id = '';
   try { id = decodeURIComponent(location.hash.slice(1)); } catch {}

@@ -16,7 +16,7 @@ npm run dev
 
 Buka **http://127.0.0.1:5173**. Untuk inferensi Rust, atur `GRUN_RUST_OPENAI_API_KEY` dengan key khusus backend di luar Git. Di macOS/Linux, gunakan `cp .env.example .env` untuk menyalin konfigurasi. `START-WINDOWS.cmd` menyediakan cara lain untuk membangun dan menjalankan aplikasi di Windows.
 
-Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Untuk memakai gerbang Visual, atur `ACCESS_CODE` secara privat sebagai teks berisi tepat 4 angka, termasuk nol di depan. PIN itu juga mengautentikasi API tugas dan chat jika diaktifkan. Kode Visual Sales dan Operations diatur terpisah. Backend mendengarkan di loopback. Inferensi memanggil API OpenAI jika key backend tersedia. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
+Untuk menjalankan build lokal, gunakan `npm run build`, lalu `npm start`, dan buka **http://127.0.0.1:3001**. Perintah `npm start` membangun dan menjalankan backend Rust dalam profil release. Atur `PORT` untuk mengganti port backend. Untuk memakai gerbang Visual, atur `ACCESS_CODE` secara privat sebagai teks berisi tepat 4 angka, termasuk nol di depan. PIN kantor memberi akses laporan dan chat kedua ruang serta mengautentikasi API tugas. Backend mendengarkan di loopback. Inferensi memanggil API OpenAI jika key backend tersedia. Instalasi ini ditujukan untuk pilot satu host dengan satu ruang akses bersama.
 
 ## Direktori agen
 
@@ -103,13 +103,13 @@ Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat status
 
 ### Panel laporan dan chat Visual
 
-Rust melayani `GET /api/office/rooms/{room}/report` hanya dalam mode fixture sintetis. Panel dan chat Visual memerlukan kode kantor jika dikonfigurasi, serta kode Visual per ruang dalam header `X-Office-Room-Code`. Setel `GRUN_OFFICE_SALES_CODE` dan `GRUN_OFFICE_OPERATIONS_CODE` pada proses Rust uji. Keduanya harus berbeda, minimal 32 karakter ASCII tanpa spasi, dan terpisah dari kode kantor serta token Hermes. Browser menyimpan kode Visual di memori halaman. Endpoint Hermes tetap menerima bearer ruang untuk klien Hermes.
+Rust melayani `GET /api/office/rooms/{room}/report` hanya dalam mode fixture sintetis dan memerlukan PIN kantor. Browser memakai PIN yang sama melalui header `X-Access-Code` untuk membuka laporan dan chat Sales maupun Operations. Endpoint laporan Hermes mengautentikasi kliennya dengan bearer khusus ruang.
 
 Chat di panel laporan menampilkan bukti backend dan narasi secara terpisah. Status `unavailable` menandai laporan yang tidak dapat dibaca. Chat umum tetap menggunakan gerbang kantor.
 
 ### Kontrak SSE chat ruang
 
-`POST /api/chat` dengan field `room` menerima bearer ruang untuk klien Hermes atau kode Visual per ruang untuk panel browser, serta kode akses aplikasi jika diaktifkan. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
+`POST /api/chat` dengan field `room` menerima PIN di header `X-Access-Code` untuk panel browser. Klien Hermes mengirim bearer ruang di header `Authorization` beserta `X-Access-Code` jika PIN aplikasi dikonfigurasi. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
 
 - Event pertama berisi `roomReport` dengan `room` dan `status` (`available` atau `unavailable`).
 - Jika pembacaan berhasil, event berikutnya berisi `reportEvidence` dengan `room`, `status: "available"`, dan objek `report` yang sama dengan laporan dalam konteks mock. Objek ini memuat seluruh laporan backend, termasuk teks, judul, tautan sumber, dan metadata yang tersedia. Untuk Operations, objek ini juga memuat status per sumber dan hasil turunan.
