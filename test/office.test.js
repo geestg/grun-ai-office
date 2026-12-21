@@ -306,6 +306,8 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(pace, /tahun lalu: 2 booking \| 4 room nights \| revenue booked IDR 3600000 \| ADR IDR 900000\.00/);
   assert.match(pace, /tahun lalu: — \(data pembanding tidak tersedia atau tidak sebanding\)/);
   assert.match(pace, /pickup 1 hari/);
+  assert.match(pace, /Tingkat isi OTB tanggal menginap 2026-12-24: 75% \(6 dari 8 kamar jual\)/);
+  assert.match(pace, /Tingkat isi OTB tanggal menginap 2026-12-24: tidak tersedia/);
   assert.match(pace, /Room Revenue Finance berdasarkan tanggal posting tidak tersedia/);
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
