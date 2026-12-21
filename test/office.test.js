@@ -34,6 +34,22 @@ test('Chat menampilkan konten pihak ketiga dengan aman', () => {
   assert.match(rendered, /&lt;img/);
 });
 
+test('Renderer tabel menjaga pemisah kanal dan meng-escape isi sel', () => {
+  const rendered = renderMarkdown([
+    'Pengantar',
+    '| Properti | Agen \\| wholesale |',
+    '| --- | --- |',
+    '| <img src=x onerror=alert(1)> | 0.00 |',
+    '',
+    'Penutup',
+  ].join('\n'));
+  assert.match(rendered, /<p>Pengantar<\/p><div class="md-table-scroll"/);
+  assert.match(rendered, /<th scope="col">Agen \| wholesale<\/th>/);
+  assert.match(rendered, /<th scope="row">&lt;img src=x onerror=alert\(1\)&gt;<\/th><td>0\.00<\/td>/);
+  assert.match(rendered, /<\/table><\/div><p>Penutup<\/p>$/);
+  assert.doesNotMatch(rendered, /<img/);
+});
+
 test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi, dan chat', async (t) => {
   const calls = [];
   const roomQuestion = 'Baca laporan ruang uji.';
@@ -327,7 +343,13 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const panelSales = await officeReport(salesRoom, visualSales);
   assert.equal(panelSales.status, 200);
   assert.equal(panelSales.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await panelSales.json(), salesReport);
+  const panelReport = await panelSales.json();
+  assert.deepEqual(panelReport, salesReport);
+  const panelHtml = renderMarkdown(panelReport.report);
+  assert.equal([...panelHtml.matchAll(/<table>/g)].length, 1);
+  assert.match(panelHtml, /<h4>ADR per properti dan kanal \(IDR\)<\/h4>/);
+  assert.match(panelHtml, /<th scope="col">Agents &amp; wholesale<\/th>/);
+  assert.match(panelHtml, /<th scope="row">Uluwatu<\/th><td>tidak tersedia<\/td><td>1200000\.00<\/td>/);
   const mcp = spawnSync(process.env.PYTHON ?? 'python3', ['-B', 'hermes/report_mcp.py'], {
     env: { ...process.env, GRUN_HERMES_ROOM: salesRoom, GRUN_HERMES_ROOM_TOKEN: salesToken, GRUN_HERMES_RUST_URL: base },
     input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_room_report' } }) + '\n',
