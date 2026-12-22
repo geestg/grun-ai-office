@@ -281,7 +281,14 @@ try {
     const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
     const closed = `document.getElementById('ops-panel').hidden`;
     // teks peran di kepala chat utuh: tidak terpotong mendatar/menurun dan tanpa elipsis
-    const roleState = `(() => { const el = document.getElementById('who-role'), cs = getComputedStyle(el); return { text: el.textContent, cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1 || (cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap' && cs.overflow !== 'visible'), lines: Math.round(el.getBoundingClientRect().height / parseFloat(cs.lineHeight)) }; })()`;
+    const chatHeader = `(() => {
+      const role = document.getElementById('who-role');
+      const roleStyle = getComputedStyle(role), panelStyle = getComputedStyle(document.getElementById('panel'));
+      const buttons = [...document.querySelectorAll('.panel-head button')].filter((button) => button.getBoundingClientRect().width > 0);
+      return { text: role.textContent, cut: role.scrollWidth > role.clientWidth || role.scrollHeight > role.clientHeight + 1
+        || (roleStyle.textOverflow === 'ellipsis' && roleStyle.whiteSpace === 'nowrap' && roleStyle.overflow !== 'visible'),
+        topBorder: panelStyle.borderTop, sideBorder: panelStyle.borderLeft, buttons: buttons.map((button) => button.id) };
+    })()`;
     const body = (id) => `(() => { const t = document.querySelector('[data-agent="${id}"]'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()`;
     const waves = (id) => `Number(document.querySelector('[data-agent="${id}"]').dataset.waves || 0)`;
     // karakter duduk di mejanya dan kamera tidak sedang beranimasi, supaya titik klik tepat
@@ -322,11 +329,11 @@ try {
       { as: 'salesClick', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Social Media'`, timeout: 8000 },
       { as: 'salesWaved', waitFor: `${waves('social-media')} >= 1`, timeout: 8000 },
       { as: 'salesWaves1', eval: waves('social-media') },
-      { as: 'roleSocial', eval: roleState },
+      { as: 'headerSocial', eval: chatHeader },
       { as: 'salesSelected', eval: `document.querySelector('[data-agent="social-media"]').classList.contains('selected')` },
       ...clickOn('#chips button[data-key="coordinator"]'),
       { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
-      { as: 'roleCoord', eval: roleState },
+      { as: 'headerCoord', eval: chatHeader },
       ...clickOn('#input'),
       { type: 'Ringkas laporan demo Sales.' },
       { key: 'Enter' },
@@ -373,9 +380,11 @@ try {
     assert.equal(v.salesWaves1, v.salesWaves0 + 1, 'karakter Sales melambai saat diklik');
     assert.equal(v.salesSelected, true);
     assert.equal(v.chatOpen, true, 'chip Koordinator membuka chat');
-    for (const r of [v.roleSocial, v.roleCoord]) {
+    for (const r of [v.headerSocial, v.headerCoord]) {
       assert.ok(r.text.length > 0, 'peran tampil');
       assert.equal(r.cut, false, `teks peran terpotong: ${JSON.stringify(r)}`);
+      assert.equal(r.topBorder, r.sideBorder, 'panel chat memakai garis tepi yang sama di atas dan samping');
+      assert.deepEqual(r.buttons, ['btn-export', 'btn-reset', 'btn-close']);
     }
     assert.equal(v.reply, true, `balasan chat Sales tampil di UI: ${JSON.stringify(v.chatText)}`);
     assert.deepEqual(v.chatState, { user: true, panel: 'chat' });
