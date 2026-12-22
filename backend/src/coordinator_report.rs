@@ -8,6 +8,8 @@ pub(crate) struct ReportQuestion {
     adr: bool,
     pickup: bool,
     otb: bool,
+    yesterday: bool,
+    last_year: bool,
 }
 
 impl ReportQuestion {
@@ -34,6 +36,13 @@ impl ReportQuestion {
             || question.contains("on the books");
         let named_sales = mentions(&["sales", "marketing", "pemasaran", "penjualan"]);
         let named_ops = mentions(&["operations", "operasional", "operasi", "ops"]);
+        let production = named_sales || mentions(&["produksi", "revenue"]);
+        let yesterday = (mentions(&["kemarin"])
+            && (production
+                || (!named_ops
+                    && mentions(&["bandingkan", "dibanding", "pembanding", "perbandingan"]))))
+            || (named_sales && mentions(&["harian"]) && mentions(&["laporan", "produksi"]));
+        let last_year = question.contains("tahun lalu") && (production || yesterday);
         let read = mentions(&[
             "laporan",
             "ringkas",
@@ -61,6 +70,8 @@ impl ReportQuestion {
         let sales = adr
             || pickup
             || otb
+            || yesterday
+            || last_year
             || mentions(&["revenue", "okupansi", "reservasi"])
             || question.contains("booking pace")
             || question.contains("room nights")
@@ -79,6 +90,8 @@ impl ReportQuestion {
             adr,
             pickup,
             otb,
+            yesterday,
+            last_year,
         })
     }
 
@@ -108,7 +121,8 @@ impl ReportQuestion {
     fn sales(&self, out: &mut String, report: &str) {
         // The fixture joins Sales Marketing and the existing Sales Production report.
         let (marketing, production) = report.split_once("\n## ").unwrap_or((report, ""));
-        let summary = self.operations || !(self.adr || self.pickup || self.otb);
+        let summary = self.operations
+            || !(self.adr || self.pickup || self.otb || self.yesterday || self.last_year);
         if summary {
             writeln!(out, "{}\n", marketing.trim()).unwrap();
         }
@@ -117,6 +131,16 @@ impl ReportQuestion {
             .find(|line| line.starts_with("Tanggal pembuatan booking "))
         {
             writeln!(out, "{cutoff}\n").unwrap();
+        }
+        for (requested, prefix) in [
+            (self.yesterday, "Pembanding produksi kemarin "),
+            (self.last_year, "Pembanding produksi tahun lalu "),
+        ] {
+            if requested
+                && let Some(cutoff) = production.lines().find(|line| line.starts_with(prefix))
+            {
+                writeln!(out, "{cutoff}\n").unwrap();
+            }
         }
         if self.adr {
             let matrix = production
@@ -135,7 +159,8 @@ impl ReportQuestion {
                 .find(|line| line.starts_with("Periode OTB "));
             writeln!(out, "{}\n", period.unwrap_or("Periode OTB tidak tersedia.")).unwrap();
         }
-        if !(summary || self.pickup || self.otb) {
+        let show_production = summary || self.yesterday || self.last_year;
+        if !(show_production || self.pickup || self.otb) {
             return;
         }
         for property in production.split("\n### ").skip(1) {
@@ -143,15 +168,27 @@ impl ReportQuestion {
                 continue;
             };
             writeln!(out, "### {name}\n").unwrap();
-            if summary {
+            if show_production {
                 let total = body.lines().find(|line| line.starts_with("Produksi: "));
                 writeln!(out, "{}", total.unwrap_or("Produksi: tidak tersedia.")).unwrap();
-                if let Some(prior) = body
+            }
+            if self.yesterday {
+                let prior = body
+                    .lines()
+                    .find(|line| line.starts_with("Produksi kemarin: "));
+                writeln!(
+                    out,
+                    "{}",
+                    prior.unwrap_or("Produksi kemarin: tidak tersedia.")
+                )
+                .unwrap();
+            }
+            if (summary || self.last_year)
+                && let Some(prior) = body
                     .lines()
                     .find(|line| line.starts_with("Produksi tahun lalu: "))
-                {
-                    writeln!(out, "{prior}").unwrap();
-                }
+            {
+                writeln!(out, "{prior}").unwrap();
             }
             if self.pickup {
                 let pickup = body
