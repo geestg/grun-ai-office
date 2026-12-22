@@ -1,6 +1,7 @@
 mod access_log;
 mod company_drive;
 mod config;
+mod coordinator_report;
 mod google_hotels;
 mod hermes;
 mod http;

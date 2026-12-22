@@ -101,15 +101,15 @@ $response.result.task
 
 Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat statusnya `TASK_STATE_INPUT_REQUIRED`, kirim `SendMessage` berikutnya dengan `message.taskId`, `message.contextId`, dan `messageId` baru. `ListTasks` mendukung filter `contextId`, `status`, `pageSize`, `historyLength`, dan `pageToken`. `A2A_PUBLIC_URL` mengatur alamat yang diumumkan oleh card, misalnya saat layanan berada di balik proxy yang diotorisasi.
 
-### Panel laporan dan chat Visual
+### Laporan di chat Koordinator
 
-Rust melayani `GET /api/office/rooms/{room}/report` hanya dalam mode fixture sintetis dan memerlukan PIN kantor. Browser memakai PIN yang sama melalui header `X-Access-Code` untuk membuka laporan dan chat Sales maupun Operations. Endpoint laporan Hermes mengautentikasi kliennya dengan bearer khusus ruang.
+Masuk dengan PIN kantor dan buka chat Koordinator. Dalam mode fixture sintetis, pertanyaan seperti “Rangkum Sales”, “Ringkas Operations”, atau “Ringkas Sales dan Operations” mengambil data dari fixture Rust ruang yang diminta. Koordinator juga dapat menampilkan matriks ADR, pickup, dan OTB 30 malam. Angka, label sintetis, dan status ketersediaan berasal dari fixture. Permintaan koordinasi dan delegasi memakai alur chat yang sudah ada.
 
-Chat di panel laporan menampilkan bukti backend dan narasi secara terpisah. Status `unavailable` menandai laporan yang tidak dapat dibaca. Chat umum tetap menggunakan gerbang kantor.
+Endpoint laporan Office masih melayani ringkasan papan dan briefing Operations. Endpoint laporan Hermes memakai bearer khusus ruang.
 
 ### Kontrak SSE chat ruang
 
-`POST /api/chat` dengan field `room` menerima PIN di header `X-Access-Code` untuk panel browser. Klien Hermes mengirim bearer ruang di header `Authorization` beserta `X-Access-Code` jika PIN aplikasi dikonfigurasi. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
+`POST /api/chat` dengan field `room` menerima PIN di header `X-Access-Code` untuk klien Office yang mengirim room secara eksplisit. Klien Hermes mengirim bearer ruang di header `Authorization` beserta `X-Access-Code` jika PIN aplikasi dikonfigurasi. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.
 
 - Event pertama berisi `roomReport` dengan `room` dan `status` (`available` atau `unavailable`).
 - Jika pembacaan berhasil, event berikutnya berisi `reportEvidence` dengan `room`, `status: "available"`, dan objek `report` yang sama dengan laporan dalam konteks mock. Objek ini memuat seluruh laporan backend, termasuk teks, judul, tautan sumber, dan metadata yang tersedia. Untuk Operations, objek ini juga memuat status per sumber dan hasil turunan.

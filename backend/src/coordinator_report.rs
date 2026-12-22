@@ -1,0 +1,284 @@
+use crate::hermes::Room;
+use serde_json::Value;
+use std::fmt::Write;
+
+pub(crate) struct ReportQuestion {
+    sales: bool,
+    operations: bool,
+    adr: bool,
+    pickup: bool,
+    otb: bool,
+}
+
+impl ReportQuestion {
+    pub(crate) fn parse(question: &str) -> Option<Self> {
+        if question.trim_start().starts_with('/') {
+            return None;
+        }
+        let question = question.to_lowercase();
+        let words: Vec<_> = question
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        let mentions = |terms: &[&str]| terms.iter().any(|term| words.contains(term));
+        if words
+            .first()
+            .is_some_and(|word| ["delegasikan", "tugaskan", "kirim", "terbitkan"].contains(word))
+        {
+            return None;
+        }
+        let adr = mentions(&["adr"]);
+        let pickup = mentions(&["pickup"]) || question.contains("pick up");
+        let otb = mentions(&["otb"])
+            || question.contains("30 malam")
+            || question.contains("on the books");
+        let named_sales = mentions(&["sales", "marketing", "pemasaran", "penjualan"]);
+        let named_ops = mentions(&["operations", "operasional", "operasi", "ops"]);
+        let read = mentions(&[
+            "laporan",
+            "ringkas",
+            "ringkaskan",
+            "ringkasan",
+            "rangkum",
+            "data",
+            "tampilkan",
+            "lihat",
+            "bagaimana",
+            "apa",
+            "berapa",
+            "status",
+            "briefing",
+            "detail",
+            "kinerja",
+            "info",
+            "update",
+        ]);
+        let both = (read && mentions(&["gabungan", "keduanya"]))
+            || ["kedua ruang", "dua ruang", "laporan kantor"]
+                .iter()
+                .any(|phrase| question.contains(phrase));
+        let room_request = read || question.trim_end().ends_with('?') || words.len() == 1;
+        let sales = adr
+            || pickup
+            || otb
+            || mentions(&["revenue", "okupansi", "reservasi"])
+            || question.contains("booking pace")
+            || question.contains("room nights")
+            || (named_sales && (room_request || named_ops || mentions(&["hari", "prioritas"])))
+            || both;
+        let operations = mentions(&["insiden", "kesiapan", "ulasan", "checkout"])
+            || ["check-out", "check out", "morning board", "guest happiness"]
+                .iter()
+                .any(|phrase| question.contains(phrase))
+            || (named_ops && (room_request || named_sales || mentions(&["hari", "prioritas"])))
+            || (!sales && read && mentions(&["prioritas"]))
+            || both;
+        (sales || operations).then_some(Self {
+            sales,
+            operations,
+            adr,
+            pickup,
+            otb,
+        })
+    }
+
+    pub(crate) fn answer(self) -> String {
+        let fixture_on = crate::hermes::fixture_enabled();
+        let mut answer = String::new();
+        if self.sales {
+            answer.push_str("## Sales & Marketing (sintetis)\n\n");
+            match fixture_on.then(|| Room::Sales.chat_fixture()) {
+                Some(Ok(report)) => self.sales(&mut answer, text(&report["report"])),
+                _ => answer.push_str("Laporan Sales & Marketing tidak tersedia.\n"),
+            }
+        }
+        if self.operations {
+            if self.sales {
+                answer.push('\n');
+            }
+            answer.push_str("## Operations & Performance (sintetis)\n\n");
+            match fixture_on.then(|| Room::Operations.chat_fixture()) {
+                Some(Ok(report)) => operations(&mut answer, &report),
+                _ => answer.push_str("Laporan Operations & Performance tidak tersedia.\n"),
+            }
+        }
+        answer
+    }
+
+    fn sales(&self, out: &mut String, report: &str) {
+        // The fixture joins Sales Marketing and the existing Sales Production report.
+        let (marketing, production) = report.split_once("\n## ").unwrap_or((report, ""));
+        let summary = self.operations || !(self.adr || self.pickup || self.otb);
+        if summary {
+            writeln!(out, "{}\n", marketing.trim()).unwrap();
+        }
+        if let Some(cutoff) = production
+            .lines()
+            .find(|line| line.starts_with("Tanggal pembuatan booking "))
+        {
+            writeln!(out, "{cutoff}\n").unwrap();
+        }
+        if self.adr {
+            let matrix = production
+                .split("\n\n")
+                .find(|block| block.starts_with("| Properti |"));
+            writeln!(
+                out,
+                "### ADR per properti dan kanal (IDR)\n\n{}\n",
+                matrix.unwrap_or("tidak tersedia")
+            )
+            .unwrap();
+        }
+        if self.otb {
+            let period = production
+                .lines()
+                .find(|line| line.starts_with("Periode OTB "));
+            writeln!(out, "{}\n", period.unwrap_or("Periode OTB tidak tersedia.")).unwrap();
+        }
+        if !(summary || self.pickup || self.otb) {
+            return;
+        }
+        for property in production.split("\n### ").skip(1) {
+            let Some((name, body)) = property.split_once('\n') else {
+                continue;
+            };
+            writeln!(out, "### {name}\n").unwrap();
+            if summary {
+                let total = body.lines().find(|line| line.starts_with("Produksi: "));
+                writeln!(out, "{}", total.unwrap_or("Produksi: tidak tersedia.")).unwrap();
+                if let Some(prior) = body
+                    .lines()
+                    .find(|line| line.starts_with("Produksi tahun lalu: "))
+                {
+                    writeln!(out, "{prior}").unwrap();
+                }
+            }
+            if self.pickup {
+                let pickup = body
+                    .lines()
+                    .find(|line| line.starts_with("OTB tanggal menginap "));
+                let pickup = pickup.map(|line| line.replace("pickup: —", "pickup: tidak tersedia"));
+                writeln!(
+                    out,
+                    "{}",
+                    pickup.as_deref().unwrap_or("Pickup: tidak tersedia.")
+                )
+                .unwrap();
+            }
+            if self.otb {
+                writeln!(out, "\n#### OTB 30 malam\n").unwrap();
+                for night in body
+                    .lines()
+                    .filter(|line| line.starts_with("- ") && line.contains(" · Kamar OTB "))
+                {
+                    writeln!(out, "{night}").unwrap();
+                }
+            }
+            out.push('\n');
+        }
+        if self.pickup
+            && let Some(note) = production
+                .lines()
+                .find(|line| line.starts_with("Pace OTB vs STLY"))
+            && let Some((history, _)) = note.split_once(". ")
+        {
+            writeln!(out, "{history}.").unwrap();
+        }
+    }
+}
+
+fn text(value: &Value) -> &str {
+    value
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("tidak tersedia")
+}
+
+fn operations(out: &mut String, report: &Value) {
+    let data = &report["derived"];
+    writeln!(
+        out,
+        "Tanggal bisnis {} · Sumber: {}.\n",
+        text(&report["business_date"]),
+        text(&report["source"])
+    )
+    .unwrap();
+    if let Some(note) = data["cases_confirmed_note"].as_str() {
+        writeln!(out, "{note}").unwrap();
+    }
+    writeln!(out, "**Prioritas Operations**").unwrap();
+    if let Some(ids) = data["priority"].as_array().filter(|ids| !ids.is_empty()) {
+        for id in ids.iter().take(3) {
+            let item = ["cases", "checkouts"]
+                .into_iter()
+                .flat_map(|key| report[key].as_array().into_iter().flatten())
+                .find(|item| &item["id"] == id);
+            if let Some(item) = item {
+                let label = item["category"]
+                    .as_str()
+                    .unwrap_or("Tindak lanjut check-out");
+                let details = &item["derived"];
+                let status = details["status"]
+                    .as_str()
+                    .unwrap_or_else(|| text(&details["followup_status"]));
+                writeln!(out, "- {} · {label} · {status}", text(id)).unwrap();
+            } else {
+                writeln!(out, "- {} · rincian tidak tersedia", text(id)).unwrap();
+            }
+        }
+    } else {
+        writeln!(
+            out,
+            "- {}",
+            if data["priority"].is_array() {
+                "Tidak ada prioritas tercatat."
+            } else {
+                "tidak tersedia"
+            }
+        )
+        .unwrap();
+    }
+    let readiness = &data["readiness"];
+    writeln!(out, "\n**Kesiapan**").unwrap();
+    for (key, label) in [
+        ("in_house", "Tamu menginap"),
+        ("arrivals", "Kedatangan"),
+        ("departures", "Keberangkatan"),
+    ] {
+        let value = &readiness[key];
+        let shown = if value.is_number() {
+            value.to_string()
+        } else {
+            text(value).to_owned()
+        };
+        writeln!(out, "- {label}: {shown}").unwrap();
+    }
+    let reviews = &data["indicators"]["review_rate"];
+    if reviews["value"].is_number() {
+        writeln!(
+            out,
+            "- Tingkat ulasan: {}% ({})",
+            reviews["value"],
+            text(&reviews["status"])
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            out,
+            "- Tingkat ulasan: tidak tersedia ({})",
+            text(&reviews["reason"])
+        )
+        .unwrap();
+    }
+    if let Some(sources) = report["sources"].as_object() {
+        for source in sources.values() {
+            let status = text(&source["derived"]["freshness"]);
+            if status != "terkini" {
+                writeln!(out, "- {} · {status}", text(&source["title"])).unwrap();
+            }
+        }
+    }
+    if let Some(status) = data["rules_status"].as_str() {
+        writeln!(out, "\n{status}").unwrap();
+    }
+}

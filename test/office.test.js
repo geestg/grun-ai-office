@@ -131,7 +131,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
       GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: officePin,
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '17',
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '22',
       GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
       GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
       GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
@@ -433,6 +433,52 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       assert.ok(Object.values(context.report.sources).some((item) => item.derived.freshness === 'terkini'));
     }
   }
+
+  const askCoordinator = (content, auth = pinHeader) => post('/api/chat', {
+    agentId: 'coordinator', messages: [{ role: 'user', content }],
+  }, { 'Content-Type': 'application/json', ...auth });
+  const reportAnswer = async (text) => {
+    const response = await askCoordinator(text);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const frames = (await response.text()).split('\n')
+      .filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+    assert.deepEqual(frames.at(-1), { done: true });
+    assert.ok(frames.every((event) => !('task' in event || 'error' in event)));
+    return frames.map((event) => event.t ?? '').join('');
+  };
+  for (const auth of [{}, { 'x-access-code': '9427' }]) {
+    assert.equal((await askCoordinator('Ringkas Sales dan Operations.', auth)).status, 401);
+  }
+  const callsBeforeReportQuestions = calls.length;
+  const unavailableOps = await reportAnswer('Bagaimana Operations dan tingkat ulasan?');
+  assert.match(unavailableOps, /Tingkat ulasan: tidak tersedia/);
+  assert.match(unavailableOps, /Review Database \(sintetis\).*gagal dibaca/);
+
+  await writeFile(join(directory, 'operations-fixture.json'), await readFile(
+    new URL('../rooms/operations-performance/fixtures/derived/lengkap.json', import.meta.url),
+  ));
+  const salesDetails = await reportAnswer('Tampilkan ADR, pickup, dan OTB 30 malam Sales.');
+  assert.match(salesDetails, /Sales & Marketing \(sintetis\)/);
+  assert.doesNotMatch(salesDetails, /Operations & Performance/);
+  assert.match(salesDetails, /\| Uluwatu \| tidak tersedia \| 1200000\.00/);
+  assert.match(salesDetails, /pickup 1 hari \+3 kamar/);
+  assert.match(salesDetails, /pickup: tidak tersedia/i);
+  assert.equal([...salesDetails.matchAll(/^- \d{4}-\d{2}-\d{2} · Kamar OTB /gm)].length, 90);
+
+  const opsSummary = await reportAnswer('Ringkas Operations & Performance.');
+  assert.match(opsSummary, /Operations & Performance \(sintetis\)/);
+  assert.match(opsSummary, /GH-UL-001 · kebisingan konstruksi/);
+  assert.match(opsSummary, /Kedatangan: 6/);
+  assert.doesNotMatch(opsSummary, /Sales & Marketing|Tayangan organik/);
+  const combined = await reportAnswer('Ringkas Sales dan Operations dalam satu jawaban.');
+  assert.match(combined, /Sales & Marketing \(sintetis\)[\s\S]*Merek A 12[\s\S]*Operations & Performance \(sintetis\)[\s\S]*GH-UL-001/);
+  assert.doesNotMatch(combined, /#### OTB 30 malam/);
+  await writeFile(join(directory, 'operations-fixture.json'), '{}');
+  const partialSummary = await reportAnswer('Ringkas Sales dan Operations termasuk ADR.');
+  assert.match(partialSummary, /Merek A 12[\s\S]*ADR per properti dan kanal/);
+  assert.match(partialSummary, /Laporan Operations & Performance tidak tersedia/);
+  assert.equal(calls.length, callsBeforeReportQuestions);
 
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);

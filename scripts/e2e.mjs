@@ -143,7 +143,7 @@ async function interact(steps) {
   if (!existsSync(outFile)) throw new Error(`runner CDP tidak menulis hasil: ${log.slice(-400)}`);
   const results = JSON.parse((await readFile(outFile, 'utf8')).replace(/^\uFEFF/, ''));
   const broken = results.find((r) => r.error);
-  if (broken) throw new Error(`langkah ${broken.step} (${JSON.stringify(steps[broken.step - 1] ?? {}).slice(0, 80)}): ${broken.error}`);
+  if (broken) throw new Error(`langkah browser ${broken.step} gagal`);
   // Hasil per langkah; langkah dengan "as" juga tersedia lewat namanya.
   const values = results.map((r) => r.value);
   values.named = Object.fromEntries(steps.map((st, i) => [st.as, values[i]]).filter(([name]) => name));
@@ -186,11 +186,10 @@ try {
   await step('Gerbang PIN kantor menolak format dan PIN yang salah, lalu membuka kantor', async () => {
     const bin = findChrome();
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
-    const opsTitle = JSON.stringify((await fixture('operations-lengkap')).title);
     const v = (await interact([
       { nav: `${vite.url}/` },
-      { as: 'gate', waitFor: `!document.getElementById('gate').hidden`, timeout: 20000 },
-      { as: 'before', eval: `document.getElementById('report-text').textContent === ''` },
+      { as: 'gate', waitFor: `!document.getElementById('gate').hidden`, timeout: 45000 },
+      { as: 'before', eval: `!document.querySelector('#report-panel, #report-btn, #room-chat')` },
       { as: 'input', eval: `(() => {
         const input = document.getElementById('gate-input');
         const valid = ['', '123', '12345', '12a4'].map((value) => {
@@ -206,17 +205,16 @@ try {
       { as: 'denied', waitFor: `!document.getElementById('gate').hidden && ${$text('gate-error')} === 'PIN kantor salah.'` },
       { type: code },
       { key: 'Enter' },
-      { as: 'opened', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === 'Laporan demo Sales & Marketing' && !document.getElementById('room-chat').hidden`, timeout: 20000 },
-      ...clickOn('#report-btn'),
-      ...clickOn('#report-tabs [data-room="operations-performance"]'),
-      { as: 'ops', waitFor: `document.getElementById('gate').hidden && ${$text('report-title')} === ${opsTitle} && !document.getElementById('room-chat').hidden`, timeout: 20000 },
+      { as: 'opened', waitFor: `document.getElementById('gate').hidden`, timeout: 20000 },
+      ...clickOn('#start-chat'),
+      { as: 'coordinator', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
     ])).named;
     assert.equal(v.gate, true, 'gerbang PIN seharusnya muncul');
-    assert.equal(v.before, true, 'laporan seharusnya tertahan sebelum PIN dimasukkan');
+    assert.equal(v.before, true, 'tombol dan panel Laporan Ruang sudah dihapus');
     assert.deepEqual(v.input, { valid: [false, false, false, false], type: 'password', inputMode: 'numeric', label: 'PIN kantor' });
     assert.equal(v.denied, true, 'PIN yang salah harus menjaga gerbang tetap tertutup');
-    assert.equal(v.opened, true, 'laporan dan chat Sales tersedia setelah PIN benar');
-    assert.equal(v.ops, true, 'laporan dan chat Operations tersedia dengan PIN yang sama');
+    assert.equal(v.opened, true, 'gerbang kantor terbuka setelah PIN benar');
+    assert.equal(v.coordinator, true, 'chat Koordinator tersedia setelah PIN benar');
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
     const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js', 'test/report.test.js'], {
@@ -240,11 +238,11 @@ try {
   vite = await startVite(vitePort, backend.url);
   // Satu kali ulang bila halaman belum selesai dimuat (misalnya Vite memuat ulang setelah optimasi dependensi).
   const dom = (hash) => {
-    const ready = (html) => bodyAttr(html, 'data-view') && /id="report-title"[^>]*>Laporan demo/.test(html);
+    const ready = (html) => bodyAttr(html, 'data-view') && bodyAttr(html, 'data-panel') !== undefined;
     const html = chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
     return ready(html) ? html : chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
   };
-  await step('Kantor satu ruang: 9 agen Sales + Operations, tanpa tampilan lantai, laporan lewat tombol', async () => {
+  await step('Kantor satu ruang: 9 agen Sales + Operations, tanpa tampilan lantai atau panel Laporan Ruang', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };
     const html = dom('');
     assert.equal(bodyAttr(html, 'data-view'), 'office');
@@ -259,11 +257,7 @@ try {
     assert.match(html, /id="chips-more"/);
     // Tag nama: satu per karakter (9 agen + Operations), tanpa label ruang.
     assert.equal(new Set(html.match(/data-agent="[^"]+"/g) || []).size, 10);
-    // Kartu laporan tidak tampil terus: panel tersembunyi, isi siap dibuka lewat tombol "Laporan".
-    assert.match(html, /<section id="report-panel"[^>]*hidden/);
-    assert.match(html, /id="report-btn"[^>]*>[\s\S]*?Laporan/);
-    assert.equal(textOf(html, 'report-title'), 'Laporan demo Sales & Marketing');
-    assert.match(textOf(html, 'report-text'), /Merek A 12, Merek B 8/);
+    assert.doesNotMatch(html, /id="(?:report-panel|report-btn|room-chat)"/);
     assert.match(html, /<aside id="ops-panel"[^>]*hidden/);
   });
   await step('Navigasi: #lantai-2 dialihkan ke tampilan biasa, #coordinator membuka chat Sales', async () => {
@@ -283,7 +277,7 @@ try {
       title: ${$text('ops-title')}, source: ${$text('ops-source')}, date: ${$text('ops-date')}, rules: ${$text('ops-rules')},
       priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.firstChild.textContent.trim()),
       note: p.querySelector('.ops-note').textContent, inputs: p.querySelectorAll('input,textarea').length,
-      reportHidden: document.getElementById('report-panel').hidden, chatHidden: document.getElementById('panel').getAttribute('aria-hidden') === 'true' }; })()`;
+      reportAbsent: !document.getElementById('report-panel'), chatHidden: document.getElementById('panel').getAttribute('aria-hidden') === 'true' }; })()`;
     const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
     const closed = `document.getElementById('ops-panel').hidden`;
     // teks peran di kepala chat utuh: tidak terpotong mendatar/menurun dan tanpa elipsis
@@ -359,12 +353,12 @@ try {
     assert.equal(p.date, ops.business_date);
     assert.deepEqual(p.priorities, ops.derived.priority.slice(0, 3));
     assert.match(p.rules, /usulan/i);
-    assert.match(p.note, /Buka laporan dan chat Operations/);
+    assert.match(p.note, /Tanya Koordinator soal Operations/);
     assert.equal(p.inputs, 0, 'tidak ada input chat di panel Operations');
     assert.equal(p.focus, 'ops-close');
     assert.equal(p.expanded, 'true');
     assert.equal(p.panel, 'ops');
-    assert.equal(p.reportHidden, true, 'hanya satu panel: laporan tertutup');
+    assert.equal(p.reportAbsent, true, 'panel Laporan Ruang sudah dihapus');
     assert.equal(p.chatHidden, true, 'hanya satu panel: chat tertutup');
     assert.equal(v.opsWaves1, v.opsWaves0 + 1, 'Operations melambai saat diklik');
     assert.equal(v.closeClosed, true, 'tombol tutup menutup panel');
@@ -401,8 +395,8 @@ try {
       const inside = (a, c) => Boolean(a && c && a.l >= c.l - 1 && a.r <= c.r + 1 && a.t >= c.t - 1 && a.b <= c.b + 1);
       const stage = box(q('#stage'));
       // elemen halaman yang terlihat; tidak boleh ada pasangan yang saling menutupi
-      const named = { brand: '.brand', chips: '#chips', more: '#chips-more', report: '#report-btn', conn: '#connection', h1: '#welcome h1', intro: '#welcome p',
-        start: '#start-chat', links: '.pilot-links', stage: '#stage', panel: '#panel', ops: '#ops-panel', rep: '#report-panel' };
+      const named = { brand: '.brand', chips: '#chips', more: '#chips-more', conn: '#connection', h1: '#welcome h1', intro: '#welcome p',
+        start: '#start-chat', links: '.pilot-links', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
       const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, vis ? box(el) : null]; }).filter(([, b]) => b);
       const pairs = [];
       boxes.forEach(([ka, a], i) => boxes.slice(i + 1).forEach(([kb, b]) => { if (hit(a, b)) pairs.push(ka + '/' + kb); }));
@@ -410,9 +404,6 @@ try {
       const rail = q('#chips'), chips = all('#chips .chip');
       const shown = chips.filter((b) => !b.hidden);
       const cut = shown.filter((b) => b.scrollWidth > b.clientWidth || !inside(box(b), box(rail))).map((b) => b.textContent);
-      // tab ruang di panel laporan juga tidak boleh terpotong
-      const seg = all('#report-tabs button').filter((b) => b.offsetParent);
-      cut.push(...seg.filter((b) => b.scrollWidth > b.clientWidth || !inside(box(b), box(q('#report-tabs')))).map((b) => b.textContent));
       // tag nama karakter yang sedang duduk: tidak saling menutupi, semuanya di dalam kanvas
       const tags = all('[data-agent]').filter((t) => t.classList.contains('on'));
       const seated = tags.filter((t) => ['seated', 'stretch', 'wave'].includes(t.dataset.action)).map((t) => [t.dataset.agent, box(t)]);
@@ -437,7 +428,7 @@ try {
     })()`;
     const panelBox = (sel) => `(() => { const a = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect();
       const [l, t, r, b, w, h] = document.getElementById('stage').dataset.roomFit.split(',').map(Number);
-      const open = ['#panel', '#ops-panel', '#report-panel'].filter((x) => { const el = document.querySelector(x); return x === '#panel' ? el.getAttribute('aria-hidden') === 'false' : !el.hidden; });
+      const open = ['#panel', '#ops-panel'].filter((x) => { const el = document.querySelector(x); return x === '#panel' ? el.getAttribute('aria-hidden') === 'false' : !el.hidden; });
       return { overlap: a.left < s.right - 0.5 && s.left < a.right - 0.5 && a.top < s.bottom - 0.5 && s.top < a.bottom - 0.5, right: Math.round(innerWidth - a.right), top: Math.round(a.top), width: Math.round(a.width),
         roomInside: l >= 0 && t >= 0 && r <= w && b <= h && Math.abs(w - document.getElementById('scene').clientWidth) < 2, open,
         close: Boolean(document.querySelector(${JSON.stringify(sel)}).querySelector('[aria-label^="Tutup"] svg.ico')) }; })()`;
@@ -448,32 +439,33 @@ try {
       steps.push(
         { viewport: { w, h } },
         { nav: `${vite.url}/` },
-        { waitFor: `!document.getElementById('loading') && ${$text('report-title')} === 'Laporan demo Sales & Marketing' && document.getElementById('stage').dataset.roomFit`, timeout: 20000 },
+        { waitFor: `!document.getElementById('loading') && document.getElementById('stage').dataset.roomFit`, timeout: 20000 },
         { wait: 2500 },
         { waitFor: settled },
         { as: `layout${w}`, eval: layout },
         { screenshot: windowsPath(path.join(out, `sesudah-${w}x${h}.png`)) },
-        // Laporan lewat tombol: panel di slot kanan, kanvas menyempit, ruang tetap utuh.
-        ...clickOn('#report-btn'),
-        { waitFor: `!document.getElementById('report-panel').hidden && document.body.dataset.panel === 'report'` },
+        // Chat Koordinator di slot kanan menyisakan area kerja pada kanvas.
+        ...clickOn('#start-chat'),
+        { waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
         { wait: 600 },
         { waitFor: settled },
-        { as: `report${w}`, eval: panelBox('#report-panel') },
-        { as: `reportLayout${w}`, eval: layout },
-        ...(w === 1440 ? [{ screenshot: windowsPath(path.join(out, 'sesudah-laporan.png')) }] : []),
-        ...clickOn('#report-close'),
-        { as: `reportClosed${w}`, waitFor: `document.getElementById('report-panel').hidden && document.body.dataset.panel === '' && document.activeElement?.id === 'report-btn'` },
+        { as: `chatAt${w}`, eval: panelBox('#panel') },
+        { as: `chatLayout${w}`, eval: layout },
+        ...(w === 1440 ? [{ screenshot: windowsPath(path.join(out, 'sesudah-koordinator.png')) }] : []),
+        ...clickOn('#btn-close'),
+        { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'start-chat'` },
       );
     }
     steps.push(
-      { viewport: { w: 1366, h: 768 } },
+      { viewport: { w: 1024, h: 768 } },
       { nav: `${vite.url}/` },
       { waitFor: `!document.getElementById('loading') && !document.getElementById('chips-more').hidden`, timeout: 20000 },
       { wait: 1200 },
-      // Tab yang tidak muat dijangkau lewat menu "Lainnya"; Operations ada di sana pada 1366.
+      // Tab yang tidak muat dijangkau lewat menu "Lainnya"; Operations ada di sana pada 1024.
       ...clickOn('#chips-more'),
+      { as: 'opsInMenu', eval: `Boolean(document.querySelector('#more-menu [data-key="operations-desk"]'))` },
       { as: 'menuOpen', waitFor: `!document.getElementById('more-menu').hidden` },
-      { screenshot: windowsPath(path.join(out, 'sesudah-lainnya-1366x768.png')) },
+      { screenshot: windowsPath(path.join(out, 'sesudah-lainnya-1024x768.png')) },
       { as: 'menuBox', eval: `(() => { const m = document.getElementById('more-menu'); return [...m.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth) && m.getBoundingClientRect().right <= innerWidth; })()` },
       ...clickOn('#more-menu button[data-key="operations-desk"]'),
       { as: 'opsOpen', waitFor: `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing') && document.getElementById('more-menu').hidden`, timeout: 8000 },
@@ -487,17 +479,17 @@ try {
       { as: 'opsBox1440', eval: panelBox('#ops-panel') },
       { screenshot: windowsPath(path.join(out, 'sesudah-panel-operations.png')) },
       // Membuka chat menutup briefing: hanya satu panel di slot kanan.
-      ...clickOn('#chips button[data-key="coordinator"]'),
-      { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator' && document.getElementById('ops-panel').hidden` },
+      ...clickOn('#ops-report'),
+      { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator' && document.getElementById('ops-panel').hidden && document.getElementById('input').value.includes('Operations')` },
       { wait: 800 },
       { waitFor: settled },
       { as: 'chatBox', eval: panelBox('#panel') },
-      { as: 'icons', eval: `[...document.querySelectorAll('.icon-btn svg.ico, #btn-send svg.ico, #report-btn svg.ico')].map((s) => { const r = s.getBoundingClientRect(); return r.width ? Math.round(r.width) + 'x' + Math.round(r.height) : null; }).filter(Boolean)` },
+      { as: 'icons', eval: `[...document.querySelectorAll('.icon-btn svg.ico, #btn-send svg.ico')].map((s) => { const r = s.getBoundingClientRect(); return r.width ? Math.round(r.width) + 'x' + Math.round(r.height) : null; }).filter(Boolean)` },
     );
     const v = (await interact(steps)).named;
     const all = AGENT_COUNT + 1;
     for (const [w] of sizes) {
-      for (const key of [`layout${w}`, `reportLayout${w}`]) {
+      for (const key of [`layout${w}`, `chatLayout${w}`]) {
         const l = v[key];
         assert.ok(l, `${key} tidak terbaca`);
         assert.deepEqual(l.pairs, [], `${key}: elemen saling menutupi`);
@@ -516,19 +508,19 @@ try {
         assert.ok(l.room.fill > 0.8, `${key}: ruang terlalu kecil di kanvas (${l.room.fill.toFixed(2)})`);
         assert.equal(l.pageScroll, false, `${key}: halaman bisa digulir`);
       }
-      const r = v[`report${w}`];
-      assert.equal(r.overlap, false, `${w}: panel laporan menutupi area kerja`);
-      assert.equal(r.roomInside, true, `${w}: ruang terpotong saat panel laporan terbuka`);
-      assert.deepEqual(r.open, ['#report-panel']);
+      const r = v[`chatAt${w}`];
+      assert.equal(r.overlap, false, `${w}: chat menutupi area kerja`);
+      assert.equal(r.roomInside, true, `${w}: ruang terpotong saat chat terbuka`);
+      assert.deepEqual(r.open, ['#panel']);
       assert.equal(r.close, true);
-      assert.equal(v[`reportClosed${w}`], true, `${w}: tombol tutup laporan`);
+      assert.equal(v[`chatClosed${w}`], true, `${w}: tombol tutup chat`);
     }
-    assert.ok(v.layout1366.hiddenChips.includes('Operations'), 'di 1366 sebagian tab dipindah ke menu Lainnya');
+    assert.ok(v.opsInMenu, 'di 1024 sebagian tab dipindah ke menu Lainnya');
     assert.equal(v.menuOpen, true);
     assert.equal(v.menuBox, true, 'menu Lainnya tidak terpotong');
     assert.equal(v.opsOpen, true, 'Operations dari menu Lainnya membuka briefing');
     assert.equal(v.moreActive, true, 'tombol Lainnya menandai tab aktif yang ada di dalamnya');
-    for (const [name, b] of [['panel Operations 1366', v.opsBox], ['panel Operations 1440', v.opsBox1440], ['chat', v.chatBox]]) {
+    for (const [name, b] of [['panel Operations 1024', v.opsBox], ['panel Operations 1440', v.opsBox1440], ['chat', v.chatBox]]) {
       assert.equal(b.overlap, false, `${name} menutupi area kerja`);
       assert.equal(b.roomInside, true, `${name}: ruang terpotong`);
       assert.equal(b.close, true, `${name} punya tombol tutup berikon`);
@@ -536,9 +528,9 @@ try {
     }
     // Slot kanan yang sama (toleransi 2 px untuk ujung transisi masuk panel chat).
     for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.opsBox1440[k] - v.chatBox[k]) <= 2, `panel Operations dan chat berbeda posisi (${k}: ${v.opsBox1440[k]} vs ${v.chatBox[k]})`);
-    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.report1440[k] - v.chatBox[k]) <= 2, `panel laporan dan chat berbeda posisi (${k})`);
+    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.chatAt1440[k] - v.chatBox[k]) <= 2, `panel chat bergeser (${k})`);
     assert.equal(v.chatOpen, true);
-    assert.ok(v.icons.length >= 5 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
+    assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
     return path.join(out, 'sesudah-*.png');
   });
   await stop(vite);

@@ -1,12 +1,11 @@
 import './style.css';
 import { AGENTS, OFFICE, FLOORS, agentById } from '../shared/roster.js';
 import { summarize, boardLines, opsBriefing } from './report.js';
-import { renderMarkdown } from './md.js';
 import { createStage } from './stage.js';
 import { createTags } from './tags.js';
 import { createPanel } from './panel.js';
 import { applyIcons } from './icons.js';
-import { fetchConfig, getCode, setCode, getHistory, streamChat } from './chat.js';
+import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
@@ -17,7 +16,6 @@ document.title = OFFICE.name;
 // Laporan dibaca per ruang backend (data sama dengan sebelumnya): Sales & Marketing dan Operations.
 // Di kantor satu ruang keduanya hanya area kerja; ruang dengan karakter adalah sudut Operations.
 const ROOMS = FLOORS.map((f) => ({ id: f.room, name: f.name, color: f.color, board: f.character ? 'operations' : 'sales' }));
-const SALES_ROOM = ROOMS[0];
 const OPS_FLOOR = FLOORS.find((f) => f.character);
 const OPS = OPS_FLOOR ? { ...OPS_FLOOR.character, color: OPS_FLOOR.color, zoneName: 'Operations' } : null;
 const OPS_ROOM = ROOMS.find((r) => r.board === 'operations');
@@ -25,8 +23,7 @@ const OPS_ROOM = ROOMS.find((r) => r.board === 'operations');
 let stage = null;
 let tags = null;
 let selectedId = null;
-let open = ''; // panel di slot kanan: '' | 'chat' | 'ops' | 'report'
-let reportRoom = SALES_ROOM.id;
+let open = ''; // panel di slot kanan: '' | 'chat' | 'ops'
 const timers = new Map();
 
 try {
@@ -64,14 +61,12 @@ for (const e of entries) {
   e.chip = b;
   $('chips').append(b);
 }
-const activeKey = () => (open === 'chat' ? selectedId : open === 'ops' ? OPS?.id : open === 'report' ? null : 'home');
+const activeKey = () => (open === 'chat' ? selectedId : open === 'ops' ? OPS?.id : 'home');
 function mark() {
   const key = activeKey();
   for (const e of entries) e.chip.setAttribute('aria-pressed', String(e.key === key));
   for (const item of $('more-menu').children) item.setAttribute('aria-checked', String(item.dataset.key === key));
   $('chips-more').classList.toggle('has-active', entries.some((e) => e.key === key && e.chip.hidden));
-  $('report-btn').setAttribute('aria-expanded', String(open === 'report'));
-  $('report-btn').classList.toggle('on', open === 'report');
 }
 // Tab tidak pernah terpotong: yang tidak muat dipindah utuh ke menu "Lainnya".
 function fitChips() {
@@ -106,16 +101,14 @@ $('chips-more').addEventListener('click', () => setMenu($('more-menu').hidden));
 addEventListener('pointerdown', (e) => { if (!e.target.closest('.more-wrap')) setMenu(false); });
 new ResizeObserver(fitChips).observe($('topbar'));
 
-// ---------- slot kanan: satu panel saja (chat, briefing Operations, atau laporan) ----------
+// ---------- slot kanan: satu panel saja (chat atau briefing Operations) ----------
 function setOpen(kind) {
-  if (open === 'report' && kind !== 'report') resetRoomChat();
   open = kind;
   document.body.dataset.panel = kind;
   document.body.classList.toggle('slot-open', Boolean(kind));
   $('panel').inert = kind !== 'chat';
   $('panel').setAttribute('aria-hidden', String(kind !== 'chat'));
   $('ops-panel').hidden = kind !== 'ops';
-  $('report-panel').hidden = kind !== 'report';
   $('ops-tag').setAttribute('aria-expanded', String(kind === 'ops'));
   if (kind !== 'chat' && selectedId) {
     if (stage) stage.office.byId.get(selectedId).selected = false;
@@ -123,7 +116,7 @@ function setOpen(kind) {
     panel.close();
     tags?.setSelected(null);
   }
-  if (!kind || kind === 'report') stage?.setRing(null);
+  if (!kind) stage?.setRing(null);
   mark();
   if (kind !== 'chat') history.replaceState(null, '', location.pathname + location.search);
 }
@@ -174,176 +167,40 @@ stage?.onFrame(() => {
   $('stage').dataset.signs = JSON.stringify(stage.signBoxes().map((s) => [s.id, ...[s.l + c.left, s.t + c.top, s.r + c.left, s.b + c.top].map((n) => Math.round(n * 10) / 10)]));
 });
 
-// ---------- laporan ruang (panel lewat tombol "Laporan") ----------
+// ---------- ringkasan untuk papan 3D dan pintasan Operations ----------
 const reports = new Map();
 const reportRequests = new Map();
-let roomChat = null;
 let needsOfficePin = false;
 
-function resetRoomChat() {
-  roomChat?.abort();
-  roomChat = null;
-  $('room-question').value = '';
-  $('room-chat').querySelector('button').disabled = false;
-  for (const id of ['room-chat-status', 'room-narration']) {
-    $(id).textContent = '';
-    $(id).hidden = true;
-  }
-  delete $('room-chat-status').dataset.status;
-  $('room-evidence').hidden = true;
-  for (const id of ['evidence-title', 'evidence-source', 'evidence-text', 'evidence-json']) {
-    $(id).textContent = '';
-  }
+function renderReport(room, state) {
+  const summary = state.report ? summarize(state.report) : null;
+  stage?.office.setBoard(room.board, summary ? boardLines(summary) : [state.error || 'Memuat laporan…']);
+  if (room === OPS_ROOM && open === 'ops') fillOps(state);
 }
 
-function selectReport(roomId) {
-  resetRoomChat();
-  reportRoom = roomId;
-  showReport(roomId);
-}
-for (const r of ROOMS) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.setAttribute('role', 'tab');
-  b.dataset.room = r.id;
-  b.textContent = r.name;
-  b.addEventListener('click', () => selectReport(r.id));
-  $('report-tabs').append(b);
-}
-function renderReport(roomId, state) {
-  const room = ROOMS.find((r) => r.id === roomId);
-  const s = state.report ? summarize(state.report) : null;
-  stage?.office.setBoard(room.board, s ? boardLines(s) : [state.error || 'Memuat laporan…']);
-  if (room === OPS_ROOM && open === 'ops') fillOps(state);
-  if (roomId !== reportRoom) return;
-  for (const t of $('report-tabs').children) t.setAttribute('aria-selected', String(t.dataset.room === roomId));
-  const card = $('report-panel');
-  card.classList.toggle('error', Boolean(state.error));
-  card.style.setProperty('--c', room.color);
-  $('report-kicker').textContent = 'Laporan ruang';
-  $('report-title').textContent = state.error || s?.title || 'Memuat laporan…';
-  $('room-chat').hidden = !(state.report || state.unavailable);
-  const badges = $('report-badges');
-  const meta = $('report-meta');
-  const list = $('report-sources');
-  badges.replaceChildren();
-  meta.replaceChildren();
-  list.replaceChildren();
-  const reportText = $('report-text');
-  if (room === SALES_ROOM) reportText.innerHTML = renderMarkdown(s?.text || '');
-  else reportText.textContent = s?.text || '';
-  if (!s) return;
-  for (const b of s.badges) {
-    const el = document.createElement('span');
-    el.textContent = b;
-    badges.append(el);
-  }
-  for (const [k, v] of s.meta) {
-    const dt = document.createElement('dt');
-    const dd = document.createElement('dd');
-    dt.textContent = k;
-    dd.textContent = v;
-    meta.append(dt, dd);
-  }
-  for (const src of s.sources) {
-    const li = document.createElement('li');
-    const a = document.createElement('span');
-    const b = document.createElement('span');
-    a.textContent = src.title;
-    b.textContent = [src.status, src.freshness].filter(Boolean).join(' · ');
-    li.classList.toggle('bad', src.status !== 'ok');
-    li.append(a, b);
-    list.append(li);
-  }
-}
-async function loadReport(roomId) {
+async function loadReport(room) {
   if (!$('gate').hidden) return;
   const request = Symbol();
-  reportRequests.set(roomId, request);
+  reportRequests.set(room.id, request);
   let state;
   try {
     const headers = { 'x-access-code': getCode() };
-    const response = await fetch(`/api/office/rooms/${encodeURIComponent(roomId)}/report`, { headers });
-    if (reportRequests.get(roomId) !== request) return;
+    const response = await fetch(`/api/office/rooms/${encodeURIComponent(room.id)}/report`, { headers });
+    if (reportRequests.get(room.id) !== request) return;
     if (response.status === 401 && needsOfficePin) {
       lockOffice('Masukkan PIN kantor yang benar.');
       return;
     }
     const payload = await response.json();
-    if (response.ok && payload.room === roomId) state = { report: payload };
-    else if (response.status === 401) state = { error: 'Akses laporan memerlukan PIN kantor.' };
-    else if (response.status === 503 && payload.roomReport?.room === roomId
-      && payload.roomReport.status === 'unavailable') {
-      state = { unavailable: true, error: 'Laporan ruang tidak tersedia.' };
-    } else state = { error: 'Laporan ruang tidak dapat dibaca.' };
+    state = response.ok && payload.room === room.id ? { report: payload } : { error: 'Laporan ruang tidak tersedia.' };
   } catch {
     state = { error: 'Backend tidak dapat dihubungi.' };
   }
-  if (reportRequests.get(roomId) !== request) return;
-  if (state.report) reports.set(roomId, state);
-  else reports.delete(roomId);
-  renderReport(roomId, state);
+  if (reportRequests.get(room.id) !== request) return;
+  if (state.report) reports.set(room.id, state);
+  else reports.delete(room.id);
+  renderReport(room, state);
 }
-function showReport(roomId) {
-  const cached = reports.get(roomId);
-  if (cached) renderReport(roomId, cached);
-  else { renderReport(roomId, {}); loadReport(roomId); }
-}
-$('report-btn').addEventListener('click', () => {
-  if (open === 'report') return closeSlot($('report-btn'));
-  setOpen('report');
-  showReport(reportRoom);
-  $('report-close').focus({ preventScroll: true });
-});
-$('report-close').addEventListener('click', () => closeSlot($('report-btn')));
-$('room-chat').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const question = $('room-question').value.trim();
-  const room = reportRoom;
-  if (!question || $('room-chat').hidden || !$('gate').hidden || roomChat) return;
-  resetRoomChat();
-  const turn = new AbortController();
-  roomChat = turn;
-  const submit = $('room-chat').querySelector('button');
-  const status = $('room-chat-status');
-  submit.disabled = true;
-  status.hidden = false;
-  status.textContent = 'Menunggu jawaban…';
-  try {
-    await streamChat('coordinator', [{ role: 'user', content: question }], {
-      room, signal: turn.signal,
-      onText: (_, full) => {
-        if (roomChat !== turn) return;
-        $('room-narration').hidden = false;
-        $('room-narration').textContent = full;
-      },
-      onRoomReport: (event) => {
-        if (roomChat !== turn) return;
-        status.dataset.status = event.status;
-        status.textContent = event.status === 'unavailable' ? 'Laporan ruang tidak tersedia.' : 'Laporan ruang tersedia.';
-      },
-      onReportEvidence: ({ status: availability, report }) => {
-        if (roomChat !== turn || availability !== 'available') return;
-        $('evidence-title').textContent = report.title || 'Laporan ruang';
-        $('evidence-source').textContent = report.source || '';
-        $('evidence-text').textContent = typeof report.report === 'string' ? report.report : '';
-        $('evidence-json').textContent = JSON.stringify(report, null, 2);
-        $('room-evidence').hidden = false;
-      },
-    });
-  } catch (error) {
-    if (roomChat !== turn) return;
-    status.textContent = error.message;
-    if (error.code === 401) {
-      lockOffice('Masukkan PIN kantor yang benar.');
-    }
-  } finally {
-    if (roomChat === turn) {
-      roomChat = null;
-      submit.disabled = false;
-    }
-  }
-});
 
 // ---------- karakter Operations (sudut kanan) ----------
 // Klik karakter, tag namanya, atau tab Operations membuka briefing.
@@ -372,7 +229,7 @@ function openOps() {
   setOpen('ops');
   $('ops-kicker').textContent = OPS_FLOOR.name;
   fillOps(reports.get(OPS_ROOM.id) || {});
-  if (!reports.has(OPS_ROOM.id)) loadReport(OPS_ROOM.id);
+  if (!reports.has(OPS_ROOM.id)) loadReport(OPS_ROOM);
   $('ops-panel').style.setProperty('--c', OPS.color);
   const c = stage?.office.byId.get(OPS.id);
   if (c) { c.wave(); stage.setRing(c, OPS.color); }
@@ -384,9 +241,13 @@ if (OPS) {
   tag.addEventListener('click', openOps);
   $('ops-close').addEventListener('click', () => closeSlot(tag));
   $('ops-report').addEventListener('click', () => {
-    setOpen('report');
-    selectReport(OPS_ROOM.id);
-    $('report-close').focus({ preventScroll: true });
+    selectAgent('coordinator');
+    const input = $('input');
+    if (!input.value.trim()) {
+      input.value = 'Ringkas prioritas Operations & Performance.';
+      input.dispatchEvent(new Event('input'));
+    }
+    input.focus({ preventScroll: true });
   });
   if (!stage) { tag.textContent = OPS.name; tag.classList.add('static'); }
 } else {
@@ -397,7 +258,6 @@ addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('more-menu').hidden) { setMenu(false); $('chips-more').focus(); return; }
   if (open === 'ops') closeSlot($('ops-tag'));
-  else if (open === 'report') closeSlot($('report-btn'));
   else if (open === 'chat') closeSlot();
 });
 
@@ -412,9 +272,8 @@ function lockOffice(message) {
   setCode('');
   reports.clear();
   reportRequests.clear();
-  resetRoomChat();
   showGate(message);
-  for (const { id } of ROOMS) renderReport(id, { error: 'Akses laporan memerlukan PIN kantor.' });
+  for (const room of ROOMS) renderReport(room, { error: 'Akses laporan memerlukan PIN kantor.' });
 }
 $('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -430,8 +289,7 @@ $('gate-form').addEventListener('submit', async (e) => {
     $('gate').hidden = true;
     reports.clear();
     reportRequests.clear();
-    resetRoomChat();
-    for (const r2 of ROOMS) loadReport(r2.id);
+    for (const room of ROOMS) loadReport(room);
   } catch {
     showGate('Backend tidak dapat dihubungi.');
   }
@@ -466,7 +324,7 @@ $('btn-export').addEventListener('click', () => {
   // Tautan lama #lantai-N dialihkan ke tampilan kantor biasa.
   if (/^lantai-\d+$/.test(id)) history.replaceState(null, '', location.pathname + location.search);
   setOpen('');
-  for (const r of ROOMS) loadReport(r.id);
+  for (const room of ROOMS) loadReport(room);
   if (agentById(id)) selectAgent(id);
   fitChips();
   $('loading').classList.add('gone');

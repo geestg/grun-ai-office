@@ -422,6 +422,26 @@ async fn chat(
         });
         return chat_stream(rx);
     }
+    if agent.id == "coordinator"
+        && body.get("taskId").is_none()
+        && let Some(question) = crate::coordinator_report::ReportQuestion::parse(&last.content)
+    {
+        if let Some(response) = state.office_pin_error(&headers).or_else(|| state.daily_error()) {
+            return response;
+        }
+        let (tx, rx) = mpsc::channel(2);
+        tokio::spawn(async move {
+            let events = Some(tx);
+            match tokio::task::spawn_blocking(move || question.answer()).await {
+                Ok(answer) => {
+                    emit(&events, json!({ "t": answer })).await;
+                    emit(&events, json!({ "done": true })).await;
+                }
+                Err(_) => emit(&events, json!({ "error": "Jawaban laporan tidak tersedia." })).await,
+            }
+        });
+        return chat_stream(rx);
+    }
     let mut message = Message::new("ROLE_USER", last.content.clone());
     if let Some(id) = body.get("taskId") {
         let Some(text) = id.as_str().filter(|text| text.chars().count() <= 128) else {
