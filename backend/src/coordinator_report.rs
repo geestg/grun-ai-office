@@ -1,4 +1,8 @@
-use crate::hermes::Room;
+use crate::{
+    hermes::{Room, SalesFixture},
+    sales_production::WITA,
+};
+use chrono::{DateTime, FixedOffset, Utc};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -8,6 +12,7 @@ pub(crate) struct ReportQuestion {
     adr: bool,
     pickup: bool,
     otb: bool,
+    today: bool,
     yesterday: bool,
     last_year: bool,
 }
@@ -37,6 +42,7 @@ impl ReportQuestion {
         let named_sales = mentions(&["sales", "marketing", "pemasaran", "penjualan"]);
         let named_ops = mentions(&["operations", "operasional", "operasi", "ops"]);
         let production = named_sales || mentions(&["produksi", "revenue"]);
+        let today = words.windows(2).any(|words| words == ["hari", "ini"]);
         let yesterday = (mentions(&["kemarin"])
             && (production
                 || (!named_ops
@@ -72,6 +78,7 @@ impl ReportQuestion {
             || otb
             || yesterday
             || last_year
+            || (today && production)
             || mentions(&["revenue", "okupansi", "reservasi"])
             || question.contains("booking pace")
             || question.contains("room nights")
@@ -90,6 +97,7 @@ impl ReportQuestion {
             adr,
             pickup,
             otb,
+            today,
             yesterday,
             last_year,
         })
@@ -100,10 +108,12 @@ impl ReportQuestion {
         let mut answer = String::new();
         if self.sales {
             answer.push_str("## Sales & Marketing (sintetis)\n\n");
-            match fixture_on.then(|| Room::Sales.chat_fixture()) {
-                Some(Ok(report)) => self.sales(&mut answer, text(&report["report"])),
-                _ => answer.push_str("Laporan Sales & Marketing tidak tersedia.\n"),
-            }
+            let report = fixture_on.then(|| Room::sales_fixture().ok()).flatten();
+            self.sales(
+                &mut answer,
+                report.as_ref(),
+                Utc::now().with_timezone(&WITA),
+            );
         }
         if self.operations {
             if self.sales {
@@ -118,12 +128,38 @@ impl ReportQuestion {
         answer
     }
 
-    fn sales(&self, out: &mut String, report: &str) {
+    fn sales(&self, out: &mut String, report: Option<&SalesFixture>, now: DateTime<FixedOffset>) {
+        if self.today {
+            let snapshot_at = report.map(|fixture| fixture.snapshot_at);
+            let today = now.date_naive();
+            if !snapshot_at.is_some_and(|at| at.date_naive() == today && at <= now) {
+                writeln!(
+                    out,
+                    "Data Sales & Marketing hari ini tidak tersedia untuk {today} WITA."
+                )
+                .unwrap();
+                if let Some(at) = snapshot_at {
+                    writeln!(
+                        out,
+                        "Snapshot produksi sintetis bertanggal {} WITA.",
+                        at.date_naive()
+                    )
+                    .unwrap();
+                }
+                return;
+            }
+            out.push_str("Data Marketing hari ini tidak tersedia.\n\n");
+        }
+        let Some(report) = report else {
+            out.push_str("Laporan Sales & Marketing tidak tersedia.\n");
+            return;
+        };
+        let report = text(&report.report["report"]);
         // The fixture joins Sales Marketing and the existing Sales Production report.
         let (marketing, production) = report.split_once("\n## ").unwrap_or((report, ""));
         let summary = self.operations
             || !(self.adr || self.pickup || self.otb || self.yesterday || self.last_year);
-        if summary {
+        if summary && !self.today {
             writeln!(out, "{}\n", marketing.trim()).unwrap();
         }
         if let Some(cutoff) = production
@@ -317,5 +353,42 @@ fn operations(out: &mut String, report: &Value) {
     }
     if let Some(status) = data["rules_status"].as_str() {
         writeln!(out, "\n{status}").unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn today_only_uses_a_snapshot_from_the_current_wita_day_at_or_before_now() {
+        let question =
+            ReportQuestion::parse("Rangkum prioritas Sales & Marketing hari ini").unwrap();
+        let report = Room::sales_fixture().unwrap();
+        for (now, date) in [
+            ("2026-12-17T01:59:59Z", "2026-12-17"),
+            ("2026-12-17T16:00:00Z", "2026-12-18"),
+        ] {
+            let now = DateTime::parse_from_rfc3339(now)
+                .unwrap()
+                .with_timezone(&WITA);
+            let mut answer = String::new();
+            question.sales(&mut answer, Some(&report), now);
+            assert!(answer.contains(&format!(
+                "Data Sales & Marketing hari ini tidak tersedia untuk {date} WITA."
+            )));
+            assert!(answer.contains("Snapshot produksi sintetis bertanggal 2026-12-17 WITA."));
+            assert!(!answer.contains("2 booking"));
+            assert!(!answer.contains("Tayangan organik"));
+        }
+
+        let now = DateTime::parse_from_rfc3339("2026-12-17T02:00:00Z")
+            .unwrap()
+            .with_timezone(&WITA);
+        let mut answer = String::new();
+        question.sales(&mut answer, Some(&report), now);
+        assert!(answer.contains("Produksi: 2 booking"));
+        assert!(answer.contains("Data Marketing hari ini tidak tersedia."));
+        assert!(!answer.contains("Tayangan organik"));
     }
 }

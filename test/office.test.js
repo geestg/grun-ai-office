@@ -131,7 +131,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
       GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: officePin,
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '23',
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '24',
       GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
       GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
       GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
@@ -451,6 +451,11 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     assert.equal((await askCoordinator('Ringkas Sales dan Operations.', auth)).status, 401);
   }
   const callsBeforeReportQuestions = calls.length;
+  const todaysPriorities = await reportAnswer('Rangkum prioritas Sales & Marketing hari ini');
+  assert.match(todaysPriorities, /Data Sales & Marketing hari ini tidak tersedia/);
+  assert.match(todaysPriorities, /Snapshot produksi sintetis.*2026-12-17 WITA/);
+  assert.doesNotMatch(todaysPriorities, /Tayangan organik|\d+ booking|ADR IDR/);
+
   const unavailableOps = await reportAnswer('Bagaimana Operations dan tingkat ulasan?');
   assert.match(unavailableOps, /Tingkat ulasan: tidak tersedia/);
   assert.match(unavailableOps, /Review Database \(sintetis\).*gagal dibaca/);
@@ -466,7 +471,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(salesDetails, /pickup: tidak tersedia/i);
   assert.equal([...salesDetails.matchAll(/^- \d{4}-\d{2}-\d{2} · Kamar OTB /gm)].length, 90);
 
-  const daily = await reportAnswer('Bandingkan produksi hari ini dengan kemarin dan tahun lalu.');
+  const daily = await reportAnswer('Bandingkan produksi snapshot Sales dengan kemarin dan tahun lalu.');
   assert.match(daily, /Pembanding produksi kemarin.*2026-12-16 hingga 10:00 WITA/);
   assert.match(daily, /Produksi: 2 booking.*\nProduksi kemarin: 2 booking \| 3 room nights \| revenue booked IDR 2550000 \| ADR IDR 850000\.00/);
   assert.match(daily, /Produksi tahun lalu: 2 booking \| 4 room nights \| revenue booked IDR 3600000/);

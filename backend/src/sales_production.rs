@@ -6,6 +6,7 @@ use std::{
 };
 
 const FIXTURE: &str = include_str!("../fixtures/sales-production.json");
+pub(crate) const WITA: FixedOffset = FixedOffset::east_opt(8 * 3600).unwrap();
 const OTB_NIGHTS: u64 = 30;
 const SALES_CHANNELS: [&str; 5] = ["Agents & wholesale", "Direct", "Event", "OTA", "Other"];
 
@@ -177,9 +178,9 @@ impl Production {
     }
 }
 
-pub fn fixture_report() -> Result<String, serde_json::Error> {
+pub(crate) fn fixture_report() -> Result<(DateTime<FixedOffset>, String), serde_json::Error> {
     let snapshot: Snapshot = serde_json::from_str(FIXTURE)?;
-    Ok(render(&snapshot))
+    Ok((snapshot.snapshot_at.with_timezone(&WITA), render(&snapshot)))
 }
 
 fn eligible_bookings<'a>(
@@ -254,13 +255,12 @@ fn write_adr_matrix(
 }
 
 fn render(snapshot: &Snapshot) -> String {
-    let wita = FixedOffset::east_opt(8 * 3600).unwrap();
-    let at = snapshot.snapshot_at.with_timezone(&wita);
+    let at = snapshot.snapshot_at.with_timezone(&WITA);
     let date = at.date_naive();
     let last_stay = date + Days::new(OTB_NIGHTS - 1);
     let yesterday_at = at - Days::new(1);
     let last_year_at = at - Days::new(364);
-    let prior = snapshot.prior_snapshot_at.with_timezone(&wita);
+    let prior = snapshot.prior_snapshot_at.with_timezone(&WITA);
     let hours = (at - prior).num_seconds() as f64 / 3600.0;
     let pickup_window = if hours > 0.0 && hours % 24.0 == 0.0 {
         Some(format!("{:.0} hari", hours / 24.0))
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn production_uses_creation_day_wita_snapshot_and_eligible_rows() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         assert!(report.contains(
             "2 booking | 5 room nights | revenue booked IDR 5700000 | ADR IDR 1140000.00"
         ));
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn otb_occupancy_uses_sellable_capacity_for_each_property_and_stay_date() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         let sections = report.split("\n### ").skip(1);
         for (section, (name, result)) in sections.zip([
             ("Uluwatu", "12 | kapasitas jual 20 | tingkat isi 60%"),
@@ -524,7 +524,7 @@ mod tests {
 
     #[test]
     fn otb_schedule_distinguishes_zero_from_missing_data_per_property() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         let (uluwatu, others) = report.split_once("### Canggu").unwrap();
         let (canggu, ubud) = others.split_once("### Ubud").unwrap();
         assert!(
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn last_year_matches_weekday_and_wita_cutoff_for_production() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         assert!(report.contains("tanggal pembuatan booking 2025-12-18 hingga 10:00 WITA"));
         let (uluwatu, canggu_onward) = report.split_once("### Canggu").unwrap();
         assert!(uluwatu.contains(LAST_YEAR_PRODUCTION));
