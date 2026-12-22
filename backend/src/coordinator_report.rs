@@ -15,6 +15,7 @@ pub(crate) struct ReportQuestion {
     otb: bool,
     today: bool,
     pilot_day: bool,
+    v3: bool,
     other_property: bool,
     yesterday: bool,
     last_year: bool,
@@ -50,6 +51,10 @@ impl ReportQuestion {
             && words
                 .windows(3)
                 .any(|words| words == ["2026", "12", "22"] || words == ["22", "desember", "2026"]);
+        let v3 = mentions(&["v3", "funnel"])
+            || ["per jam", "meta ads", "pick up report", "sales by channels"]
+                .iter()
+                .any(|phrase| question.contains(phrase));
         let other_property = mentions(&["canggu", "ubud"]);
         let yesterday = (mentions(&["kemarin"])
             && (production
@@ -108,6 +113,7 @@ impl ReportQuestion {
             otb,
             today,
             pilot_day,
+            v3,
             other_property,
             yesterday,
             last_year,
@@ -123,10 +129,25 @@ impl ReportQuestion {
                 || (source.is_some() && self.today && now.date_naive() == PILOT_DATE);
             if use_pilot && !self.other_property {
                 supabase_sales::answer(&mut answer, source, now);
-                if self.pickup || self.otb {
-                    answer.push_str(
-                        "\nPickup dan OTB: data belum tersedia dari pembacaan produksi harian.\n",
-                    );
+                if self.v3 {
+                    supabase_sales::append_v3(&mut answer, source, now);
+                }
+                for (requested, section) in [
+                    (self.pickup, "Pickup OTB"),
+                    (self.otb, "OTB 30 malam"),
+                    (self.adr, "Matriks ADR properti dan kanal"),
+                    (
+                        self.yesterday || self.last_year,
+                        "Pembanding historis produksi",
+                    ),
+                ] {
+                    if requested {
+                        writeln!(
+                            answer,
+                            "{section} · data belum tersedia dari view produksi harian."
+                        )
+                        .unwrap();
+                    }
                 }
             } else if self.pilot_day {
                 answer.push_str(

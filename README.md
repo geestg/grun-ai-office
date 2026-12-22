@@ -120,6 +120,27 @@ Untuk uji aktual, siapkan akses berikut di Asus.
 
 Simpan nilai aktual dalam file env privat di Asus, misalnya `~/.config/grun-ai-office/supabase-ro.env` dengan mode `0600`. Muat variabel itu ke proses Rust uji lokal pada port terpisah dengan `ACCESS_CODE` privat dan `GRUN_HERMES_FIXTURE=0`. Uji fixture memakai `GRUN_HERMES_FIXTURE=1` dan `GRUN_SUPABASE_RO_MOCK_URL` di loopback dengan nama view yang sama. Jalankan `npm test` untuk menguji jalur fixture. Pembacaan ini mengambil agregat saja dan jawaban dirender di Rust.
 
+### Sales Production v3 di Koordinator
+
+Untuk cakupan pilot, kirim `Tampilkan Sales Production v3 Uluwatu pada 22 Desember 2026 WITA`. Read-only view harian tetap dipakai untuk angka VHP. Jika sudah disetujui dan tersedia, isi `GRUN_SUPABASE_RO_V3_VIEW` dengan nama view agregat kedua pada proyek dan profil baca yang sama. View kedua memakai kunci `property` dan `business_date` yang sama. Setiap bagian membawa `source`, `period_start`, `period_end`, `updated_at`, `is_complete`, dan objek atau daftar `data`. Sumber yang belum terhubung memakai nilai kosong dan tampil sebagai “data belum tersedia”.
+
+- `hourly` memuat booking, room nights dan revenue IDR menurut jam pembuatan booking WITA. `hourly_comparisons` menerima seri pembanding yang cakupannya sudah diizinkan. Produksi VHP dan pemuatan terakhir berasal dari agregat `all_reservation_list` dan `_dlt_loads`.
+- `google_ads` dan `meta_ads` memuat impresi, klik dan belanja IDR. `web` memuat sesi, `whatsapp` memuat chat tamu baru dan pertanyaan kamar, dan `direct_bookings` memuat booking direct. Masing-masing memakai sumber dan waktu pembaruan sendiri.
+- `meta_objectives` memuat jumlah hasil dan belanja IDR untuk `whatsapp_conversations`, `website_forms`, `reservation_submits`, `landing_page_views`, dan `instagram_profile_visits`. Meta memerlukan ekspor harian yang disetujui dengan hasil dan biaya per jenis. Biaya per hasil dihitung di Rust.
+- `pick_up_report` dan `sales_by_channels` memuat kanal, room nights, revenue USD sesuai laporan, serta room nights dengan sarapan untuk Pick Up. Gunakan tab sumber yang disetujui, dengan periode booking MTD untuk Pick Up dan tiga rentang setara untuk pembanding MoM/YoY Sales by Channels. Pemetaan v3 menempatkan WhatsApp, Website, Walk-in, dan Event di Direct, Travel Agent, Wholesaler, dan Affiliate di B2B, serta Booking.com, Agoda, dan Other di OTA.
+
+### Price check Google Hotels di Koordinator
+
+Jalankan pengambilan manual dengan biner Rust dan direktori snapshot privat di luar Git.
+
+```sh
+python3 scripts/google-hotels-capture.py --backend /path/ke/grun-ai-office --directory /path/privat/google-hotels
+```
+
+Pengambilan memeriksa kuota melalui SerpApi, memakai kembali snapshot properti dan tanggal yang sudah diambil hari itu, dan mengikuti rencana Rust untuk Uluwatu, Canggu, dan Ubud. Untuk uji satu tanggal, tambahkan `--property Uluwatu --check-in YYYY-MM-DD`. Kunci dibaca dari `SERPAPI_API_KEY` di lingkungan proses atau file privat `~/.config/grun-ai-office/serpapi.env`. Setelan permintaan adalah 1 kamar, 2 dewasa, 1 malam, IDR, pasar Indonesia dan filter bawaan.
+
+Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Di Koordinator, kirim `/harga-tampil Uluwatu YYYY-MM-DD` untuk melihat harga penjual dari satu snapshot dan `/harga-tampil cakupan` untuk melihat jumlah tanggal dengan harga dari hari WITA itu. Perbandingan memakai harga tampil Situs Resmi dari snapshot yang sama. Untuk pasar Indonesia, `display_price` sudah termasuk pajak dan biaya menurut [dokumentasi SerpApi](https://serpapi.com/blog/serpapi-weekly-changelog-october-19-25-2026/). Rincian pajak eksplisit, jika tersedia, dipakai untuk memeriksa basis tiap penawaran. Status kosong saat acuan atau basis sebanding belum tersedia.
+
 ### Kontrak SSE chat ruang
 
 `POST /api/chat` dengan field `room` menerima PIN di header `X-Access-Code` untuk klien Office yang mengirim room secara eksplisit. Klien Hermes mengirim bearer ruang di header `Authorization` beserta `X-Access-Code` jika PIN aplikasi dikonfigurasi. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.

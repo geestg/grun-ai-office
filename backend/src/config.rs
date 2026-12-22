@@ -15,6 +15,7 @@ pub struct Config {
     pub daily_limit: usize,
     pub task_dir: PathBuf,
     pub(crate) sales_source: Option<SalesSource>,
+    pub(crate) google_hotels_snapshots: Option<PathBuf>,
 }
 
 impl Config {
@@ -75,6 +76,9 @@ impl Config {
             daily_limit: positive("DAILY_MAX_REQUESTS", 300)?,
             task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
             sales_source: SalesSource::from_env()?,
+            google_hotels_snapshots: env::var_os("GRUN_GOOGLE_HOTELS_SNAPSHOTS")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
         })
     }
     pub fn luna_configured(&self) -> bool {

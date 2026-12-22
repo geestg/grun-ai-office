@@ -25,10 +25,19 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
   };
   let rows = [row];
   let status = 200;
+  const section = (source, data) => ({ source, data, period_start: row.business_date,
+    period_end: row.business_date, updated_at: row.last_loaded_at, is_complete: false });
+  const v3 = { property: row.property, business_date: row.business_date,
+    hourly: section('VHP fixture', [{ hour: 8, bookings: 1, room_nights: 2, revenue_booked_idr: 950000 }]),
+    web: section('GA fixture', { sessions: 23 }),
+    meta_objectives: section('Meta fixture', [{ objective: 'website_forms', results: 0, spend_idr: 10 }]),
+    pick_up_report: section('Workbook fixture', [{ channel: 'Website', room_nights: 2, revenue_usd: 100 }]),
+    sales_by_channels: [section('Workbook fixture', [{ channel: 'Direct', room_nights: 1, revenue_usd: 50 }])],
+  };
   const mock = http.createServer((req, res) => {
     calls.push({ method: req.method, url: req.url, hasCredentials: Boolean(req.headers.apikey || req.headers.authorization) });
     res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(rows));
+    res.end(JSON.stringify(req.url.startsWith("/rest/v1/sales_production_v3_ro?") ? [v3] : rows));
   });
   const mockPort = await listen(mock);
   t.after(() => { mock.closeAllConnections(); return new Promise((done) => mock.close(done)); });
@@ -48,6 +57,7 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
       PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory,
       GRUN_HERMES_FIXTURE: '1', GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${mockPort}`,
       GRUN_SUPABASE_RO_VIEW: 'sales_production_daily_ro',
+      GRUN_SUPABASE_RO_V3_VIEW: 'sales_production_v3_ro',
     },
     stdio: 'ignore',
   });
@@ -102,6 +112,19 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
 
   assert.match(await answer('Tampilkan produksi Sales Canggu pada 2026-12-22.'), /belum tersedia/);
   assert.equal(calls.length, 1);
+  const brief = await answer('Tampilkan Sales Production v3 Uluwatu untuk 22 Desember 2026 WITA.');
+  assert.match(brief, /VHP fixture.*2026-12-22.*08:20:00 WITA/);
+  assert.match(brief, /\| 08:00 \| 1 \| 2 \| 950000 \| 475000\.00/);
+  assert.match(brief, /Google Ads · data belum tersedia/);
+  assert.match(brief, /Sesi web · 23 · GA fixture/);
+  assert.match(brief, /Formulir web dikirim \| 0 \| 10 \| data belum tersedia/);
+  assert.match(brief, /\| Website \| Direct \| 2 \| 100\.00/);
+  assert.match(brief, /\| Direct \| Direct \| 1 \| 50\.00/);
+  assert.equal(calls.length, 3);
+  const expanded = new URL(calls[2].url, base);
+  assert.equal(expanded.pathname, '/rest/v1/sales_production_v3_ro');
+  assert.equal(expanded.searchParams.get('property'), 'eq.GRÜN Uluwatu');
+  assert.equal(expanded.searchParams.get('business_date'), 'eq.2026-12-22');
   rows = [];
   assert.match(await answer(), /Sales Production: data belum tersedia/);
   rows = [{ ...row, bookings: null, room_nights: null, revenue_booked_idr: null, last_loaded_at: null }];

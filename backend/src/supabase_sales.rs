@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use reqwest::Url;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     env,
     fmt::Write as _,
@@ -21,13 +21,20 @@ const COLUMNS: &str =
 
 pub(crate) struct SalesSource {
     endpoint: Url,
+    v3_endpoint: Option<Url>,
     credentials: Option<(String, String)>,
 }
 
 #[derive(Deserialize)]
-struct DailySales {
+struct Scope<T> {
     property: String,
     business_date: NaiveDate,
+    #[serde(flatten)]
+    data: T,
+}
+
+#[derive(Deserialize)]
+struct DailySales {
     bookings: Option<u64>,
     room_nights: Option<u64>,
     revenue_booked_idr: Option<u64>,
@@ -66,14 +73,14 @@ impl SalesSource {
         let view = setting("GRUN_SUPABASE_RO_VIEW");
         let key = setting(KEY_ENV);
         let token = setting(TOKEN_ENV);
-        match (mock, base, view, key, token) {
-            (None, None, None, None, None) => Ok(None),
+        let mut source = match (mock, base, view, key, token) {
+            (None, None, None, None, None) => None,
             (Some(base), None, Some(view), None, None) => {
                 ensure!(
                     crate::hermes::fixture_enabled(),
                     "Mock Supabase RO memerlukan mode fixture."
                 );
-                Ok(Some(Self::new(&base, &view, None)?))
+                Some(Self::new(&base, &view, None)?)
             }
             (None, Some(base), Some(view), Some(key), Some(token)) => {
                 ensure!(
@@ -86,23 +93,24 @@ impl SalesSource {
                     !crate::hermes::fixture_enabled(),
                     "Pilih mode fixture atau Supabase RO."
                 );
-                Ok(Some(Self::new(&base, &view, Some((key, token)))?))
+                Some(Self::new(&base, &view, Some((key, token)))?)
             }
             _ => {
                 bail!("Konfigurasi Supabase RO belum lengkap atau mencampur mock dan akses aktual.")
             }
+        };
+        if let Some(view) = setting("GRUN_SUPABASE_RO_V3_VIEW") {
+            let source = source
+                .as_mut()
+                .context("View v3 memerlukan profil Supabase RO.")?;
+            let mut endpoint = source.endpoint.clone();
+            configure_view(&mut endpoint, &view, crate::sales_v3::COLUMNS)?;
+            source.v3_endpoint = Some(endpoint);
         }
+        Ok(source)
     }
 
     fn new(base: &str, view: &str, credentials: Option<(String, String)>) -> Result<Self> {
-        ensure!(
-            view.starts_with(|c: char| c.is_ascii_lowercase())
-                && view
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-                && !matches!(view, "all_reservation_list" | "_dlt_loads"),
-            "Nama view agregat Supabase RO tidak valid."
-        );
         let mut endpoint = Url::parse(base).context("URL Supabase RO tidak valid.")?;
         let allowed_host = match (
             credentials.is_some(),
@@ -124,20 +132,15 @@ impl SalesSource {
                 && endpoint.password().is_none(),
             "Gunakan URL dasar HTTPS proyek Supabase atau URL mock HTTP loopback."
         );
-        endpoint.set_path(&format!("/rest/v1/{view}"));
-        endpoint
-            .query_pairs_mut()
-            .append_pair("select", COLUMNS)
-            .append_pair("property", &format!("eq.{PROPERTY}"))
-            .append_pair("business_date", &format!("eq.{PILOT_DATE}"))
-            .append_pair("limit", "2");
+        configure_view(&mut endpoint, view, COLUMNS)?;
         Ok(Self {
             endpoint,
+            v3_endpoint: None,
             credentials,
         })
     }
 
-    fn read(&self) -> Result<Option<DailySales>> {
+    fn read<T: DeserializeOwned>(&self, endpoint: &Url) -> Result<Option<T>> {
         let mut child = Command::new("curl")
             .args([
                 "--disable",
@@ -169,7 +172,7 @@ impl SalesSource {
             .context("curl tidak tersedia untuk Supabase RO.")?;
         let sent = (|| -> std::io::Result<()> {
             let mut stdin = child.stdin.take().expect("stdin curl dibuat dengan pipe");
-            writeln!(stdin, "url = \"{}\"", self.endpoint)?;
+            writeln!(stdin, "url = \"{endpoint}\"")?;
             if let Some((key, token)) = &self.credentials {
                 writeln!(stdin, "header = \"apikey: {key}\"")?;
                 writeln!(stdin, "header = \"Authorization: Bearer {token}\"")?;
@@ -185,7 +188,7 @@ impl SalesSource {
             "Permintaan Supabase RO gagal (curl {}).",
             received.status.code().unwrap_or(-1)
         );
-        let mut rows: Vec<DailySales> = serde_json::from_slice(&received.stdout).map_err(|_| {
+        let mut rows: Vec<Scope<T>> = serde_json::from_slice(&received.stdout).map_err(|_| {
             anyhow::anyhow!("Respons view Supabase RO tidak sesuai kontrak agregat.")
         })?;
         match rows.len() {
@@ -196,13 +199,55 @@ impl SalesSource {
                     row.property == PROPERTY && row.business_date == PILOT_DATE,
                     "Respons view Supabase RO di luar cakupan pilot."
                 );
-                Ok(Some(row))
+                Ok(Some(row.data))
             }
             _ => {
                 bail!("View Supabase RO menghasilkan lebih dari satu agregat untuk cakupan pilot.")
             }
         }
     }
+}
+
+fn configure_view(endpoint: &mut Url, view: &str, columns: &str) -> Result<()> {
+    ensure!(
+        view.starts_with(|c: char| c.is_ascii_lowercase())
+            && view
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            && !matches!(view, "all_reservation_list" | "_dlt_loads"),
+        "Nama view agregat Supabase RO tidak valid."
+    );
+    endpoint.set_query(None);
+    endpoint.set_path(&format!("/rest/v1/{view}"));
+    endpoint
+        .query_pairs_mut()
+        .append_pair("select", columns)
+        .append_pair("property", &format!("eq.{PROPERTY}"))
+        .append_pair("business_date", &format!("eq.{PILOT_DATE}"))
+        .append_pair("limit", "2");
+    Ok(())
+}
+
+pub(crate) fn append_v3(
+    out: &mut String,
+    source: Option<&SalesSource>,
+    now: DateTime<FixedOffset>,
+) {
+    let data = source
+        .and_then(|source| {
+            source
+                .v3_endpoint
+                .as_ref()
+                .map(|endpoint| (source, endpoint))
+        })
+        .and_then(|(source, endpoint)| match source.read(endpoint) {
+            Ok(data) => data,
+            Err(error) => {
+                eprintln!("{error}");
+                None
+            }
+        });
+    crate::sales_v3::render(out, data.as_ref(), now);
 }
 
 fn count(value: Option<u64>) -> String {
@@ -220,7 +265,10 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
         "## Sales Production · {PROPERTY}{synthetic}\n\nTanggal bisnis {PILOT_DATE} WITA.\n"
     )
     .unwrap();
-    let row = match source.map(SalesSource::read).transpose() {
+    let row = match source
+        .map(|source| source.read::<DailySales>(&source.endpoint))
+        .transpose()
+    {
         Ok(row) => row.flatten(),
         Err(error) => {
             eprintln!("{error}");
@@ -235,7 +283,16 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
         .unwrap();
         return;
     };
+    if !synthetic.is_empty() {
+        out.push_str("Sumber fixture sintetis.\n\n");
+    } else {
+        out.push_str("Sumber agregat VHP via Supabase grun-resorts.\n\n");
+    }
     let loaded = row.last_loaded_at.filter(|&loaded| loaded <= now);
+    if synthetic.is_empty() && loaded.is_none() {
+        out.push_str("Metrik produksi dan waktu pemuatan terakhir: data belum tersedia.\n");
+        return;
+    }
     if !row.is_complete
         || now.date_naive() <= PILOT_DATE
         || loaded.is_none_or(|at| at.with_timezone(&WITA).date_naive() < PILOT_DATE)

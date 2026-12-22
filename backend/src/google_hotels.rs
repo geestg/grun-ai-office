@@ -2,10 +2,10 @@ use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate, Weekday};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
 const LABEL: &str = "Perbandingan harga tampil Google Hotels";
-const PROPERTIES: [&str; 3] = ["Uluwatu", "Canggu", "Ubud"];
+pub(crate) const PROPERTIES: [&str; 3] = ["Uluwatu", "Canggu", "Ubud"];
 
 #[derive(Deserialize)]
 pub struct Snapshot {
@@ -15,7 +15,7 @@ pub struct Snapshot {
     response: Value,
 }
 
-fn wita() -> FixedOffset {
+pub(crate) fn wita() -> FixedOffset {
     FixedOffset::east_opt(8 * 3600).unwrap()
 }
 
@@ -53,6 +53,7 @@ struct Quote {
     currency: String,
     taxes: &'static str,
     basis: &'static str,
+    displayed: bool,
 }
 
 fn displayed_currency(text: &str) -> Option<&str> {
@@ -102,6 +103,8 @@ fn quotes(offer: &Value, currency: &str) -> Vec<Quote> {
                     currency,
                     taxes,
                     basis,
+                    displayed: suffix == "display_price"
+                        && price(rate, "extracted_display_price").is_some(),
                 });
             }
         }
@@ -217,17 +220,18 @@ fn comparison(offer: &Offer, official: &BTreeMap<&str, &Quote>) -> Option<Value>
     None
 }
 
-fn report(snapshot: &Snapshot) -> Result<Value> {
+fn report(snapshot: &Snapshot, synthetic: bool) -> Result<Value> {
     ensure!(
         PROPERTIES.contains(&snapshot.property.as_str()),
         "Properti tidak didukung"
     );
-    let response = &snapshot.response;
+    let raw = &snapshot.response;
+    let response = raw.get("property_details").unwrap_or(raw);
     ensure!(
-        response["search_metadata"]["status"] == "Success" && response.get("error").is_none(),
+        raw["search_metadata"]["status"] == "Success" && raw.get("error").is_none(),
         "Snapshot SerpApi gagal"
     );
-    let parameters = &response["search_parameters"];
+    let parameters = &raw["search_parameters"];
     let check_in = snapshot.check_in.to_string();
     let check_out = snapshot
         .check_in
@@ -249,6 +253,30 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
                 || parameters["children"] == "0"),
         "Parameter snapshot tidak sesuai"
     );
+    let updated = if synthetic {
+        snapshot.fetched_at
+    } else {
+        let hotel = field(response, "name").context("Identitas hotel tidak tersedia")?;
+        let normalized = hotel.to_lowercase().replace('ü', "u");
+        let property = snapshot.property.to_ascii_lowercase();
+        ensure!(
+            normalized == format!("grun {property}")
+                || normalized == format!("grun resort {property}")
+                || matches!(
+                    (property.as_str(), normalized.as_str()),
+                    ("canggu", "grun canggu garden - treehouse boutique")
+                        | ("ubud", "grun ubud - treehouse studio")
+                ),
+            "Identitas hotel berbeda dari properti yang diminta"
+        );
+        let metadata = &raw["search_metadata"];
+        DateTime::parse_from_rfc3339(
+            field(metadata, "processed_at")
+                .or_else(|| field(metadata, "created_at"))
+                .context("Waktu pembaruan Google Hotels tidak tersedia")?,
+        )
+        .context("Waktu pembaruan Google Hotels tidak valid")?
+    };
     let mut offers = Vec::new();
     for seller in entries(&response["featured_prices"]).chain(entries(&response["prices"])) {
         if entries(&seller["rooms"]).next().is_none() {
@@ -266,6 +294,11 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
         if !quotes(seller, field(seller, "currency").unwrap_or("IDR")).is_empty() {
             add_offer(&mut offers, seller, &Value::Null, seller);
         }
+    }
+    if !synthetic {
+        return Ok(display_report(
+            snapshot, updated, check_in, check_out, &offers,
+        ));
     }
     let (official, official_price_conflict) = official_prices(&offers);
     let has_official = offers
@@ -299,13 +332,218 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
         "synthetic": true, "property": snapshot.property, "check_in": check_in, "check_out": check_out,
         "nights": 1, "rooms": 1, "adults": 2, "children": 0, "currency": "IDR", "market": "ID",
         "fetched_at_wita": snapshot.fetched_at.with_timezone(&wita()).to_rfc3339(),
-        "source": "Google Hotels via SerpApi", "snapshot_id": response["search_metadata"]["id"],
+        "source": "Google Hotels via SerpApi", "snapshot_id": raw["search_metadata"]["id"],
         "official_price_conflict": official_price_conflict, "offers": listings,
     }))
 }
 
+fn shown(offer: &Offer) -> Option<Quote> {
+    let displayed = offer
+        .prices
+        .iter()
+        .find(|price| price.displayed)
+        .or_else(|| offer.prices.first())?;
+    let mut result = displayed.clone();
+    if displayed.displayed {
+        let explicit = offer.prices.iter().filter(|price| {
+            price.taxes != "unknown"
+                && price.basis == displayed.basis
+                && price.currency == displayed.currency
+        });
+        if let Some(known) = explicit
+            .clone()
+            .find(|price| price.amount == displayed.amount)
+        {
+            result.taxes = known.taxes;
+        } else if explicit.count() == 0 && displayed.currency == "IDR" {
+            // This path is only used for validated gl=id snapshots. SerpApi documents display_price as tax-inclusive in this market.
+            result.taxes = "included";
+        }
+    }
+    Some(result)
+}
+
+fn display_report(
+    snapshot: &Snapshot,
+    updated: DateTime<FixedOffset>,
+    check_in: String,
+    check_out: String,
+    offers: &[Offer],
+) -> Value {
+    let mut visible = Vec::<(&Offer, Quote)>::new();
+    for offer in offers {
+        let Some(quote) = shown(offer) else { continue };
+        if !visible.iter().any(|(existing, price)| {
+            existing.seller.eq_ignore_ascii_case(&offer.seller)
+                && existing.official == offer.official
+                && *price == quote
+                && ["room", "rate_id", "rate_plan_id"]
+                    .iter()
+                    .all(|key| existing.conditions.get(key) == offer.conditions.get(key))
+                && existing.conditions.as_object().is_some_and(|terms| {
+                    terms.iter().all(|(key, value)| {
+                        offer.conditions.get(key).is_none_or(|other| other == value)
+                    })
+                })
+        }) {
+            visible.push((offer, quote));
+        }
+    }
+    // Prefer the seller's own displayed summary where a seller also has room-rate detail.
+    let is_summary = |offer: &Offer| offer.conditions.get("room").is_none();
+    let official_summary = visible
+        .iter()
+        .any(|(offer, _)| offer.official && is_summary(offer));
+    let mut official = visible
+        .iter()
+        .filter(|(offer, _)| offer.official && (!official_summary || is_summary(offer)))
+        .map(|(_, quote)| quote);
+    let reference = official
+        .next()
+        .filter(|quote| {
+            official.all(|other| {
+                other.amount == quote.amount
+                    && other.currency == quote.currency
+                    && other.taxes == quote.taxes
+            })
+        })
+        .cloned();
+    let listings: Vec<_> = visible.into_iter().map(|(offer, price)| {
+        let comparison = reference.as_ref().filter(|reference| !offer.official && comparable(&price, reference))
+            .map(|reference| {
+                let (status, difference_pct) = crate::parity::classify(price.amount, reference.amount);
+                json!({
+                    "difference_idr": (price.amount as i128 - reference.amount as i128) as f64 / 100.0,
+                    "difference_pct": difference_pct, "status": status,
+                })
+            });
+        json!({"seller": offer.seller, "official": offer.official, "conditions": offer.conditions,
+            "amount": price.amount as f64 / 100.0, "currency": price.currency, "comparison": comparison})
+    }).collect();
+    json!({
+        "title": LABEL, "synthetic": false, "property": snapshot.property,
+        "check_in": check_in, "check_out": check_out,
+        "checked_at_wita": updated.with_timezone(&wita()).to_rfc3339(),
+        "snapshot_id": snapshot.response["search_metadata"]["id"],
+        "offers": listings,
+    })
+}
+
+pub(crate) fn captured(directory: &Path, property: &str, check_in: NaiveDate) -> Result<Value> {
+    let path = directory.join(format!("{property}-{check_in}.json"));
+    let snapshot: Snapshot = serde_json::from_reader(fs::File::open(path)?)?;
+    ensure!(
+        snapshot.property == property && snapshot.check_in == check_in,
+        "Cakupan snapshot berbeda"
+    );
+    report(&snapshot, false)
+}
+
+pub(crate) fn coordinator(request: &str, directory: Option<&Path>, today: NaiveDate) -> String {
+    let args: Vec<_> = request.split_whitespace().skip(1).collect();
+    if args == ["cakupan"] {
+        let dates: Vec<_> = dates(today).collect();
+        let last = dates.last().unwrap_or(&today);
+        let checked_at = chrono::Utc::now()
+            .with_timezone(&wita())
+            .format("%Y-%m-%d %H:%M:%S WITA");
+        let mut answer = format!(
+            "## Cakupan price check Google Hotels\n\nPeriode inap {today}–{last} WITA · pemeriksaan cakupan {checked_at}.\n"
+        );
+        for property in PROPERTIES {
+            let count = directory.map_or(0, |dir| {
+                dates
+                    .iter()
+                    .filter(|&&date| {
+                        captured(dir, property, date).is_ok_and(|result| {
+                            result["checked_at_wita"]
+                                .as_str()
+                                .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                                .is_some_and(|at| at.date_naive() == today)
+                                && result["offers"]
+                                    .as_array()
+                                    .is_some_and(|offers| !offers.is_empty())
+                        })
+                    })
+                    .count()
+            });
+            writeln!(
+                answer,
+                "- {property} · {count}/{} tanggal memiliki snapshot berisi harga dari hari ini.",
+                dates.len()
+            )
+            .unwrap();
+        }
+        return answer;
+    }
+    let [property, date] = args.as_slice() else {
+        return "Gunakan /harga-tampil Uluwatu YYYY-MM-DD atau /harga-tampil cakupan.".into();
+    };
+    let Some(property) = PROPERTIES
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(property))
+        .copied()
+    else {
+        return "Properti yang tersedia untuk price check adalah Uluwatu, Canggu, dan Ubud.".into();
+    };
+    let Ok(date) = date.parse::<NaiveDate>() else {
+        return "Gunakan tanggal inap YYYY-MM-DD.".into();
+    };
+    let unavailable = || {
+        format!("Google Hotels via SerpApi · {property} · inap {date} WITA · data belum tersedia.")
+    };
+    let Some(report) = directory.and_then(|directory| captured(directory, property, date).ok())
+    else {
+        return unavailable();
+    };
+    let Some(offers) = report["offers"]
+        .as_array()
+        .filter(|offers| !offers.is_empty())
+    else {
+        return unavailable();
+    };
+    let mut out = format!(
+        "## {LABEL} · {property}\n\nSumber Google Hotels via SerpApi · inap {date}–{} WITA · pembaruan {} · snapshot {}.\n\n1 kamar · 2 dewasa · 1 malam · IDR · filter bawaan.\n\n| Penjual | Harga tampil | Selisih Rp | Selisih % | Status |\n| --- | --- | --- | --- | --- |\n",
+        field(&report, "check_out").unwrap_or(""),
+        field(&report, "checked_at_wita").unwrap_or(""),
+        field(&report, "snapshot_id").unwrap_or(""),
+    );
+    for offer in offers {
+        let seller = field(offer, "seller")
+            .unwrap_or("")
+            .replace(['\n', '\r'], " ")
+            .replace('|', "\\|");
+        let seller = if offer["official"] == true {
+            format!("{seller} (Situs Resmi)")
+        } else {
+            seller
+        };
+        let seller = field(&offer["conditions"], "room").map_or(seller.clone(), |room| {
+            let room = room.replace(['\n', '\r'], " ").replace('|', "\\|");
+            format!("{} · {room}", seller)
+        });
+        let amount = offer["amount"].as_f64().unwrap_or_default();
+        let currency = field(offer, "currency").unwrap_or("IDR");
+        let comparison = &offer["comparison"];
+        let delta = comparison["difference_idr"]
+            .as_f64()
+            .map_or(String::new(), |n| format!("{n:+.2}"));
+        let percent = comparison["difference_pct"]
+            .as_f64()
+            .map_or(String::new(), |n| format!("{n:+.2}%"));
+        let status = field(comparison, "status").unwrap_or("");
+        writeln!(
+            out,
+            "| {seller} | {currency} {amount:.2} | {delta} | {percent} | {status} |"
+        )
+        .unwrap();
+    }
+    out.push_str("\nSelisih dan status tersedia bila ada harga Situs Resmi yang sebanding, dengan basis pajak dan biaya terkonfirmasi.");
+    out
+}
+
 pub fn replay(input: &str) -> Result<Value> {
-    report(&serde_json::from_str(input)?)
+    report(&serde_json::from_str(input)?, true)
 }
 
 pub fn plan(start: NaiveDate) -> Value {
@@ -322,8 +560,51 @@ mod tests {
     }
 
     #[test]
+    fn compares_only_the_displayed_price_and_deduplicates_promotional_copy() {
+        let mut snapshot = fixture();
+        snapshot.response["name"] = json!("Grün Uluwatu");
+        snapshot.response["search_metadata"]["processed_at"] = json!("2026-12-22T06:00:00Z");
+        let offer = |seller, displayed, after: Option<u64>, before: Option<u64>| {
+            json!({
+                "source": seller, "total_rate": {
+                    "extracted_display_price": displayed, "extracted_after_taxes_fees": after,
+                    "extracted_before_taxes_fees": before,
+                }
+            })
+        };
+        let mut official = offer("Grün Uluwatu", 1000000, Some(1000000), Some(900000));
+        official["official"] = json!(true);
+        let edge = offer("Ambang", 980000, Some(980000), Some(850000));
+        let mut promoted = edge.clone();
+        promoted["benefits"] = json!("Teks promosi penjual");
+        snapshot.response["featured_prices"] = json!([promoted]);
+        snapshot.response["prices"] = json!([
+            official,
+            edge,
+            offer("Bawah", 979999, Some(979999), Some(850000)),
+            offer("Atas", 1020001, Some(1020001), Some(900000)),
+            offer("Pajak berbeda", 950000, Some(1045000), Some(950000)),
+            {"source": "Basis tak diketahui", "total_rate": {"extracted_lowest": 950000}},
+            offer("Basis pasar ID", 1005000, None, None),
+        ]);
+        let report = report(&snapshot, false).unwrap();
+        let offers = report["offers"].as_array().unwrap();
+        assert_eq!(offers.len(), 7);
+        let find = |seller| offers.iter().find(|row| row["seller"] == seller).unwrap();
+        assert_eq!(find("Ambang")["comparison"]["status"], "Parity");
+        assert_eq!(find("Ambang")["comparison"]["difference_idr"], -20000.0);
+        assert_eq!(find("Bawah")["comparison"]["status"], "Undercut");
+        assert_eq!(find("Atas")["comparison"]["status"], "Website unggul");
+        assert!(find("Basis tak diketahui")["comparison"].is_null());
+        assert_eq!(find("Basis pasar ID")["comparison"]["status"], "Parity");
+        assert_eq!(find("Pajak berbeda")["amount"], 950000.0);
+        // A seller's displayed pre-tax amount cannot use the official after-tax reference.
+        assert!(find("Pajak berbeda")["comparison"].is_null());
+    }
+
+    #[test]
     fn deduplicates_sections_but_keeps_distinct_rates_and_exact_boundaries() {
-        let result = report(&fixture()).unwrap();
+        let result = report(&fixture(), true).unwrap();
         let offers = result["offers"].as_array().unwrap();
         let find = |seller: &str| offers.iter().find(|o| o["seller"] == seller).unwrap();
         assert_eq!(offers.len(), 10);
@@ -375,14 +656,14 @@ mod tests {
             .push(json!({
                 "source": "Display only", "total_rate": {"extracted_display_price":950000}
             }));
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         for offer in entries(&result["offers"]) {
             assert!(!offer["prices"].as_array().unwrap().is_empty());
             assert!(offer["comparison"].is_null());
             assert_eq!(offer["reason"], "Pembanding Situs Resmi tidak tersedia");
         }
         snapshot.response["search_parameters"]["adults"] = json!(3);
-        assert!(report(&snapshot).is_err());
+        assert!(report(&snapshot, true).is_err());
     }
 
     #[test]
@@ -394,7 +675,7 @@ mod tests {
                 "total_rate": {"extracted_after_taxes_fees": 100}
             }]}]
         }]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let offer = entries(&result["offers"])
             .find(|offer| offer["seller"] == "USD seller")
             .unwrap();
@@ -408,13 +689,13 @@ mod tests {
         let mut snapshot = fixture();
         snapshot.response["featured_prices"][0]["rate_per_night"] =
             json!({"extracted_before_taxes_fees": 900_000});
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], false);
         assert_eq!(result["offers"][1]["comparison"]["status"], "Parity");
 
         snapshot.response["featured_prices"][0]["rate_per_night"]["extracted_after_taxes_fees"] =
             json!(900_000);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], true);
         let official = &result["offers"][0];
         assert_eq!(official["price_conflict"], true);
@@ -434,7 +715,7 @@ mod tests {
             {"name": "Cabin", "rates": [{"free_cancellation": true}]},
             {"name": "Villa"}
         ]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let official = entries(&result["offers"])
             .filter(|offer| offer["official"] == true)
             .collect::<Vec<_>>();
@@ -452,7 +733,7 @@ mod tests {
 
         snapshot.response["featured_prices"][0]["total_rate"] =
             json!({"extracted_before_taxes_fees": 1_000_000});
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let booking = entries(&result["offers"])
             .find(|offer| offer["seller"] == "Booking.com")
             .unwrap();
@@ -469,7 +750,7 @@ mod tests {
                 "source": "Situs Resmi",
                 "total_rate": { "extracted_after_taxes_fees": 995_000 }
             }));
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], true);
         assert_eq!(
             entries(&result["offers"])
@@ -491,7 +772,7 @@ mod tests {
                 "rates": [{ "total_rate": { "extracted_after_taxes_fees": 990_000 } }]
             }]
         }]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let partner = entries(&result["offers"])
             .filter(|offer| offer["seller"] == "Hotel Partner")
             .collect::<Vec<_>>();

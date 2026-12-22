@@ -422,18 +422,29 @@ async fn chat(
         });
         return chat_stream(rx);
     }
-    if agent.id == "coordinator"
-        && body.get("taskId").is_none()
-        && let Some(question) = crate::coordinator_report::ReportQuestion::parse(&last.content)
-    {
+    let price_check = last.content.split_whitespace().next() == Some("/harga-tampil");
+    let question = if !price_check && agent.id == "coordinator" && body.get("taskId").is_none() {
+        crate::coordinator_report::ReportQuestion::parse(&last.content)
+    } else {
+        None
+    };
+    if agent.id == "coordinator" && body.get("taskId").is_none() && (price_check || question.is_some()) {
         if let Some(response) = state.office_pin_error(&headers).or_else(|| state.daily_error()) {
             return response;
         }
         let config = state.config.clone();
+        let content = last.content.clone();
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
             let events = Some(tx);
-            match tokio::task::spawn_blocking(move || question.answer(config.sales_source.as_ref())).await {
+            match tokio::task::spawn_blocking(move || match question {
+                Some(question) => question.answer(config.sales_source.as_ref()),
+                None => crate::google_hotels::coordinator(
+                    &content,
+                    config.google_hotels_snapshots.as_deref(),
+                    Utc::now().with_timezone(&crate::google_hotels::wita()).date_naive(),
+                ),
+            }).await {
                 Ok(answer) => {
                     emit(&events, json!({ "t": answer })).await;
                     emit(&events, json!({ "done": true })).await;
