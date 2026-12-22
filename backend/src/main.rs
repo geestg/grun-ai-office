@@ -13,6 +13,7 @@ mod roster;
 mod runtime;
 mod sales_production;
 mod store;
+mod supabase_sales;
 
 use anyhow::{Context, Result};
 use std::net::{Ipv4Addr, SocketAddr};

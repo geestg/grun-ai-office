@@ -1,3 +1,4 @@
+use crate::supabase_sales::SalesSource;
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use std::{collections::HashSet, env, path::PathBuf};
@@ -13,6 +14,7 @@ pub struct Config {
     pub rate_limit: usize,
     pub daily_limit: usize,
     pub task_dir: PathBuf,
+    pub(crate) sales_source: Option<SalesSource>,
 }
 
 impl Config {
@@ -72,6 +74,7 @@ impl Config {
             rate_limit: positive("RATE_PER_MINUTE", 15)?,
             daily_limit: positive("DAILY_MAX_REQUESTS", 300)?,
             task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
+            sales_source: SalesSource::from_env()?,
         })
     }
     pub fn luna_configured(&self) -> bool {

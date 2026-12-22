@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server.address().port;
+}
+
+test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', async (t) => {
+  const calls = [];
+  const row = {
+    property: 'GRÜN Uluwatu', business_date: '2026-12-22', bookings: 2,
+    room_nights: 5, revenue_booked_idr: 5700000, last_loaded_at: '2026-12-22T00:20:00Z',
+    is_complete: false,
+  };
+  let rows = [row];
+  let status = 200;
+  const mock = http.createServer((req, res) => {
+    calls.push({ method: req.method, url: req.url, hasCredentials: Boolean(req.headers.apikey || req.headers.authorization) });
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(rows));
+  });
+  const mockPort = await listen(mock);
+  t.after(() => { mock.closeAllConnections(); return new Promise((done) => mock.close(done)); });
+  const probe = http.createServer();
+  const port = await listen(probe);
+  await new Promise((done) => probe.close(done));
+
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const directory = await mkdtemp(resolve(tmpdir(), 'grun-supabase-ro-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const pin = String(randomInt(1000, 10000));
+  const binary = resolve(root, process.env.CARGO_TARGET_DIR || 'backend/target', 'debug',
+    process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office');
+  const child = spawn(binary, [], {
+    cwd: directory,
+    env: {
+      PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory,
+      GRUN_HERMES_FIXTURE: '1', GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${mockPort}`,
+      GRUN_SUPABASE_RO_VIEW: 'sales_production_daily_ro',
+    },
+    stdio: 'ignore',
+  });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await once(child, 'exit');
+    }
+  });
+  const base = `http://127.0.0.1:${port}`;
+  t.diagnostic(`Backend fixture di :${port}; mock Supabase RO di :${mockPort}.`);
+  let config;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    config = await fetch(base + '/api/config').then((response) => response.json(), () => null);
+    if (config || child.exitCode !== null) break;
+    await delay(50);
+  }
+  assert.equal(config?.needsCode, true);
+  assert.equal(config?.configured, false, 'uji ini tidak memakai model');
+  const prompt = 'Tampilkan Sales Production GRÜN Uluwatu pada 22 Desember 2026 WITA.';
+  const ask = (content, auth = true) => fetch(base + '/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(auth ? { 'X-Access-Code': pin } : {}) },
+    body: JSON.stringify({ agentId: 'coordinator', messages: [{ role: 'user', content }] }),
+  });
+  const answer = async (content = prompt) => {
+    const response = await ask(content);
+    assert.equal(response.status, 200);
+    const events = (await response.text()).split('\n').filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)));
+    assert.deepEqual(events.at(-1), { done: true });
+    return events.map((event) => event.t ?? '').join('');
+  };
+
+  assert.equal((await ask(prompt, false)).status, 401);
+  assert.equal(calls.length, 0);
+  const output = await answer();
+  assert.match(output, /GRÜN Uluwatu \(sintetis\)/);
+  assert.match(output, /2026-12-22 WITA/);
+  assert.match(output, /Status: parsial/);
+  assert.match(output, /Booking: 2\n- Room nights: 5\n- Revenue booked: IDR 5700000\n- ADR: IDR 1140000\.00/);
+  assert.match(output, /Waktu pemuatan terakhir: 2026-12-22 08:20:00 WITA/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].hasCredentials, false);
+  const url = new URL(calls[0].url, base);
+  assert.equal(url.pathname, '/rest/v1/sales_production_daily_ro');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    select: 'property,business_date,bookings,room_nights,revenue_booked_idr,last_loaded_at,is_complete',
+    property: 'eq.GRÜN Uluwatu', business_date: 'eq.2026-12-22', limit: '2',
+  });
+
+  assert.match(await answer('Tampilkan produksi Sales Canggu pada 2026-12-22.'), /belum tersedia/);
+  assert.equal(calls.length, 1);
+  rows = [];
+  assert.match(await answer(), /Sales Production: data belum tersedia/);
+  rows = [{ ...row, bookings: null, room_nights: null, revenue_booked_idr: null, last_loaded_at: null }];
+  const missing = await answer();
+  assert.match(missing, /Status: parsial/);
+  assert.match(missing, /Booking: data belum tersedia/);
+  assert.match(missing, /Waktu pemuatan terakhir: data belum tersedia/);
+  rows = [{ ...row, property: 'Canggu' }];
+  assert.match(await answer(), /Sales Production: data belum tersedia/);
+  rows = [row, row];
+  assert.match(await answer(), /Sales Production: data belum tersedia/);
+  rows = [row];
+  status = 403;
+  assert.match(await answer(), /Sales Production: data belum tersedia/);
+});

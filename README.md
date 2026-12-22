@@ -107,6 +107,19 @@ Masuk dengan PIN kantor dan buka chat Koordinator. Dalam mode fixture sintetis, 
 
 Endpoint laporan Office masih melayani ringkasan papan dan briefing Operations. Endpoint laporan Hermes memakai bearer khusus ruang.
 
+### Pilot Supabase RO untuk Sales Production Uluwatu
+
+Di chat Koordinator, minta “Tampilkan Sales Production GRÜN Uluwatu pada 22 Desember 2026 WITA”. Pilot mengirim satu GET dengan filter properti dan tanggal itu ke view agregat Data API proyek `grun-resorts`. Koordinator menghitung ADR dari revenue booked dibagi room nights dan menampilkan waktu pemuatan dalam WITA. Hasil kosong atau tidak dapat dibaca tampil sebagai “data belum tersedia”. Hasil yang belum lengkap ditandai parsial.
+
+Untuk uji aktual, siapkan akses berikut di Asus.
+
+- URL dasar HTTPS proyek `https://<project-ref>.supabase.co` di `GRUN_SUPABASE_RO_URL`.
+- Nama view agregat yang tersedia di schema Data API default di `GRUN_SUPABASE_RO_VIEW`.
+- Publishable key proyek di `GRUN_SUPABASE_RO_PUBLISHABLE_KEY` dan access token Supabase Auth pengguna baca yang masih berlaku di `GRUN_SUPABASE_RO_ACCESS_TOKEN`. Pemilik proyek perlu memastikan pengguna hanya memiliki akses SELECT ke agregat pilot dan bahwa view membatasi akses ke cakupan yang diizinkan. Jangan gunakan kunci `service_role`.
+- View menghasilkan paling banyak satu baris per `property` dan `business_date`. Kolom yang dibaca adalah `property` (tepat `GRÜN Uluwatu`), `business_date` (tanggal pembuatan booking dalam WITA), `bookings`, `room_nights`, `revenue_booked_idr`, `last_loaded_at` (timestamp dengan zona dari pemuatan VHP terakhir yang berhasil), dan `is_complete` (boolean). Agregat memakai reservasi unik, mengecualikan pembatalan dan complimentary, serta memakai IDR bulat. Nilai yang tidak diketahui memakai `null`, dan nol digunakan jika sumber telah mengonfirmasi nol.
+
+Simpan nilai aktual dalam file env privat di Asus, misalnya `~/.config/grun-ai-office/supabase-ro.env` dengan mode `0600`. Muat variabel itu ke proses Rust uji lokal pada port terpisah dengan `ACCESS_CODE` privat dan `GRUN_HERMES_FIXTURE=0`. Uji fixture memakai `GRUN_HERMES_FIXTURE=1` dan `GRUN_SUPABASE_RO_MOCK_URL` di loopback dengan nama view yang sama. Jalankan `npm test` untuk menguji jalur fixture. Pembacaan ini mengambil agregat saja dan jawaban dirender di Rust.
+
 ### Kontrak SSE chat ruang
 
 `POST /api/chat` dengan field `room` menerima PIN di header `X-Access-Code` untuk klien Office yang mengirim room secara eksplisit. Klien Hermes mengirim bearer ruang di header `Authorization` beserta `X-Access-Code` jika PIN aplikasi dikonfigurasi. Jalur ini memakai fixture sintetis dan mock HTTP loopback. Event SSE tetap memakai frame `data:` berisi JSON.

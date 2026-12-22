@@ -429,10 +429,11 @@ async fn chat(
         if let Some(response) = state.office_pin_error(&headers).or_else(|| state.daily_error()) {
             return response;
         }
+        let config = state.config.clone();
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
             let events = Some(tx);
-            match tokio::task::spawn_blocking(move || question.answer()).await {
+            match tokio::task::spawn_blocking(move || question.answer(config.sales_source.as_ref())).await {
                 Ok(answer) => {
                     emit(&events, json!({ "t": answer })).await;
                     emit(&events, json!({ "done": true })).await;

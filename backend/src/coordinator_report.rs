@@ -1,6 +1,7 @@
 use crate::{
     hermes::{Room, SalesFixture},
     sales_production::WITA,
+    supabase_sales::{self, PILOT_DATE, SalesSource},
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use serde_json::Value;
@@ -13,6 +14,8 @@ pub(crate) struct ReportQuestion {
     pickup: bool,
     otb: bool,
     today: bool,
+    pilot_day: bool,
+    other_property: bool,
     yesterday: bool,
     last_year: bool,
 }
@@ -43,6 +46,11 @@ impl ReportQuestion {
         let named_ops = mentions(&["operations", "operasional", "operasi", "ops"]);
         let production = named_sales || mentions(&["produksi", "revenue"]);
         let today = words.windows(2).any(|words| words == ["hari", "ini"]);
+        let pilot_day = (production || adr || mentions(&["uluwatu"]))
+            && words
+                .windows(3)
+                .any(|words| words == ["2026", "12", "22"] || words == ["22", "desember", "2026"]);
+        let other_property = mentions(&["canggu", "ubud"]);
         let yesterday = (mentions(&["kemarin"])
             && (production
                 || (!named_ops
@@ -78,6 +86,7 @@ impl ReportQuestion {
             || otb
             || yesterday
             || last_year
+            || pilot_day
             || (today && production)
             || mentions(&["revenue", "okupansi", "reservasi"])
             || question.contains("booking pace")
@@ -98,22 +107,36 @@ impl ReportQuestion {
             pickup,
             otb,
             today,
+            pilot_day,
+            other_property,
             yesterday,
             last_year,
         })
     }
 
-    pub(crate) fn answer(self) -> String {
+    pub(crate) fn answer(self, source: Option<&SalesSource>) -> String {
+        let now = Utc::now().with_timezone(&WITA);
         let fixture_on = crate::hermes::fixture_enabled();
         let mut answer = String::new();
         if self.sales {
-            answer.push_str("## Sales & Marketing (sintetis)\n\n");
-            let report = fixture_on.then(|| Room::sales_fixture().ok()).flatten();
-            self.sales(
-                &mut answer,
-                report.as_ref(),
-                Utc::now().with_timezone(&WITA),
-            );
+            let use_pilot = self.pilot_day
+                || (source.is_some() && self.today && now.date_naive() == PILOT_DATE);
+            if use_pilot && !self.other_property {
+                supabase_sales::answer(&mut answer, source, now);
+                if self.pickup || self.otb {
+                    answer.push_str(
+                        "\nPickup dan OTB: data belum tersedia dari pembacaan produksi harian.\n",
+                    );
+                }
+            } else if self.pilot_day {
+                answer.push_str(
+                    "Data Sales Production belum tersedia untuk properti yang diminta.\n",
+                );
+            } else {
+                answer.push_str("## Sales & Marketing (sintetis)\n\n");
+                let report = fixture_on.then(|| Room::sales_fixture().ok()).flatten();
+                self.sales(&mut answer, report.as_ref(), now);
+            }
         }
         if self.operations {
             if self.sales {

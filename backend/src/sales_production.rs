@@ -157,11 +157,7 @@ impl Production {
     }
 
     fn adr(&self) -> Option<String> {
-        let room_nights = self.room_nights.filter(|&nights| nights > 0)?;
-        Some(format!(
-            "{:.2}",
-            self.revenue_idr? as f64 / room_nights as f64
-        ))
+        adr(self.revenue_idr, self.room_nights)
     }
 
     fn line(&self) -> String {
@@ -176,6 +172,11 @@ impl Production {
             adr.as_deref().unwrap_or("—"),
         )
     }
+}
+
+pub(crate) fn adr(revenue_idr: Option<u64>, room_nights: Option<u64>) -> Option<String> {
+    let room_nights = room_nights.filter(|&nights| nights > 0)?;
+    Some(format!("{:.2}", revenue_idr? as f64 / room_nights as f64))
 }
 
 pub(crate) fn fixture_report() -> Result<(DateTime<FixedOffset>, String), serde_json::Error> {
