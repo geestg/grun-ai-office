@@ -1,16 +1,43 @@
--- Draf untuk review pemilik data.
--- Salin tahap reservasi eligible dari definisi view harian ke CTE daily_reservations.
--- Ganti nama sumber penanda di bawah dengan subkueri itu sebelum review eksekusi.
--- Pertahankan deduplikasi, aturan pembatalan/complimentary, tanggal WITA, satuan
--- IDR, dan identitas pemuatan yang sama. Ambil source_of_business dari baris
--- reservasi yang dipilih oleh aturan harian, termasuk nilai NULL. Pemilik view
--- harus dapat membaca sumber yang ditinjau melalui izin yang sudah ada.
-
 BEGIN;
 
 CREATE VIEW public.ai_office_sales_uluwatu_pickup_pilot
 WITH (security_barrier = true) AS
-WITH daily AS (
+WITH sumber AS (
+    SELECT
+        source_of_business::text COLLATE "C" AS source_of_business,
+        reservation_number,
+        nights::numeric * room_qty AS room_nights,
+        total_revenue::numeric AS revenue_booked,
+        _dlt_load_id,
+        reservation_status <> 'CANCEL RESERVATION'
+            AND coalesce(complimentary, 0) = 0 AS dihitung
+    FROM public.all_reservation_list
+    WHERE creation_date = DATE '2026-12-22'
+      AND lower(trim(property)) IN ('uluwatu', 'grün uluwatu', 'grun uluwatu')
+),
+pemuatan AS (
+    SELECT max(l.inserted_at) AS last_loaded_at
+    FROM public._dlt_loads l
+    WHERE l.status = 0
+      AND EXISTS (
+          SELECT 1 FROM sumber s WHERE s._dlt_load_id = l.load_id
+      )
+),
+agregat AS (
+    SELECT
+        GROUPING(source_of_business) = 1 AS baris_total,
+        source_of_business,
+        CASE WHEN count(*) > 0 THEN
+            count(DISTINCT reservation_number) FILTER (WHERE dihitung)
+        END AS booking,
+        sum(room_nights) FILTER (WHERE dihitung) AS room_nights,
+        sum(revenue_booked) FILTER (WHERE dihitung) AS revenue_booked
+    FROM sumber
+    GROUP BY GROUPING SETS ((source_of_business), ())
+    HAVING GROUPING(source_of_business) = 1
+        OR count(*) FILTER (WHERE dihitung) > 0
+),
+harian AS (
     SELECT
         property, booking_date, booking, room_nights, revenue_booked, last_loaded_at
     FROM public.ai_office_sales_uluwatu_pilot
@@ -18,79 +45,61 @@ WITH daily AS (
       AND booking_date = DATE '2026-12-22'
       AND last_loaded_at IS NOT NULL
 ),
-daily_reservations AS (
-    -- Kontrak masukan: satu baris per reservation_id eligible per pemuatan.
-    SELECT property, booking_date, reservation_id, source_of_business,
-           room_nights, revenue_booked_idr, last_loaded_at
-    FROM __replace_with_verified_daily_reservations__
-),
-eligible AS MATERIALIZED (
+kanal AS (
     SELECT
-        r.reservation_id,
-        r.source_of_business::text COLLATE "C" AS source_of_business,
-        r.room_nights::numeric AS room_nights,
-        r.revenue_booked_idr::numeric AS revenue_booked_idr
-    FROM daily_reservations r
-    JOIN daily d USING (property, booking_date, last_loaded_at)
-),
-channels AS (
-    SELECT
-        source_of_business,
-        count(*) AS bookings,
+        sum(booking) AS booking,
         sum(room_nights) AS room_nights,
-        sum(revenue_booked_idr) AS revenue_booked_idr
-    FROM eligible
-    GROUP BY source_of_business
-),
-totals AS (
-    SELECT
-        count(*) AS bookings,
-        count(DISTINCT reservation_id) AS unique_bookings,
-        count(*) FILTER (
-            WHERE room_nights >= 0
-              AND room_nights = trunc(room_nights)
-              AND revenue_booked_idr >= 0
-              AND revenue_booked_idr = trunc(revenue_booked_idr)
-        ) AS valid_bookings,
-        sum(room_nights) AS room_nights,
-        sum(revenue_booked_idr) AS revenue_booked_idr
-    FROM eligible
+        sum(revenue_booked) AS revenue_booked,
+        bool_and(
+            room_nights IS NOT NULL
+            AND room_nights >= 0
+            AND room_nights = trunc(room_nights)
+            AND revenue_booked IS NOT NULL
+            AND revenue_booked >= 0
+            AND revenue_booked = trunc(revenue_booked)
+        ) AS metrik_valid,
+        jsonb_agg(
+            jsonb_build_object(
+                'source_of_business', source_of_business,
+                'bookings', booking,
+                'room_nights', trunc(room_nights),
+                'revenue_booked_idr', trunc(revenue_booked)::text
+            ) ORDER BY source_of_business NULLS LAST
+        ) AS data
+    FROM agregat
+    WHERE NOT baris_total
 )
 SELECT
-    d.property,
-    d.booking_date AS business_date,
+    h.property,
+    h.booking_date AS business_date,
     jsonb_build_object(
         'source', 'VHP via Supabase',
-        'period_start', d.booking_date,
-        'period_end', d.booking_date,
-        'updated_at', d.last_loaded_at,
+        'period_start', h.booking_date,
+        'period_end', h.booking_date,
+        'updated_at', p.last_loaded_at,
         'is_complete', false,
-        'data', COALESCE((
-            SELECT jsonb_agg(
-                jsonb_build_object(
-                    'source_of_business', c.source_of_business,
-                    'bookings', c.bookings,
-                    'room_nights', c.room_nights::bigint,
-                    'revenue_booked_idr', trunc(c.revenue_booked_idr)::text
-                ) ORDER BY c.source_of_business NULLS LAST
-            )
-            FROM channels c
-        ), '[]'::jsonb)
+        'data', k.data
     ) AS pick_up_pilot
-FROM daily d CROSS JOIN totals t
-WHERE (SELECT count(*) FROM daily) = 1
-  AND t.bookings = t.unique_bookings
-  AND t.bookings = t.valid_bookings
-  AND t.bookings = d.booking
-  AND COALESCE(t.room_nights, 0) = d.room_nights
-  AND COALESCE(t.revenue_booked_idr, 0) = d.revenue_booked;
+FROM harian h
+CROSS JOIN pemuatan p
+CROSS JOIN agregat t
+CROSS JOIN kanal k
+WHERE (SELECT count(*) FROM harian) = 1
+  AND t.baris_total
+  AND p.last_loaded_at = h.last_loaded_at
+  AND t.booking = h.booking
+  AND t.room_nights = h.room_nights
+  AND t.revenue_booked = h.revenue_booked
+  AND k.metrik_valid
+  AND k.booking = t.booking
+  AND k.room_nights = t.room_nights
+  AND k.revenue_booked = t.revenue_booked;
 
 REVOKE ALL ON public.ai_office_sales_uluwatu_pickup_pilot
     FROM PUBLIC, anon, authenticated, service_role, ai_office_uluwatu_reader;
 GRANT SELECT ON public.ai_office_sales_uluwatu_pickup_pilot
     TO ai_office_uluwatu_reader;
 
--- Gagalkan transaksi bila default ACL memberi akses ke role lain.
 DO $$
 BEGIN
     IF EXISTS (
