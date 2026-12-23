@@ -40,3 +40,9 @@
     - `tool/fallback.tsx:1495-1499`: baris tool yang terlipat difilter.
   - `tool_progress` hanya menentukan ada atau tidaknya tool feed (`off` menyembunyikan semuanya), bukan apakah kartu MCP tetap terlihat.
   - Bukti tool tetap diambil dari state.db (dan access log Rust setelah T5).
+
+## Sales Production Uluwatu (Asus) · 23 Des 2026
+
+- Build `ca6361c` aktif di `grun-ai-office.service` pada port `:3101`. Build dan launcher `c3a7da1` dicadangkan sebelum restart.
+- Supabase Auth memperbarui pasangan token di profil privat bermode `0600`. Empat respons Koordinator saat dan setelah refresh cocok dengan view pilot untuk GRÜN Uluwatu, 22 Desember 2026 WITA. Proses uji dihentikan sebelum layanan memakai sesi yang sama.
+- Setelah restart, metrik dan waktu pemuatan di `:3101` kembali cocok dengan view Supabase. Koordinator menampilkan sumber Supabase dan status “kelengkapan belum terverifikasi”. Aset dashboard dimuat, PIN kosong dan salah ditolak, PIN kantor diterima, dan price check Google Hotels menampilkan tabel.
