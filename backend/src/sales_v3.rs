@@ -1,12 +1,13 @@
 use crate::{
     sales_production::{WITA, adr},
-    supabase_sales::PILOT_DATE,
+    supabase_sales::{DailySales, PILOT_DATE, whole_idr},
 };
 use chrono::{DateTime, Datelike, FixedOffset, Months, NaiveDate};
 use serde::Deserialize;
 use std::{collections::BTreeSet, fmt::Write};
 
 pub(crate) const COLUMNS: &str = "property,business_date,hourly,hourly_comparisons,google_ads,meta_ads,web,whatsapp,direct_bookings,meta_objectives,pick_up_report,sales_by_channels";
+pub(crate) const PICK_UP_COLUMNS: &str = "property,business_date,pick_up_pilot";
 const UNAVAILABLE: &str = "data belum tersedia";
 const CHANNELS: [(&str, &[&str]); 3] = [
     ("Direct", &["Whatsapp", "Website", "Walk-in", "Event"]),
@@ -33,6 +34,7 @@ pub(crate) struct Brief {
     direct_bookings: Option<Section<Bookings>>,
     meta_objectives: Option<Section<Vec<MetaObjective>>>,
     pick_up_report: Option<Section<Vec<Channel>>>,
+    pick_up_pilot: Option<Section<Vec<PickUpChannel>>>,
     #[serde(default)]
     sales_by_channels: Vec<Section<Vec<Channel>>>,
 }
@@ -120,6 +122,15 @@ struct Channel {
     breakfast_room_nights: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct PickUpChannel {
+    source_of_business: Option<String>,
+    bookings: u64,
+    room_nights: u64,
+    #[serde(deserialize_with = "whole_idr")]
+    revenue_booked_idr: Option<u64>,
+}
+
 fn value<T: ToString>(value: Option<T>) -> String {
     value.map_or_else(|| UNAVAILABLE.to_owned(), |v| v.to_string())
 }
@@ -188,6 +199,63 @@ fn channels(out: &mut String, section: &Section<Vec<Channel>>, legacy: bool) {
         }
     }
     out.push('\n');
+}
+
+fn show_pilot_pick_up(
+    out: &mut String,
+    section: &Section<Vec<PickUpChannel>>,
+    daily: Option<&DailySales>,
+) {
+    let mut labels = BTreeSet::new();
+    let totals = section.data.iter().try_fold([0u64; 3], |totals, row| {
+        if !labels.insert(row.source_of_business.as_deref()) {
+            return None;
+        }
+        Some([
+            totals[0].checked_add(row.bookings)?,
+            totals[1].checked_add(row.room_nights)?,
+            totals[2].checked_add(row.revenue_booked_idr?)?,
+        ])
+    });
+    let Some([bookings, room_nights, revenue]) = totals.filter(|totals| {
+        daily.is_some_and(|day| {
+            day.last_loaded_at == Some(section.updated_at)
+                && [day.bookings, day.room_nights, day.revenue_booked_idr] == totals.map(Some)
+        })
+    }) else {
+        writeln!(
+            out,
+            "{UNAVAILABLE} · total atau pemuatan belum cocok dengan view harian."
+        )
+        .unwrap();
+        return;
+    };
+
+    writeln!(out, "{}\n", section.evidence()).unwrap();
+    out.push_str("| Kanal VHP | Grup v3 | Booking | Room nights | Revenue booked IDR |\n| --- | --- | --- | --- | --- |\n");
+    for row in &section.data {
+        let source = row.source_of_business.as_deref().unwrap_or("");
+        let category = group(source.trim(), false).unwrap_or("Belum terpetakan");
+        let label = if source.trim().is_empty() {
+            "Belum tercatat".to_owned()
+        } else {
+            source.replace(['\r', '\n'], " ").replace('|', "\\|")
+        };
+        writeln!(
+            out,
+            "| {label} | {category} | {} | {} | {} |",
+            row.bookings,
+            row.room_nights,
+            value(row.revenue_booked_idr)
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "| Total | | {bookings} | {room_nights} | {revenue} |\n"
+    )
+    .unwrap();
+    out.push_str("Total cocok dengan view harian pada pemuatan yang sama.\n");
 }
 
 fn show_hours(out: &mut String, section: &Section<Vec<Hourly>>) {
@@ -277,7 +345,12 @@ fn channel_change(
     }
 }
 
-pub(crate) fn render(out: &mut String, data: Option<&Brief>, now: DateTime<FixedOffset>) {
+pub(crate) fn render(
+    out: &mut String,
+    data: Option<&Brief>,
+    now: DateTime<FixedOffset>,
+    daily: Option<&DailySales>,
+) {
     out.push_str("\n\n### Produksi per jam\n\n");
     if let Some(section) = data
         .and_then(|b| b.hourly.as_ref())
@@ -389,7 +462,13 @@ pub(crate) fn render(out: &mut String, data: Option<&Brief>, now: DateTime<Fixed
     }
 
     out.push_str("\n### Pick Up Report\n\n");
-    if let Some(section) = data
+    if let Some(section) = data.and_then(|brief| brief.pick_up_pilot.as_ref()) {
+        if section.daily(now) {
+            show_pilot_pick_up(out, section, daily);
+        } else {
+            writeln!(out, "{UNAVAILABLE}").unwrap();
+        }
+    } else if let Some(section) = data
         .and_then(|b| b.pick_up_report.as_ref())
         .filter(|s| s.valid(now) && s.period_end == PILOT_DATE && !s.data.is_empty())
     {

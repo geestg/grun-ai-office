@@ -264,5 +264,16 @@ mod tests {
         );
         let (_, _, stored) = Profile::load(&path).unwrap();
         assert_eq!(stored.refresh_token, "new");
+
+        let mut source = super::super::SalesSource::new(
+            BASE,
+            PILOT_VIEW,
+            Some(super::super::Credentials::Managed(
+                Profile::open(path).unwrap(),
+            )),
+        )
+        .unwrap();
+        assert!(source.configure_v3("sales_production_v3_ro").is_err());
+        assert!(source.configure_v3(super::super::PICK_UP_VIEW).is_ok());
     }
 }

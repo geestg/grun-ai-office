@@ -17,6 +17,7 @@ use session::Profile;
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
 const PROPERTY: &str = "GRÜN Uluwatu";
 const PILOT_VIEW: &str = "ai_office_sales_uluwatu_pilot";
+const PICK_UP_VIEW: &str = "ai_office_sales_uluwatu_pickup_pilot";
 const PILOT_READER_ROLE: &str = "ai_office_uluwatu_reader";
 const KEY_ENV: &str = "GRUN_SUPABASE_RO_PUBLISHABLE_KEY";
 const TOKEN_ENV: &str = "GRUN_SUPABASE_RO_ACCESS_TOKEN";
@@ -45,16 +46,16 @@ struct Scope<T> {
 }
 
 #[derive(Deserialize)]
-struct DailySales {
-    bookings: Option<u64>,
-    room_nights: Option<u64>,
+pub(crate) struct DailySales {
+    pub(crate) bookings: Option<u64>,
+    pub(crate) room_nights: Option<u64>,
     #[serde(default, deserialize_with = "whole_idr")]
-    revenue_booked_idr: Option<u64>,
-    last_loaded_at: Option<DateTime<FixedOffset>>,
+    pub(crate) revenue_booked_idr: Option<u64>,
+    pub(crate) last_loaded_at: Option<DateTime<FixedOffset>>,
     is_complete: Option<bool>,
 }
 
-fn whole_idr<'de, D: Deserializer<'de>>(
+pub(crate) fn whole_idr<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<u64>, D::Error> {
     #[derive(Deserialize)]
@@ -120,18 +121,38 @@ impl SalesSource {
         let key = setting(KEY_ENV);
         let token = setting(TOKEN_ENV);
         let v3 = setting("GRUN_SUPABASE_RO_V3_VIEW");
-        if let Some(path) = setting("GRUN_SUPABASE_RO_PROFILE") {
+        let mut source = if let Some(path) = setting("GRUN_SUPABASE_RO_PROFILE") {
             ensure!(
-                [mock, base, view, key, token, v3]
-                    .iter()
-                    .all(Option::is_none),
+                [mock, base, view, key, token].iter().all(Option::is_none),
                 "Pisahkan profil kelola sesi dari konfigurasi Supabase RO lama atau mock."
             );
             let profile = Profile::open(path.into())?;
             let base = profile.base.clone();
-            return Self::new(&base, PILOT_VIEW, Some(Credentials::Managed(profile))).map(Some);
+            Some(Self::new(
+                &base,
+                PILOT_VIEW,
+                Some(Credentials::Managed(profile)),
+            )?)
+        } else {
+            Self::from_settings(mock, base, view, key, token)?
+        };
+        if let Some(view) = v3 {
+            let source = source
+                .as_mut()
+                .context("View v3 memerlukan profil Supabase RO.")?;
+            source.configure_v3(&view)?;
         }
-        let mut source = match (mock, base, view, key, token) {
+        Ok(source)
+    }
+
+    fn from_settings(
+        mock: Option<String>,
+        base: Option<String>,
+        view: Option<String>,
+        key: Option<String>,
+        token: Option<String>,
+    ) -> Result<Option<Self>> {
+        Ok(match (mock, base, view, key, token) {
             (None, None, None, None, None) => None,
             (Some(base), None, Some(view), None, None) => {
                 ensure!(
@@ -160,29 +181,30 @@ impl SalesSource {
             _ => {
                 bail!("Konfigurasi Supabase RO belum lengkap atau mencampur mock dan akses aktual.")
             }
+        })
+    }
+
+    fn configure_v3(&mut self, view: &str) -> Result<()> {
+        let pilot_pick_up = view == PICK_UP_VIEW;
+        ensure!(
+            match &self.credentials {
+                None => true,
+                Some(Credentials::Static { token, .. }) => {
+                    !pilot_pick_up && user_access_token(token, view)
+                }
+                Some(Credentials::Managed(_)) => pilot_pick_up,
+            },
+            "Access token pengguna baca tidak sesuai dengan view Supabase RO v3."
+        );
+        let columns = if pilot_pick_up {
+            crate::sales_v3::PICK_UP_COLUMNS
+        } else {
+            crate::sales_v3::COLUMNS
         };
-        if let Some(view) = v3 {
-            let source = source
-                .as_mut()
-                .context("View v3 memerlukan profil Supabase RO.")?;
-            ensure!(
-                match &source.credentials {
-                    None => true,
-                    Some(Credentials::Static { token, .. }) => user_access_token(token, &view),
-                    Some(Credentials::Managed(_)) => false,
-                },
-                "Access token pengguna baca tidak sesuai dengan view Supabase RO v3."
-            );
-            let mut endpoint = source.endpoint.clone();
-            configure_view(
-                &mut endpoint,
-                &view,
-                crate::sales_v3::COLUMNS,
-                "business_date",
-            )?;
-            source.v3_endpoint = Some(endpoint);
-        }
-        Ok(source)
+        let mut endpoint = self.endpoint.clone();
+        configure_view(&mut endpoint, view, columns, "business_date")?;
+        self.v3_endpoint = Some(endpoint);
+        Ok(())
     }
 
     fn new(base: &str, view: &str, credentials: Option<Credentials>) -> Result<Self> {
@@ -353,6 +375,7 @@ pub(crate) fn append_v3(
     out: &mut String,
     source: Option<&SalesSource>,
     now: DateTime<FixedOffset>,
+    daily: Option<&DailySales>,
 ) {
     let data = source
         .and_then(|source| {
@@ -368,14 +391,18 @@ pub(crate) fn append_v3(
                 None
             }
         });
-    crate::sales_v3::render(out, data.as_ref(), now);
+    crate::sales_v3::render(out, data.as_ref(), now, daily);
 }
 
 fn count(value: Option<u64>) -> String {
     value.map_or_else(|| UNAVAILABLE.to_owned(), |n| n.to_string())
 }
 
-pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTime<FixedOffset>) {
+pub(crate) fn answer(
+    out: &mut String,
+    source: Option<&SalesSource>,
+    now: DateTime<FixedOffset>,
+) -> Option<DailySales> {
     let synthetic = if source.is_some_and(|s| s.credentials.is_none()) {
         " (sintetis)"
     } else {
@@ -402,7 +429,7 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
             "Sales Production: {UNAVAILABLE}.\nWaktu pemuatan terakhir: {UNAVAILABLE}."
         )
         .unwrap();
-        return;
+        return None;
     };
     if !synthetic.is_empty() {
         out.push_str("Sumber fixture sintetis.\n\n");
@@ -412,7 +439,7 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
     let loaded = row.last_loaded_at.filter(|&loaded| loaded <= now);
     if synthetic.is_empty() && loaded.is_none() {
         out.push_str("Metrik produksi dan waktu pemuatan terakhir: data belum tersedia.\n");
-        return;
+        return None;
     }
     if row.is_complete != Some(true)
         || now.date_naive() <= PILOT_DATE
@@ -433,6 +460,7 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
     writeln!(out, "- Booking: {}\n- Room nights: {}\n- Revenue booked: {}\n- ADR: {}\n- Waktu pemuatan terakhir: {}",
         count(row.bookings), count(row.room_nights), revenue.as_deref().unwrap_or(UNAVAILABLE),
         adr.as_deref().unwrap_or(UNAVAILABLE), loaded.as_deref().unwrap_or(UNAVAILABLE)).unwrap();
+    Some(row)
 }
 
 #[cfg(test)]

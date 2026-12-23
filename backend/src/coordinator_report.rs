@@ -39,7 +39,8 @@ impl ReportQuestion {
             return None;
         }
         let adr = mentions(&["adr"]);
-        let pickup = mentions(&["pickup"]) || question.contains("pick up");
+        let pick_up_report = question.contains("pick up report");
+        let pickup = mentions(&["pickup"]) || (question.contains("pick up") && !pick_up_report);
         let otb = mentions(&["otb"])
             || question.contains("30 malam")
             || question.contains("on the books");
@@ -52,7 +53,8 @@ impl ReportQuestion {
                 .windows(3)
                 .any(|words| words == ["2026", "12", "22"] || words == ["22", "desember", "2026"]);
         let v3 = mentions(&["v3", "funnel"])
-            || ["per jam", "meta ads", "pick up report", "sales by channels"]
+            || pick_up_report
+            || ["per jam", "meta ads", "sales by channels"]
                 .iter()
                 .any(|phrase| question.contains(phrase));
         let other_property = mentions(&["canggu", "ubud"]);
@@ -88,6 +90,7 @@ impl ReportQuestion {
         let room_request = read || question.trim_end().ends_with('?') || words.len() == 1;
         let sales = adr
             || pickup
+            || pick_up_report
             || otb
             || yesterday
             || last_year
@@ -128,9 +131,9 @@ impl ReportQuestion {
             let use_pilot = self.pilot_day
                 || (source.is_some() && self.today && now.date_naive() == PILOT_DATE);
             if use_pilot && !self.other_property {
-                supabase_sales::answer(&mut answer, source, now);
+                let daily = supabase_sales::answer(&mut answer, source, now);
                 if self.v3 {
-                    supabase_sales::append_v3(&mut answer, source, now);
+                    supabase_sales::append_v3(&mut answer, source, now, daily.as_ref());
                 }
                 for (requested, section) in [
                     (self.pickup, "Pickup OTB"),
