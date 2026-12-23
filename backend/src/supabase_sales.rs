@@ -11,6 +11,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod session;
+use session::Profile;
+
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
 const PROPERTY: &str = "GRÜN Uluwatu";
 const PILOT_VIEW: &str = "ai_office_sales_uluwatu_pilot";
@@ -25,7 +28,12 @@ const PILOT_COLUMNS: &str = "property,business_date:booking_date,bookings:bookin
 pub(crate) struct SalesSource {
     endpoint: Url,
     v3_endpoint: Option<Url>,
-    credentials: Option<(String, String)>,
+    credentials: Option<Credentials>,
+}
+
+enum Credentials {
+    Static { key: String, token: String },
+    Managed(Profile),
 }
 
 #[derive(Deserialize)]
@@ -85,18 +93,23 @@ fn safe_header(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+fn token_claims(value: &str) -> Option<serde_json::Value> {
+    if !safe_header(value) {
+        return None;
+    }
+    value
+        .split('.')
+        .nth(1)
+        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
+        .and_then(|payload| serde_json::from_slice::<serde_json::Value>(&payload).ok())
+}
+
 fn user_access_token(value: &str, view: &str) -> bool {
-    safe_header(value)
-        && value
-            .split('.')
-            .nth(1)
-            .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
-            .and_then(|payload| serde_json::from_slice::<serde_json::Value>(&payload).ok())
-            .is_some_and(|claims| {
-                (claims["role"] == "authenticated"
-                    || (view == PILOT_VIEW && claims["role"] == PILOT_READER_ROLE))
-                    && claims["sub"].as_str().is_some_and(|sub| !sub.is_empty())
-            })
+    token_claims(value).is_some_and(|claims| {
+        (claims["role"] == "authenticated"
+            || (view == PILOT_VIEW && claims["role"] == PILOT_READER_ROLE))
+            && claims["sub"].as_str().is_some_and(|sub| !sub.is_empty())
+    })
 }
 
 impl SalesSource {
@@ -106,6 +119,18 @@ impl SalesSource {
         let view = setting("GRUN_SUPABASE_RO_VIEW");
         let key = setting(KEY_ENV);
         let token = setting(TOKEN_ENV);
+        let v3 = setting("GRUN_SUPABASE_RO_V3_VIEW");
+        if let Some(path) = setting("GRUN_SUPABASE_RO_PROFILE") {
+            ensure!(
+                [mock, base, view, key, token, v3]
+                    .iter()
+                    .all(Option::is_none),
+                "Pisahkan profil kelola sesi dari konfigurasi Supabase RO lama atau mock."
+            );
+            let profile = Profile::open(path.into())?;
+            let base = profile.base.clone();
+            return Self::new(&base, PILOT_VIEW, Some(Credentials::Managed(profile))).map(Some);
+        }
         let mut source = match (mock, base, view, key, token) {
             (None, None, None, None, None) => None,
             (Some(base), None, Some(view), None, None) => {
@@ -126,21 +151,26 @@ impl SalesSource {
                     !crate::hermes::fixture_enabled(),
                     "Pilih mode fixture atau Supabase RO."
                 );
-                Some(Self::new(&base, &view, Some((key, token)))?)
+                Some(Self::new(
+                    &base,
+                    &view,
+                    Some(Credentials::Static { key, token }),
+                )?)
             }
             _ => {
                 bail!("Konfigurasi Supabase RO belum lengkap atau mencampur mock dan akses aktual.")
             }
         };
-        if let Some(view) = setting("GRUN_SUPABASE_RO_V3_VIEW") {
+        if let Some(view) = v3 {
             let source = source
                 .as_mut()
                 .context("View v3 memerlukan profil Supabase RO.")?;
             ensure!(
-                source
-                    .credentials
-                    .as_ref()
-                    .is_none_or(|(_, token)| user_access_token(token, &view)),
+                match &source.credentials {
+                    None => true,
+                    Some(Credentials::Static { token, .. }) => user_access_token(token, &view),
+                    Some(Credentials::Managed(_)) => false,
+                },
                 "Access token pengguna baca tidak sesuai dengan view Supabase RO v3."
             );
             let mut endpoint = source.endpoint.clone();
@@ -155,7 +185,7 @@ impl SalesSource {
         Ok(source)
     }
 
-    fn new(base: &str, view: &str, credentials: Option<(String, String)>) -> Result<Self> {
+    fn new(base: &str, view: &str, credentials: Option<Credentials>) -> Result<Self> {
         let mut endpoint = Url::parse(base).context("URL Supabase RO tidak valid.")?;
         let allowed_host = match (
             credentials.is_some(),
@@ -190,55 +220,30 @@ impl SalesSource {
         })
     }
 
+    pub(crate) fn refresh_session(&self) -> Result<()> {
+        let Some(Credentials::Managed(profile)) = &self.credentials else {
+            bail!("Refresh memerlukan profil kelola sesi Supabase RO.");
+        };
+        profile.access_token(true)?;
+        Ok(())
+    }
+
     fn read<T: DeserializeOwned>(&self, endpoint: &Url) -> Result<Option<T>> {
-        let mut child = Command::new("curl")
-            .args([
-                "--disable",
-                "--silent",
-                "--fail",
-                "--connect-timeout",
-                "3",
-                "--max-time",
-                "8",
-                "--max-filesize",
-                "8192",
-                "--proto",
-                if self.credentials.is_some() {
-                    "=https"
-                } else {
-                    "=http"
-                },
-                "--request",
-                "GET",
-                "--config",
-                "-",
-            ])
-            .env_remove(KEY_ENV)
-            .env_remove(TOKEN_ENV)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("curl tidak tersedia untuk Supabase RO.")?;
-        let sent = (|| -> std::io::Result<()> {
-            let mut stdin = child.stdin.take().expect("stdin curl dibuat dengan pipe");
-            writeln!(stdin, "url = \"{endpoint}\"")?;
-            if let Some((key, token)) = &self.credentials {
-                writeln!(stdin, "header = \"apikey: {key}\"")?;
-                writeln!(stdin, "header = \"Authorization: Bearer {token}\"")?;
+        let credentials = match &self.credentials {
+            Some(Credentials::Static { key, token }) => Some((key.as_str(), token.clone())),
+            Some(Credentials::Managed(profile)) => {
+                Some((profile.key.as_str(), profile.access_token(false)?))
             }
-            Ok(())
-        })();
-        let received = child
-            .wait_with_output()
-            .context("Respons Supabase RO gagal dibaca.")?;
-        sent.context("Permintaan Supabase RO gagal dikirim.")?;
-        ensure!(
-            received.status.success(),
-            "Permintaan Supabase RO gagal (curl {}).",
-            received.status.code().unwrap_or(-1)
-        );
-        let mut rows: Vec<Scope<T>> = serde_json::from_slice(&received.stdout).map_err(|_| {
+            None => None,
+        };
+        let received = supabase_request(
+            endpoint,
+            credentials
+                .as_ref()
+                .map(|(key, token)| (*key, Some(token.as_str()))),
+            None,
+        )?;
+        let mut rows: Vec<Scope<T>> = serde_json::from_slice(&received).map_err(|_| {
             anyhow::anyhow!("Respons view Supabase RO tidak sesuai kontrak agregat.")
         })?;
         match rows.len() {
@@ -256,6 +261,72 @@ impl SalesSource {
             }
         }
     }
+}
+
+fn supabase_request(
+    endpoint: &Url,
+    credentials: Option<(&str, Option<&str>)>,
+    body: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut child = Command::new("curl")
+        .args([
+            "--disable",
+            "--silent",
+            "--fail",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "8",
+            "--max-filesize",
+            "8192",
+            "--proto",
+            if credentials.is_some() {
+                "=https"
+            } else {
+                "=http"
+            },
+            "--request",
+            if body.is_some() { "POST" } else { "GET" },
+            "--config",
+            "-",
+        ])
+        .env_remove(KEY_ENV)
+        .env_remove(TOKEN_ENV)
+        .env_remove("GRUN_SUPABASE_RO_REFRESH_TOKEN")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("curl tidak tersedia untuk Supabase RO.")?;
+    let sent = (|| -> std::io::Result<()> {
+        let mut stdin = child.stdin.take().expect("stdin curl dibuat dengan pipe");
+        writeln!(stdin, "url = \"{endpoint}\"")?;
+        if let Some((key, token)) = credentials {
+            writeln!(stdin, "header = \"apikey: {key}\"")?;
+            if let Some(token) = token {
+                writeln!(stdin, "header = \"Authorization: Bearer {token}\"")?;
+            }
+        }
+        if let Some(body) = body {
+            writeln!(stdin, "header = \"Content-Type: application/json\"")?;
+            writeln!(
+                stdin,
+                "data-binary = {}",
+                serde_json::Value::String(body.into())
+            )?;
+        }
+        Ok(())
+    })();
+    let received = child
+        .wait_with_output()
+        .context("Respons Supabase RO gagal dibaca.")?;
+    sent.context("Permintaan Supabase RO gagal dikirim.")?;
+    ensure!(
+        received.status.success(),
+        "Permintaan Supabase RO gagal (curl {}).",
+        received.status.code().unwrap_or(-1)
+    );
+    Ok(received.stdout)
 }
 
 fn configure_view(endpoint: &mut Url, view: &str, columns: &str, date_column: &str) -> Result<()> {
@@ -370,8 +441,16 @@ mod tests {
 
     #[test]
     fn endpoint_restricts_live_and_fixture_transports() {
-        let create_live =
-            |base, view| SalesSource::new(base, view, Some((String::new(), String::new())));
+        let create_live = |base, view| {
+            SalesSource::new(
+                base,
+                view,
+                Some(Credentials::Static {
+                    key: String::new(),
+                    token: String::new(),
+                }),
+            )
+        };
         assert!(create_live("https://example.supabase.co", "sales_production_daily_ro").is_ok());
         assert!(create_live("https://example.supabase.co", "all_reservation_list").is_err());
         assert!(create_live("http://127.0.0.1:5432", "sales_production_daily_ro").is_err());

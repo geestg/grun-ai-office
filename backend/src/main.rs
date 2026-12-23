@@ -42,6 +42,15 @@ async fn main() -> Result<()> {
             println!("{}", drive.preflight()?);
             return Ok(());
         }
+        [action] if action == "--supabase-ro-refresh" => {
+            config
+                .sales_source
+                .as_ref()
+                .context("Profil Supabase RO belum dikonfigurasi.")?
+                .refresh_session()?;
+            println!("Sesi Supabase RO diperbarui.");
+            return Ok(());
+        }
         [action, id] if action == "--publish-company-report" => {
             let task = store::Store::load(&config.task_dir, id)?
                 .context("Tugas laporan tidak ditemukan.")?;
@@ -70,7 +79,7 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         _ => anyhow::bail!(
-            "Gunakan --google-hotels-plan TANGGAL_WITA, --google-hotels-replay FILE, --company-drive-check, atau --publish-company-report ID_TUGAS."
+            "Gunakan --google-hotels-plan TANGGAL_WITA, --google-hotels-replay FILE, --company-drive-check, --supabase-ro-refresh, atau --publish-company-report ID_TUGAS."
         ),
     }
     let access = access_log::Sink::from_env().context("Access log tidak dapat dibuka")?;
