@@ -97,7 +97,7 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
   const output = await answer();
   assert.match(output, /GRÜN Uluwatu \(sintetis\)/);
   assert.match(output, /2026-12-22 WITA/);
-  assert.match(output, /Status: parsial/);
+  assert.match(output, /Status: parsial \(kelengkapan belum terverifikasi\)/);
   assert.match(output, /Booking: 2\n- Room nights: 5\n- Revenue booked: IDR 5700000\n- ADR: IDR 1140000\.00/);
   assert.match(output, /Waktu pemuatan terakhir: 2026-12-22 08:20:00 WITA/);
   assert.equal(calls.length, 1);

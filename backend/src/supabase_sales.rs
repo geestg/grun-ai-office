@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use reqwest::Url;
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use std::{
     env,
     fmt::Write as _,
@@ -13,11 +13,14 @@ use std::{
 
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
 const PROPERTY: &str = "GRÜN Uluwatu";
+const PILOT_VIEW: &str = "ai_office_sales_uluwatu_pilot";
+const PILOT_READER_ROLE: &str = "ai_office_uluwatu_reader";
 const KEY_ENV: &str = "GRUN_SUPABASE_RO_PUBLISHABLE_KEY";
 const TOKEN_ENV: &str = "GRUN_SUPABASE_RO_ACCESS_TOKEN";
 const UNAVAILABLE: &str = "data belum tersedia";
 const COLUMNS: &str =
     "property,business_date,bookings,room_nights,revenue_booked_idr,last_loaded_at,is_complete";
+const PILOT_COLUMNS: &str = "property,business_date:booking_date,bookings:booking,room_nights,revenue_booked_idr:revenue_booked::text,last_loaded_at";
 
 pub(crate) struct SalesSource {
     endpoint: Url,
@@ -37,9 +40,38 @@ struct Scope<T> {
 struct DailySales {
     bookings: Option<u64>,
     room_nights: Option<u64>,
+    #[serde(default, deserialize_with = "whole_idr")]
     revenue_booked_idr: Option<u64>,
     last_loaded_at: Option<DateTime<FixedOffset>>,
-    is_complete: bool,
+    is_complete: Option<bool>,
+}
+
+fn whole_idr<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Amount {
+        Integer(u64),
+        Text(String),
+    }
+
+    match Option::<Amount>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(Amount::Integer(amount)) => Ok(Some(amount)),
+        Some(Amount::Text(amount)) => {
+            let whole = match amount.split_once('.') {
+                Some((whole, fraction))
+                    if !fraction.is_empty() && fraction.bytes().all(|digit| digit == b'0') =>
+                {
+                    whole
+                }
+                Some(_) => return Err(serde::de::Error::custom("IDR must be a whole amount")),
+                None => &amount,
+            };
+            whole.parse().map(Some).map_err(serde::de::Error::custom)
+        }
+    }
 }
 
 fn setting(name: &str) -> Option<String> {
@@ -53,7 +85,7 @@ fn safe_header(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-fn user_access_token(value: &str) -> bool {
+fn user_access_token(value: &str, view: &str) -> bool {
     safe_header(value)
         && value
             .split('.')
@@ -61,7 +93,8 @@ fn user_access_token(value: &str) -> bool {
             .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
             .and_then(|payload| serde_json::from_slice::<serde_json::Value>(&payload).ok())
             .is_some_and(|claims| {
-                claims["role"] == "authenticated"
+                (claims["role"] == "authenticated"
+                    || (view == PILOT_VIEW && claims["role"] == PILOT_READER_ROLE))
                     && claims["sub"].as_str().is_some_and(|sub| !sub.is_empty())
             })
 }
@@ -86,7 +119,7 @@ impl SalesSource {
                 ensure!(
                     key.starts_with("sb_publishable_")
                         && safe_header(&key)
-                        && user_access_token(&token),
+                        && user_access_token(&token, &view),
                     "Profil Supabase RO memerlukan publishable key dan access token pengguna baca."
                 );
                 ensure!(
@@ -103,8 +136,20 @@ impl SalesSource {
             let source = source
                 .as_mut()
                 .context("View v3 memerlukan profil Supabase RO.")?;
+            ensure!(
+                source
+                    .credentials
+                    .as_ref()
+                    .is_none_or(|(_, token)| user_access_token(token, &view)),
+                "Access token pengguna baca tidak sesuai dengan view Supabase RO v3."
+            );
             let mut endpoint = source.endpoint.clone();
-            configure_view(&mut endpoint, &view, crate::sales_v3::COLUMNS)?;
+            configure_view(
+                &mut endpoint,
+                &view,
+                crate::sales_v3::COLUMNS,
+                "business_date",
+            )?;
             source.v3_endpoint = Some(endpoint);
         }
         Ok(source)
@@ -132,7 +177,12 @@ impl SalesSource {
                 && endpoint.password().is_none(),
             "Gunakan URL dasar HTTPS proyek Supabase atau URL mock HTTP loopback."
         );
-        configure_view(&mut endpoint, view, COLUMNS)?;
+        let (columns, date_column) = if view == PILOT_VIEW {
+            (PILOT_COLUMNS, "booking_date")
+        } else {
+            (COLUMNS, "business_date")
+        };
+        configure_view(&mut endpoint, view, columns, date_column)?;
         Ok(Self {
             endpoint,
             v3_endpoint: None,
@@ -208,7 +258,7 @@ impl SalesSource {
     }
 }
 
-fn configure_view(endpoint: &mut Url, view: &str, columns: &str) -> Result<()> {
+fn configure_view(endpoint: &mut Url, view: &str, columns: &str, date_column: &str) -> Result<()> {
     ensure!(
         view.starts_with(|c: char| c.is_ascii_lowercase())
             && view
@@ -223,7 +273,7 @@ fn configure_view(endpoint: &mut Url, view: &str, columns: &str) -> Result<()> {
         .query_pairs_mut()
         .append_pair("select", columns)
         .append_pair("property", &format!("eq.{PROPERTY}"))
-        .append_pair("business_date", &format!("eq.{PILOT_DATE}"))
+        .append_pair(date_column, &format!("eq.{PILOT_DATE}"))
         .append_pair("limit", "2");
     Ok(())
 }
@@ -293,14 +343,14 @@ pub(crate) fn answer(out: &mut String, source: Option<&SalesSource>, now: DateTi
         out.push_str("Metrik produksi dan waktu pemuatan terakhir: data belum tersedia.\n");
         return;
     }
-    if !row.is_complete
+    if row.is_complete != Some(true)
         || now.date_naive() <= PILOT_DATE
         || loaded.is_none_or(|at| at.with_timezone(&WITA).date_naive() < PILOT_DATE)
         || row.bookings.is_none()
         || row.room_nights.is_none()
         || row.revenue_booked_idr.is_none()
     {
-        out.push_str("Status: parsial.\n\n");
+        out.push_str("Status: parsial (kelengkapan belum terverifikasi).\n\n");
     }
     let revenue = row.revenue_booked_idr.map(|n| format!("IDR {n}"));
     let adr = adr(row.revenue_booked_idr, row.room_nights).map(|value| format!("IDR {value}"));
@@ -348,8 +398,33 @@ mod tests {
                 URL_SAFE_NO_PAD.encode(format!(r#"{{"role":"{role}","sub":"user"}}"#))
             )
         };
-        assert!(user_access_token(&token("authenticated")));
-        assert!(!user_access_token(&token("service_role")));
-        assert!(!user_access_token("sb_secret_example"));
+        assert!(user_access_token(&token("authenticated"), PILOT_VIEW));
+        assert!(user_access_token(&token(PILOT_READER_ROLE), PILOT_VIEW));
+        assert!(!user_access_token(
+            &token(PILOT_READER_ROLE),
+            "sales_production_v3_ro"
+        ));
+        assert!(!user_access_token(&token("service_role"), PILOT_VIEW));
+        assert!(!user_access_token("sb_secret_example", PILOT_VIEW));
+    }
+
+    #[test]
+    fn pilot_uses_booking_date_and_reads_exact_idr_without_completion_flag() {
+        let source = SalesSource::new("http://127.0.0.1:5432", PILOT_VIEW, None).unwrap();
+        let query: std::collections::HashMap<_, _> = source.endpoint.query_pairs().collect();
+        assert_eq!(
+            source.endpoint.path(),
+            "/rest/v1/ai_office_sales_uluwatu_pilot"
+        );
+        assert_eq!(query["booking_date"], "eq.2026-12-22");
+        assert_eq!(query["property"], "eq.GRÜN Uluwatu");
+        assert_eq!(query["select"], PILOT_COLUMNS);
+        assert!(!query.contains_key("business_date"));
+
+        let row: DailySales =
+            serde_json::from_str(r#"{"revenue_booked_idr":"5700000.00"}"#).unwrap();
+        assert_eq!(row.revenue_booked_idr, Some(5700000));
+        assert_eq!(row.is_complete, None);
+        assert!(serde_json::from_str::<DailySales>(r#"{"revenue_booked_idr":"3.01"}"#).is_err());
     }
 }
