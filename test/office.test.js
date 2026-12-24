@@ -457,7 +457,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.doesNotMatch(todaysPriorities, /Tayangan organik|\d+ booking|ADR IDR/);
 
   const unavailableOps = await reportAnswer('Bagaimana Operations dan tingkat ulasan?');
-  assert.match(unavailableOps, /Tingkat ulasan: tidak tersedia/);
+  assert.match(unavailableOps, /\| Tingkat ulasan \|[^\n]+\| belum tersedia \| belum tersedia \| belum tersedia \|/);
   assert.match(unavailableOps, /Review Database \(sintetis\).*gagal dibaca/);
 
   await writeFile(join(directory, 'operations-fixture.json'), await readFile(

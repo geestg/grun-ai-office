@@ -7,6 +7,8 @@ use chrono::{DateTime, FixedOffset, Utc};
 use serde_json::Value;
 use std::fmt::Write;
 
+mod operations;
+
 pub(crate) struct ReportQuestion {
     sales: bool,
     operations: bool,
@@ -168,7 +170,7 @@ impl ReportQuestion {
             }
             answer.push_str("## Operations & Performance (sintetis)\n\n");
             match fixture_on.then(|| Room::Operations.chat_fixture()) {
-                Some(Ok(report)) => operations(&mut answer, &report),
+                Some(Ok(report)) => operations::briefing(&mut answer, &report),
                 _ => answer.push_str("Laporan Operations & Performance tidak tersedia.\n"),
             }
         }
@@ -312,95 +314,6 @@ fn text(value: &Value) -> &str {
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("tidak tersedia")
-}
-
-fn operations(out: &mut String, report: &Value) {
-    let data = &report["derived"];
-    writeln!(
-        out,
-        "Tanggal bisnis {} · Sumber: {}.\n",
-        text(&report["business_date"]),
-        text(&report["source"])
-    )
-    .unwrap();
-    if let Some(note) = data["cases_confirmed_note"].as_str() {
-        writeln!(out, "{note}").unwrap();
-    }
-    writeln!(out, "**Prioritas Operations**").unwrap();
-    if let Some(ids) = data["priority"].as_array().filter(|ids| !ids.is_empty()) {
-        for id in ids.iter().take(3) {
-            let item = ["cases", "checkouts"]
-                .into_iter()
-                .flat_map(|key| report[key].as_array().into_iter().flatten())
-                .find(|item| &item["id"] == id);
-            if let Some(item) = item {
-                let label = item["category"]
-                    .as_str()
-                    .unwrap_or("Tindak lanjut check-out");
-                let details = &item["derived"];
-                let status = details["status"]
-                    .as_str()
-                    .unwrap_or_else(|| text(&details["followup_status"]));
-                writeln!(out, "- {} · {label} · {status}", text(id)).unwrap();
-            } else {
-                writeln!(out, "- {} · rincian tidak tersedia", text(id)).unwrap();
-            }
-        }
-    } else {
-        writeln!(
-            out,
-            "- {}",
-            if data["priority"].is_array() {
-                "Tidak ada prioritas tercatat."
-            } else {
-                "tidak tersedia"
-            }
-        )
-        .unwrap();
-    }
-    let readiness = &data["readiness"];
-    writeln!(out, "\n**Kesiapan**").unwrap();
-    for (key, label) in [
-        ("in_house", "Tamu menginap"),
-        ("arrivals", "Kedatangan"),
-        ("departures", "Keberangkatan"),
-    ] {
-        let value = &readiness[key];
-        let shown = if value.is_number() {
-            value.to_string()
-        } else {
-            text(value).to_owned()
-        };
-        writeln!(out, "- {label}: {shown}").unwrap();
-    }
-    let reviews = &data["indicators"]["review_rate"];
-    if reviews["value"].is_number() {
-        writeln!(
-            out,
-            "- Tingkat ulasan: {}% ({})",
-            reviews["value"],
-            text(&reviews["status"])
-        )
-        .unwrap();
-    } else {
-        writeln!(
-            out,
-            "- Tingkat ulasan: tidak tersedia ({})",
-            text(&reviews["reason"])
-        )
-        .unwrap();
-    }
-    if let Some(sources) = report["sources"].as_object() {
-        for source in sources.values() {
-            let status = text(&source["derived"]["freshness"]);
-            if status != "terkini" {
-                writeln!(out, "- {} · {status}", text(&source["title"])).unwrap();
-            }
-        }
-    }
-    if let Some(status) = data["rules_status"].as_str() {
-        writeln!(out, "\n{status}").unwrap();
-    }
 }
 
 #[cfg(test)]

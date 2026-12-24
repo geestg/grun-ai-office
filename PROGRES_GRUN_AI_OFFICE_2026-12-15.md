@@ -57,3 +57,9 @@
 
 - Pilot untuk 22 Desember 2026 WITA lulus rekonsiliasi pada `:43101` dengan role `ai_office_uluwatu_reader` dan sesi Supabase terpisah dari layanan `:3101`. `RSV BY WHATSAPP`, `TRAVEL AGENT`, dan `OTA` tampil dengan label VHP asli serta grup Direct, B2B, dan OTA.
 - Booking, room nights, dan revenue booked cocok antara jumlah kanal, laporan Koordinator, dan view harian pada pemuatan 24 Desember 2026 pukul 07:57:07 WITA. Status “kelengkapan belum terverifikasi” tampil. Uji fixture juga mencakup label VHP tersebut. Hasil ini dicatat sebelum pemasangan.
+
+## Uji ulang briefing Operations di Koordinator Asus · 24 Des 2026
+
+- Chat Koordinator di `:43102` menampilkan enam bagian lengkap dari fixture turunan. Urutan prioritas, skor dan status insiden, check-out, rasio kesiapan, serta angka dan status lima indikator dicocokkan dengan fixture. Aturan bisnis terlihat sebagai `[USULAN]`.
+- Enam skenario lulus. *Lengkap* menampilkan bukti penutupan dan rasio per tanggal. *Kosong* membedakan nol terkonfirmasi dari data kosong. *Gagal dibaca* menampilkan galat sumber dan mengosongkan angka ulasan. *Terlambat* memberi label historis dan menandai rasio dari jadwal lama sebagai perkiraan. *Bertentangan* mencatat tiga konflik dan menyajikan workbook serta Morning Report terpisah. *Insiden terbuka tanpa bukti* mempertahankan status terbuka dan menampilkan alasan skor yang dikecualikan.
+- Uji hanya memakai fixture sintetis. Akses data resmi masih menunggu persetujuan tertulis di [Issue #10](https://github.com/geestg/grun-ai-office/issues/10).
