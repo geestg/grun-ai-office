@@ -235,8 +235,15 @@ fn show_pilot_pick_up(
     out.push_str("| Kanal VHP | Grup v3 | Booking | Room nights | Revenue booked IDR |\n| --- | --- | --- | --- | --- |\n");
     for row in &section.data {
         let source = row.source_of_business.as_deref().unwrap_or("");
-        let category = group(source.trim(), false).unwrap_or("Belum terpetakan");
-        let label = if source.trim().is_empty() {
+        let channel = source.trim();
+        let category = if channel.eq_ignore_ascii_case("RSV BY WHATSAPP") {
+            "Direct"
+        } else if channel.eq_ignore_ascii_case("OTA") {
+            "OTA"
+        } else {
+            group(channel, false).unwrap_or("Belum terpetakan")
+        };
+        let label = if channel.is_empty() {
             "Belum tercatat".to_owned()
         } else {
             source.replace(['\r', '\n'], " ").replace('|', "\\|")

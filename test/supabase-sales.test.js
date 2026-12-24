@@ -193,6 +193,15 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
     business_date: `eq.${date}`, limit: '2',
   });
 
+  pickup.data = channels.map((row, index) => ({
+    ...row, source_of_business: ['RSV BY WHATSAPP', 'TRAVEL AGENT', 'OTA'][index] ?? row.source_of_business,
+  }));
+  const vhpLabels = await answer(prompt);
+  assert.match(vhpLabels, /\| RSV BY WHATSAPP \| Direct \| 1 \| 2 \| 350000 \|/);
+  assert.match(vhpLabels, /\| TRAVEL AGENT \| B2B \| 1 \| 3 \| 420000 \|/);
+  assert.match(vhpLabels, /\| OTA \| OTA \| 1 \| 4 \| 640000 \|/);
+  pickup.data = channels;
+
   daily.revenue_booked_idr = '2510001.00';
   assert.match(await answer(prompt), /total atau pemuatan belum cocok/);
   daily.revenue_booked_idr = '2510000.00';
