@@ -76,3 +76,10 @@
 - Koordinator menyediakan pilihan Uluwatu, Canggu, dan Ubud serta enam periode Asia/Makassar. Uji fixture mencakup batas tengah malam WITA, minggu dan bulan kalender, reservasi dengan beberapa baris kamar, isolasi properti dan tanggal, serta pembeda nol terkonfirmasi dan data yang belum tersedia. Pilihan Canggu dan 7 hari juga diuji melalui browser di `:43102`.
 - Regresi live Uluwatu 22 Desember 2026 pada `:43101` memakai sesi terpisah. Direct dan OTA sesuai view Pick Up, tanpa baris B2B. Booking, room nights, dan revenue booked cocok dengan view harian pada pemuatan 26 Desember 2026 pukul 12:56:47 WITA. Status kelengkapan tetap parsial.
 - [Daftar cakupan dan kontrak view](contracts/sales-production-scope.md) mencatat persetujuan VHP serta batas role pembaca yang diperlukan sebelum perluasan live. Proses uji dihentikan. Build aktif Asus tetap `26579ca`.
+
+## Pemasangan perluasan Sales Production v3 di Asus · 26 Des 2026
+
+- Paket `46585c2` disusun dari checkout bersih dengan bukti 71 tes Rust dan 44 tes Node lulus. Smoke test `:43101` dengan sesi terpisah memverifikasi pemilih di browser, periode WITA, rekonsiliasi pilot, briefing Operations, dan price check Google Hotels. Proses uji dihentikan sebelum pemasangan.
+- Build dan launcher `26579ca` dicadangkan serta diverifikasi. Hanya `grun-ai-office.service` yang direstart. Build `46585c2` aktif di `:3101` dengan sesi Supabase layanan yang tetap valid.
+- Delapan permintaan di luar cakupan menampilkan “data belum tersedia” tanpa kueri Supabase, baik pada smoke test maupun layanan. Pick Up Uluwatu 22 Desember 2026 kembali cocok dengan view harian pada pemuatan 26 Desember pukul 12:56:47 WITA. Direct dan OTA tampil, B2B tidak memiliki baris, dan status kelengkapan tampil sebagai parsial.
+- Briefing Operations menampilkan enam bagian dengan label fixture dan `[USULAN]`. Price check Google Hotels menampilkan 27 baris penjual untuk inap 26 Desember 2026 dengan hasil yang sama seperti build sebelumnya.
