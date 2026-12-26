@@ -322,6 +322,23 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
   const prompt = 'Tampilkan Pick Up Report per kanal GRÜN Uluwatu pada 22 Desember 2026 WITA.';
   assert.equal((await ask(prompt, false)).status, 401);
   assert.equal(calls.length, 0);
+  for (const period of [
+    '20 sampai 22 Desember 2026 WITA',
+    '20–22 Desember 2026 WITA',
+    '22 Desember 2026 sampai 24 Desember WITA',
+    '20 Desember 2026 sampai 22 Desember 2026 WITA',
+    '2026-12-22/24 WITA',
+    'mulai 22 Desember 2026 WITA',
+    '22 Desember 2026 WITA dan kemarin',
+  ]) {
+    const response = await answer(`Tampilkan Pick Up Report Uluwatu ${period}.`);
+    assert.equal(calls.length, 0, period);
+    assert.match(response, /data belum tersedia/, period);
+    assert.doesNotMatch(response, /\| Kanal VHP \||Revenue booked: IDR/, period);
+  }
+  const combined = await answer('Tampilkan Sales Production v3 Uluwatu 20 sampai 22 Desember 2026 WITA.');
+  assert.equal(calls.length, 0);
+  assert.match(combined, /data belum tersedia/);
   const report = await answer(prompt);
   assert.match(report, /Status: parsial \(kelengkapan belum terverifikasi\)/);
   assert.match(report, /\| WhAtSaPp \| Direct \| 1 \| 2 \| 350000 \|/);
