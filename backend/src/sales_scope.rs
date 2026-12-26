@@ -96,7 +96,7 @@ pub(crate) struct Selection {
     period: Period,
 }
 
-pub(crate) const CHOOSE_SCOPE: &str = "Pilih satu properti (Uluwatu, Canggu, Ubud) dan satu periode (hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, 30 hari) atau satu tanggal eksplisit dalam WITA.";
+pub(crate) const CHOOSE_SCOPE: &str = "Sales Production / Pick Up Report: data belum tersedia. Pilih satu properti (Uluwatu, Canggu, Ubud) dan satu periode (hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, 30 hari) atau satu tanggal eksplisit dalam WITA.";
 
 impl Selection {
     pub(crate) fn parse(
@@ -105,6 +105,10 @@ impl Selection {
     ) -> Option<Result<Self, &'static str>> {
         let mut properties = Property::mentioned(words);
         let property = properties.next();
+        let date = words
+            .windows(3)
+            .enumerate()
+            .find_map(|(index, parts)| explicit_date(parts).map(|period| (index, period)));
         let mut periods = words
             .windows(2)
             .filter_map(|pair| match pair {
@@ -117,10 +121,29 @@ impl Selection {
             })
             .chain(words.contains(&"kemarin").then_some(Period::Yesterday))
             .map(Ok)
-            .chain(words.windows(3).filter_map(explicit_date));
+            .chain(date.map(|(_, period)| period));
         let period = periods.next();
         if !explicit_report && (property.is_none() || period.is_none()) {
             return None;
+        }
+        let has_range_marker = words.iter().any(|word| {
+            matches!(
+                *word,
+                "sampai" | "hingga" | "mulai" | "antara" | "until" | "through" | "between"
+            )
+        }) || words.windows(2).any(|pair| pair == ["s", "d"]);
+        let has_extra_date_part = date.is_some_and(|(start, _)| {
+            let prefix = &words[..start];
+            prefix.ends_with(&["dari"])
+                || prefix.ends_with(&["dari", "tanggal"])
+                || prefix.ends_with(&["from"])
+                // A shared month/year can leave another endpoint outside the matched date.
+                || prefix.iter().chain(&words[start + 3..]).any(|word| {
+                    *word != "v3" && word.bytes().any(|byte| byte.is_ascii_digit())
+                })
+        });
+        if has_range_marker || has_extra_date_part {
+            return Some(Err(CHOOSE_SCOPE));
         }
         Some(match (property, period) {
             (Some(property), Some(Ok(period)))
