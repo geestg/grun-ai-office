@@ -1,6 +1,7 @@
 use crate::{
     hermes::{Room, SalesFixture},
     sales_production::WITA,
+    sales_scope::{DateRange, Property, Selection},
     supabase_sales::{self, PILOT_DATE, SalesSource},
 };
 use chrono::{DateTime, FixedOffset, Utc};
@@ -16,9 +17,8 @@ pub(crate) struct ReportQuestion {
     pickup: bool,
     otb: bool,
     today: bool,
-    pilot_day: bool,
+    selection: Option<Result<Selection, &'static str>>,
     v3: bool,
-    other_property: bool,
     yesterday: bool,
     last_year: bool,
 }
@@ -50,16 +50,24 @@ impl ReportQuestion {
         let named_ops = mentions(&["operations", "operasional", "operasi", "ops"]);
         let production = named_sales || mentions(&["produksi", "revenue"]);
         let today = words.windows(2).any(|words| words == ["hari", "ini"]);
-        let pilot_day = (production || adr || mentions(&["uluwatu"]))
-            && words
-                .windows(3)
-                .any(|words| words == ["2026", "12", "22"] || words == ["22", "desember", "2026"]);
+        let production_report = ["sales production", "produksi sales", "produksi penjualan"]
+            .iter()
+            .any(|name| question.contains(name));
+        let compares_history = mentions(&["bandingkan", "dibanding", "pembanding", "perbandingan"])
+            || question.contains("tahun lalu");
+        let selection = if production || adr || pick_up_report {
+            Selection::parse(
+                &words,
+                (production_report && !compares_history) || pick_up_report,
+            )
+        } else {
+            None
+        };
         let v3 = mentions(&["v3", "funnel"])
             || pick_up_report
             || ["per jam", "meta ads", "sales by channels"]
                 .iter()
                 .any(|phrase| question.contains(phrase));
-        let other_property = mentions(&["canggu", "ubud"]);
         let yesterday = (mentions(&["kemarin"])
             && (production
                 || (!named_ops
@@ -96,7 +104,7 @@ impl ReportQuestion {
             || otb
             || yesterday
             || last_year
-            || pilot_day
+            || selection.is_some()
             || (today && production)
             || mentions(&["revenue", "okupansi", "reservasi"])
             || question.contains("booking pace")
@@ -117,9 +125,8 @@ impl ReportQuestion {
             pickup,
             otb,
             today,
-            pilot_day,
+            selection,
             v3,
-            other_property,
             yesterday,
             last_year,
         })
@@ -130,38 +137,37 @@ impl ReportQuestion {
         let fixture_on = crate::hermes::fixture_enabled();
         let mut answer = String::new();
         if self.sales {
-            let use_pilot = self.pilot_day
-                || (source.is_some() && self.today && now.date_naive() == PILOT_DATE);
-            if use_pilot && !self.other_property {
-                let daily = supabase_sales::answer(&mut answer, source, now);
-                if self.v3 {
-                    supabase_sales::append_v3(&mut answer, source, now, daily.as_ref());
-                }
-                for (requested, section) in [
-                    (self.pickup, "Pickup OTB"),
-                    (self.otb, "OTB 30 malam"),
-                    (self.adr, "Matriks ADR properti dan kanal"),
-                    (
-                        self.yesterday || self.last_year,
-                        "Pembanding historis produksi",
-                    ),
-                ] {
-                    if requested {
-                        writeln!(
-                            answer,
-                            "{section} · data belum tersedia dari view produksi harian."
-                        )
-                        .unwrap();
+            match self.selection {
+                Some(Ok(selection)) => {
+                    if let Some(range) = selection.range(now) {
+                        if selection.property == Property::Uluwatu
+                            && range == DateRange::day(PILOT_DATE)
+                            && !source.is_some_and(SalesSource::has_period_fixture)
+                        {
+                            self.pilot(&mut answer, source, now);
+                        } else {
+                            supabase_sales::answer_period(
+                                &mut answer,
+                                source,
+                                now,
+                                selection.property,
+                                range,
+                                self.v3,
+                            );
+                        }
+                    } else {
+                        answer.push_str("Periode Sales Production tidak valid.\n");
                     }
                 }
-            } else if self.pilot_day {
-                answer.push_str(
-                    "Data Sales Production belum tersedia untuk properti yang diminta.\n",
-                );
-            } else {
-                answer.push_str("## Sales & Marketing (sintetis)\n\n");
-                let report = fixture_on.then(|| Room::sales_fixture().ok()).flatten();
-                self.sales(&mut answer, report.as_ref(), now);
+                Some(Err(message)) => writeln!(answer, "{message}").unwrap(),
+                None if source.is_some() && self.today && now.date_naive() == PILOT_DATE => {
+                    self.pilot(&mut answer, source, now);
+                }
+                None => {
+                    answer.push_str("## Sales & Marketing (sintetis)\n\n");
+                    let report = fixture_on.then(|| Room::sales_fixture().ok()).flatten();
+                    self.sales(&mut answer, report.as_ref(), now);
+                }
             }
         }
         if self.operations {
@@ -175,6 +181,27 @@ impl ReportQuestion {
             }
         }
         answer
+    }
+
+    fn pilot(&self, out: &mut String, source: Option<&SalesSource>, now: DateTime<FixedOffset>) {
+        let daily = supabase_sales::answer(out, source, now);
+        if self.v3 {
+            supabase_sales::append_v3(out, source, now, daily.as_ref());
+        }
+        for (requested, section) in [
+            (self.pickup, "Pickup OTB"),
+            (self.otb, "OTB 30 malam"),
+            (self.adr, "Matriks ADR properti dan kanal"),
+            (self.last_year, "Pembanding historis produksi"),
+        ] {
+            if requested {
+                writeln!(
+                    out,
+                    "{section} · data belum tersedia dari view produksi harian."
+                )
+                .unwrap();
+            }
+        }
     }
 
     fn sales(&self, out: &mut String, report: Option<&SalesFixture>, now: DateTime<FixedOffset>) {

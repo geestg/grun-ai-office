@@ -12,6 +12,7 @@ mod reporting;
 mod roster;
 mod runtime;
 mod sales_production;
+mod sales_scope;
 mod sales_v3;
 mod store;
 mod supabase_sales;

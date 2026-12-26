@@ -70,3 +70,9 @@
 - Build dan launcher `ca6361c` dicadangkan dan diperiksa sebelum restart `grun-ai-office.service`. Build `26579ca` aktif pada `:3101` dengan konfigurasi privat layanan dan sesi Supabase terkelola yang masih valid.
 - Satu PIN kantor membuka Koordinator. Untuk GRÜN Uluwatu, 22 Desember 2026 WITA, jumlah kanal dan ketiga metrik Koordinator cocok dengan view harian pada pemuatan 26 Desember 2026 pukul 12:56:47 WITA. Direct dan OTA tampil sesuai view. Pemuatan tersebut tidak memiliki baris B2B. Status “parsial (kelengkapan belum terverifikasi)” tampil.
 - Briefing Operations menampilkan enam bagian dengan sumber fixture sintetis dan label `[USULAN]`. Price check Google Hotels untuk inap 26 Desember 2026 menampilkan 27 baris penjual dan hasil yang sama dengan build sebelumnya.
+
+## Perluasan cakupan Sales Production v3 · 26 Des 2026
+
+- Koordinator menyediakan pilihan Uluwatu, Canggu, dan Ubud serta enam periode Asia/Makassar. Uji fixture mencakup batas tengah malam WITA, minggu dan bulan kalender, reservasi dengan beberapa baris kamar, isolasi properti dan tanggal, serta pembeda nol terkonfirmasi dan data yang belum tersedia. Pilihan Canggu dan 7 hari juga diuji melalui browser di `:43102`.
+- Regresi live Uluwatu 22 Desember 2026 pada `:43101` memakai sesi terpisah. Direct dan OTA sesuai view Pick Up, tanpa baris B2B. Booking, room nights, dan revenue booked cocok dengan view harian pada pemuatan 26 Desember 2026 pukul 12:56:47 WITA. Status kelengkapan tetap parsial.
+- [Daftar cakupan dan kontrak view](contracts/sales-production-scope.md) mencatat persetujuan VHP serta batas role pembaca yang diperlukan sebelum perluasan live. Proses uji dihentikan. Build aktif Asus tetap `26579ca`.

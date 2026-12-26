@@ -249,6 +249,16 @@ body[data-panel='chat'] #panel { transform: none; opacity: 1; pointer-events: au
 }
 .q:hover { background: #f1f5fb; border-color: rgba(79, 124, 255, .5); }
 
+.sales-production { padding: 0 16px 10px; font-size: 13px; }
+.sales-production summary { width: fit-content; cursor: pointer; font-weight: 600; }
+.sales-production form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 8px; }
+.sales-production label { display: grid; gap: 3px; }
+.sales-production select {
+  min-height: 34px; padding: 4px 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: #fff; color: var(--ink); font: inherit;
+}
+.sales-production button:disabled { opacity: .45; cursor: default; }
+
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 8px; border-top: 1px solid var(--line); }
 #input {
   flex: 1; resize: none; max-height: 140px; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;

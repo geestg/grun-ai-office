@@ -11,7 +11,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod period;
 mod session;
+pub(crate) use period::answer_period;
 use session::Profile;
 
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
@@ -190,7 +192,7 @@ impl SalesSource {
             match &self.credentials {
                 None => true,
                 Some(Credentials::Static { token, .. }) => {
-                    !pilot_pick_up && user_access_token(token, view)
+                    !pilot_pick_up && view != period::VIEW && user_access_token(token, view)
                 }
                 Some(Credentials::Managed(_)) => pilot_pick_up,
             },
@@ -208,6 +210,10 @@ impl SalesSource {
     }
 
     fn new(base: &str, view: &str, credentials: Option<Credentials>) -> Result<Self> {
+        ensure!(
+            credentials.is_none() || view != period::VIEW,
+            "View Sales Production periode hanya tersedia untuk fixture."
+        );
         let mut endpoint = Url::parse(base).context("URL Supabase RO tidak valid.")?;
         let allowed_host = match (
             credentials.is_some(),
@@ -250,7 +256,11 @@ impl SalesSource {
         Ok(())
     }
 
-    fn read<T: DeserializeOwned>(&self, endpoint: &Url) -> Result<Option<T>> {
+    fn read_rows<T: DeserializeOwned>(
+        &self,
+        endpoint: &Url,
+        max_size: &str,
+    ) -> Result<Vec<Scope<T>>> {
         let credentials = match &self.credentials {
             Some(Credentials::Static { key, token }) => Some((key.as_str(), token.clone())),
             Some(Credentials::Managed(profile)) => {
@@ -264,10 +274,14 @@ impl SalesSource {
                 .as_ref()
                 .map(|(key, token)| (*key, Some(token.as_str()))),
             None,
+            max_size,
         )?;
-        let mut rows: Vec<Scope<T>> = serde_json::from_slice(&received).map_err(|_| {
-            anyhow::anyhow!("Respons view Supabase RO tidak sesuai kontrak agregat.")
-        })?;
+        serde_json::from_slice(&received)
+            .map_err(|_| anyhow::anyhow!("Respons view Supabase RO tidak sesuai kontrak agregat."))
+    }
+
+    fn read<T: DeserializeOwned>(&self, endpoint: &Url) -> Result<Option<T>> {
+        let mut rows = self.read_rows::<T>(endpoint, "8192")?;
         match rows.len() {
             0 => Ok(None),
             1 => {
@@ -289,6 +303,7 @@ fn supabase_request(
     endpoint: &Url,
     credentials: Option<(&str, Option<&str>)>,
     body: Option<&str>,
+    max_size: &str,
 ) -> Result<Vec<u8>> {
     let mut child = Command::new("curl")
         .args([
@@ -300,7 +315,7 @@ fn supabase_request(
             "--max-time",
             "8",
             "--max-filesize",
-            "8192",
+            max_size,
             "--proto",
             if credentials.is_some() {
                 "=https"
@@ -429,6 +444,9 @@ pub(crate) fn answer(
             "Sales Production: {UNAVAILABLE}.\nWaktu pemuatan terakhir: {UNAVAILABLE}."
         )
         .unwrap();
+        if synthetic.is_empty() {
+            period::pilot_coverage(out);
+        }
         return None;
     };
     if !synthetic.is_empty() {

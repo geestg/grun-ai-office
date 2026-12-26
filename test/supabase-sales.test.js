@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -22,6 +22,7 @@ async function coordinatorFixture(t, mock, dailyView, v3View) {
   const probe = http.createServer();
   const port = await listen(probe);
   await new Promise((done) => probe.close(done));
+  assert.notEqual(port, 3101);
 
   const root = fileURLToPath(new URL('..', import.meta.url));
   const directory = await mkdtemp(resolve(tmpdir(), 'grun-supabase-ro-test-'));
@@ -32,10 +33,10 @@ async function coordinatorFixture(t, mock, dailyView, v3View) {
   const child = spawn(binary, [], {
     cwd: directory,
     env: {
-      PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory,
+      PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory, RATE_PER_MINUTE: '60',
       GRUN_HERMES_FIXTURE: '1', GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${mockPort}`,
       GRUN_SUPABASE_RO_VIEW: dailyView,
-      GRUN_SUPABASE_RO_V3_VIEW: v3View,
+      ...(v3View && { GRUN_SUPABASE_RO_V3_VIEW: v3View }),
     },
     stdio: 'ignore',
   });
@@ -115,7 +116,10 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
     property: 'eq.GRÜN Uluwatu', business_date: 'eq.2026-12-22', limit: '2',
   });
 
-  assert.match(await answer('Tampilkan produksi Sales Canggu pada 2026-12-22.'), /belum tersedia/);
+  assert.match(await answer('Tampilkan produksi Sales Canggu pada 2026-12-22.'), /data belum tersedia[\s\S]*Cakupan sumber live VHP via Supabase: GRÜN Uluwatu · 2026-12-22 WITA/);
+  assert.match(await answer('Tampilkan Pick Up Report Uluwatu pada 2026-12-23.'), /data belum tersedia[\s\S]*GRÜN Uluwatu · 2026-12-22 WITA/);
+  assert.match(await answer('Tampilkan Sales Production v3 Ubud 30 hari.'), /data belum tersedia[\s\S]*GRÜN Uluwatu · 2026-12-22 WITA/);
+  assert.match(await answer('Bandingkan Sales Production Canggu kemarin dengan tahun lalu.'), /Sales Production · GRÜN Canggu[\s\S]*data belum tersedia/);
   assert.equal(calls.length, 1);
   const brief = await answer('Tampilkan Sales Production v3 Uluwatu untuk 22 Desember 2026 WITA.');
   assert.match(brief, /VHP fixture.*2026-12-22.*08:20:00 WITA/);
@@ -144,6 +148,150 @@ test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', 
   rows = [row];
   status = 403;
   assert.match(await answer(prompt), /Sales Production: data belum tersedia/);
+});
+
+test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi dan kanal per tanggal', async (t) => {
+  const contract = JSON.parse(await readFile(new URL('../contracts/sales-production-daily-v3.schema.json', import.meta.url)));
+  const properties = contract.items.properties.property.enum;
+  const makassar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Makassar', dateStyle: 'short' });
+  const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+  const now = new Date();
+  const today = makassar.format(now);
+  const yesterday = addDays(today, -1);
+  const midnight = Date.parse(today + 'T00:00:00+08:00');
+  const firstThisMonth = today.slice(0, 8) + '01';
+  const lastPrevMonth = addDays(firstThisMonth, -1);
+  const sinceMonday = (new Date(today).getUTCDay() + 6) % 7;
+  const loaded = now.toISOString();
+  const reservationLine = (property, booking, line, channel, room_nights, idr, offset = 0, status = 'CONFIRMED') => ({
+    property, booking, line, channel, room_nights, idr, status,
+    date: makassar.format(new Date(midnight + offset)),
+  });
+  const duplicate = reservationLine(properties[0], 'A', '1', 'RSV BY WHATSAPP', 2, 300);
+  const source = [
+    duplicate, { ...duplicate },
+    reservationLine(properties[0], 'A', '2', 'RSV BY WHATSAPP', 1, 200),
+    reservationLine(properties[0], 'B', '1', 'OTA', 1, 400),
+    reservationLine(properties[0], 'C', '1', 'OTA', 3, 700, -1),
+    reservationLine(properties[0], 'D', '1', 'OTA', 20, 5000, 0, 'CANCEL RESERVATION'),
+    { ...reservationLine(properties[0], 'E', '1', 'OTA', 30, 9000), complimentary: true },
+    reservationLine(properties[1], 'A', '1', 'TRAVEL AGENT', 5, 1200),
+  ];
+  const aggregate = (property, business_date) => {
+    const lines = new Map(source.filter((row) => row.property === property && row.date === business_date
+      && row.status !== 'CANCEL RESERVATION' && !row.complimentary)
+      .map((row) => [JSON.stringify([row.booking, row.line]), row]));
+    const summarize = (rows) => ({
+      bookings: new Set(rows.map((row) => row.booking)).size,
+      room_nights: rows.reduce((total, row) => total + row.room_nights, 0),
+      revenue_booked_idr: String(rows.reduce((total, row) => total + row.idr, 0)),
+    });
+    const rows = [...lines.values()];
+    const channels = [...new Set(rows.map((row) => row.channel))].map((source_of_business) => ({
+      source_of_business, ...summarize(rows.filter((row) => row.channel === source_of_business)),
+    }));
+    return {
+      property, business_date, ...summarize(rows), is_complete: true, last_loaded_at: loaded,
+      pick_up: { last_loaded_at: loaded, channels },
+    };
+  };
+
+  const calls = [];
+  let mutate = (rows) => rows;
+  const mock = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const params = url.searchParams;
+    const property = params.get('property')?.slice(3);
+    const dates = params.getAll('business_date').map((value) => value.slice(value.indexOf('.') + 1));
+    const [start, end = start] = dates;
+    calls.push({ method: req.method, url, property, dates, authenticated: !!(req.headers.apikey || req.headers.authorization) });
+    if (url.pathname !== '/rest/v1/' + contract.title || !properties.includes(property) || !start) {
+      res.writeHead(400).end();
+      return;
+    }
+    const rows = [];
+    for (let date = start; date <= end && rows.length < 31; date = addDays(date, 1)) {
+      if (property === properties[2] && date === today) continue;
+      const row = aggregate(property, date);
+      if (property === properties[2] && date === yesterday) row.is_complete = false;
+      rows.push(row);
+    }
+    res.end(JSON.stringify(mutate(rows)));
+  });
+  const { answer, ask } = await coordinatorFixture(t, mock, contract.title);
+  const prompt = (property, period) => `Tampilkan Sales Production v3 ${property} ${period}.`;
+  assert.equal((await ask(prompt('Uluwatu', 'hari ini'), false)).status, 401);
+  assert.match(await answer(prompt('Uluwatu dan Canggu', 'hari ini')), /Pilih satu properti/);
+  assert.match(await answer(prompt('Uluwatu', '7 hari dan 30 hari')), /Pilih satu properti/);
+  assert.match(await answer('Bandingkan Sales Production Canggu hari ini dengan kemarin.'), /Pilih satu properti/);
+  assert.match(await answer(prompt('Uluwatu', '2026-02-30')), /Tanggal Sales Production tidak valid/);
+  assert.match(await answer(prompt('Uluwatu', addDays(today, 1))), /tanggal yang belum berjalan/);
+  assert.equal(calls.length, 0);
+
+  for (const [name, period, start, end] of [
+    ['Uluwatu', 'hari ini', today, today],
+    ['Uluwatu', 'kemarin', yesterday, yesterday],
+    ['Uluwatu', '7 hari', addDays(today, -6), today],
+    ['Canggu', 'minggu lalu', addDays(today, -sinceMonday - 7), addDays(today, -sinceMonday - 1)],
+    ['Ubud', 'bulan lalu', lastPrevMonth.slice(0, 8) + '01', lastPrevMonth],
+    ['Uluwatu', '30 hari', addDays(today, -29), today],
+  ]) {
+    const report = await answer(prompt(name, period));
+    assert.ok(report.includes(`Sales Production · GRÜN ${name} (sintetis)`));
+    assert.ok(report.includes(`${start}–${end} WITA (Asia/Makassar)`));
+    const call = calls.at(-1);
+    assert.equal(call.property, 'GRÜN ' + name);
+    assert.deepEqual(call.dates, start === end ? [start] : [start, end]);
+    assert.deepEqual(call.url.searchParams.getAll('business_date'),
+      start === end ? ['eq.' + start] : ['gte.' + start, 'lte.' + end]);
+    assert.equal(call.url.searchParams.get('limit'), String((Date.parse(end) - Date.parse(start)) / 86_400_000 + 2));
+    assert.deepEqual(call.url.searchParams.get('select').split(','), contract.items.required);
+  }
+  assert.ok(calls.every(({ method, authenticated }) => method === 'GET' && !authenticated));
+
+  const week = await answer(prompt('Uluwatu', '7 hari'));
+  assert.ok(week.includes(`| ${today} | 2 | 4 | 900 | 225.00 |`));
+  assert.ok(week.includes(`| ${yesterday} | 1 | 3 | 700 | 233.33 |`));
+  assert.match(week, /Total periode \(parsial\): 3 booking · 7 room nights · revenue booked IDR 1600 · ADR IDR 228\.57/);
+  assert.match(week, /\| RSV BY WHATSAPP \| Direct \| 1 \| 3 \| 500 \|/);
+  assert.match(week, /\| OTA \| OTA \| 2 \| 4 \| 1100 \|/);
+  assert.match(week, /\| Total \| \| 3 \| 7 \| 1600 \|/);
+  assert.doesNotMatch(week, /TRAVEL AGENT|1200/);
+  const canggu = await answer(prompt('Canggu', 'hari ini'));
+  assert.match(canggu, /\| TRAVEL AGENT \| B2B \| 1 \| 5 \| 1200 \|/);
+  assert.doesNotMatch(canggu, /RSV BY WHATSAPP|\| OTA \|/);
+
+  const zero = await answer(prompt('Canggu', 'kemarin'));
+  assert.match(zero, /0 \| 0 \| 0 \| data belum tersedia .*nol terkonfirmasi/);
+  assert.match(zero, /\| Total \| \| 0 \| 0 \| 0 \|/);
+  for (const period of ['hari ini', 'kemarin', '7 hari']) {
+    const missing = await answer(prompt('Ubud', period));
+    assert.match(missing, /Total periode: data belum tersedia/);
+    assert.doesNotMatch(missing, /\| Total \|/);
+  }
+
+  for (const mutateScope of [
+    ([row]) => [{ ...row, property: properties[1] }],
+    ([row]) => [{ ...row, business_date: yesterday }],
+    ([row]) => [row, row],
+  ]) {
+    mutate = mutateScope;
+    const mismatch = await answer(prompt('Uluwatu', 'hari ini'));
+    assert.match(mismatch, /Sales Production: data belum tersedia/);
+    assert.doesNotMatch(mismatch, /RSV BY WHATSAPP|Total periode/);
+  }
+  for (const alterPickUp of [
+    (pickUp) => ({ ...pickUp, last_loaded_at: new Date(now.valueOf() - 1000).toISOString() }),
+    (pickUp) => ({ ...pickUp, channels: pickUp.channels.map((row) => ({ ...row, bookings: row.bookings + 1 })) }),
+    (pickUp) => ({ ...pickUp, channels: [...pickUp.channels, pickUp.channels[0]] }),
+    () => null,
+  ]) {
+    mutate = ([row]) => [{ ...row, pick_up: alterPickUp(row.pick_up) }];
+    const mismatch = await answer(prompt('Uluwatu', 'hari ini'));
+    assert.match(mismatch, /Total periode \(parsial\): 2 booking/);
+    assert.match(mismatch, /Pick Up Report\s+data belum tersedia/);
+    assert.doesNotMatch(mismatch, /RSV BY WHATSAPP|\| Total \|/);
+  }
 });
 
 test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pemuatan harian', async (t) => {

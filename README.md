@@ -126,6 +126,10 @@ Untuk refresh sesi pilot, jalankan `python3 scripts/supabase-ro-login.py` di ter
 
 ### Sales Production v3 di Koordinator
 
+Buka pemilih **Sales Production v3** di chat Koordinator, atau kirim `Tampilkan Sales Production v3 Canggu minggu lalu`. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).
+
+View periode `ai_office_sales_daily_v3` hanya dapat dipakai dengan mock Supabase loopback dalam mode fixture. Pilot live hanya mencakup Uluwatu, 22 Desember 2026 WITA. Permintaan di luar cakupan tersebut menampilkan “data belum tersedia” dan cakupan pilot tanpa kueri live.
+
 Untuk cakupan pilot, kirim `Tampilkan Sales Production v3 Uluwatu pada 22 Desember 2026 WITA`. Read-only view harian tetap dipakai untuk angka VHP. Jika sudah disetujui dan tersedia, isi `GRUN_SUPABASE_RO_V3_VIEW` dengan nama view agregat kedua pada proyek dan profil baca yang sama. View kedua memakai kunci `property` dan `business_date` yang sama. Setiap bagian membawa `source`, `period_start`, `period_end`, `updated_at`, `is_complete`, dan objek atau daftar `data`. Sumber yang belum terhubung memakai nilai kosong dan tampil sebagai “data belum tersedia”.
 
 - `hourly` memuat booking, room nights dan revenue IDR menurut jam pembuatan booking WITA. `hourly_comparisons` menerima seri pembanding yang cakupannya sudah diizinkan. Produksi VHP dan pemuatan terakhir berasal dari agregat `all_reservation_list` dan `_dlt_loads`.

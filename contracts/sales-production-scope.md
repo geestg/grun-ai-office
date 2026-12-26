@@ -1,0 +1,25 @@
+# Cakupan Sales Production v3
+
+| Sumber | Properti dan tanggal | Status akses |
+| --- | --- | --- |
+| `ai_office_sales_uluwatu_pilot` | GRÜN Uluwatu, 22 Desember 2026 WITA | Pilot live baca-saja yang sudah diizinkan |
+| `ai_office_sales_uluwatu_pickup_pilot` | GRÜN Uluwatu, 22 Desember 2026 WITA, kanal VHP pada pemuatan yang sama | Pilot live baca-saja yang sudah diizinkan |
+| `ai_office_sales_daily_v3` | Uluwatu, Canggu, Ubud dan periode kalender di bawah | Kontrak usulan, diuji pada mock loopback |
+
+“Hari ini” dan “kemarin” adalah satu tanggal WITA. “7 hari” dan “30 hari” mencakup hari ini dan masing-masing 6 atau 29 hari sebelumnya. “Minggu lalu” adalah Senin–Minggu sebelum minggu ini. “Bulan lalu” adalah seluruh bulan kalender sebelumnya. Tanggal menyatakan waktu pembuatan booking di `Asia/Makassar`. Permintaan memakai satu properti dan satu periode atau tanggal eksplisit.
+
+## Kontrak perluasan
+
+[Skema respons agregat](sales-production-daily-v3.schema.json) berlaku untuk satu GET ke `/rest/v1/ai_office_sales_daily_v3`. Filter `property=eq.<properti>` dan `business_date=eq.<tanggal>` atau batas inklusif `gte` dan `lte` wajib dikirim. Satu permintaan mencakup maksimal 31 tanggal. Kunci unik respons adalah `(property, business_date)`. Baris ganda atau di luar filter membuat hasil ditolak.
+
+- Gunakan definisi pilot VHP untuk pembatalan, complimentary, room nights, dan revenue booked. Tetapkan satu tanggal pembuatan WITA, properti, dan kanal kanonis untuk setiap reservasi unik sebelum menghitung agregat. Hitung tiap reservasi sekali. Jika reservasi memiliki beberapa baris kamar yang sah, agregasikan room nights dan revenue-nya sekali di reservasi itu. Duplikat ingestion bukan baris kamar tambahan. Bila identitas atau alokasi reservasi konflik, tandai metrik terkait belum tersedia. Invarian satu tanggal per reservasi memungkinkan penjumlahan booking unik harian dalam satu properti.
+- `last_loaded_at` berasal dari pemuatan VHP yang berhasil untuk cakupan baris. Breakdown kanal membawa timestamp pemuatan yang sama. Jumlah booking, room nights, dan revenue IDR tiap kanal harus sama dengan total harian. Gunakan satu baris per label VHP asli, termasuk paling banyak satu label `null` bila kanal belum tercatat. Kirim nilai IDR sebagai teks desimal bulat untuk menjaga presisi pada konsumen JSON.
+- Baris tanpa bukti pemuatan atau metrik `null` berarti data belum tersedia. Nol produksi yang dikonfirmasi memiliki pemuatan sah, `is_complete: true`, tiga metrik bernilai nol, dan breakdown kanal kosong. Breakdown `null` berarti kanal belum tersedia. Status hari ini masih bisa parsial karena hari berjalan. Jika ada tanggal atau metrik hilang, jangan terbitkan total periode seolah lengkap.
+
+## Izin yang masih diperlukan
+
+1. Persetujuan tertulis pemilik VHP untuk daftar properti dan tanggal minimum–maksimum yang boleh dibaca. Persetujuan baru diperlukan untuk tanggal Uluwatu selain 22 Desember 2026 serta seluruh tanggal Canggu dan Ubud. Periode bergulir juga memerlukan batas maju yang disetujui secara eksplisit.
+2. Persetujuan pemilik database atas definisi reservasi unik, kelengkapan per tanggal, dan pemetaan satu kanal per reservasi. Setelah itu, pemilik database dapat meninjau pembuatan view agregat dan pemberian `SELECT` hanya kepada role pembaca dengan pembatasan cakupan di sisi database. Tetapkan nama view, role, dan periode yang disetujui sebelum mengubah pembatasan adapter live.
+3. Untuk bagian v3 lain, persetujuan baca terpisah per sumber, periode, properti, dan kolom agregat diperlukan untuk WhatsApp, GA, Google Ads, Meta Ads, booking funnel, dan workbook. Pembanding historis dan OTB live juga memerlukan cakupan VHP tersendiri. Kontrak ini mencakup produksi harian dan Pick Up saja.
+
+Acuan: [Issue #18](https://github.com/geestg/grun-ai-office/issues/18) dan [Sales Production v3](../README.md#sales-production-v3-di-koordinator).

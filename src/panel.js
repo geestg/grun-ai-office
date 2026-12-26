@@ -19,6 +19,9 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     activity: $('task-activity'),
     messages: $('messages'),
     quick: $('quick'),
+    salesProduction: $('sales-production'),
+    salesProductionForm: $('sales-production-form'),
+    salesProductionSubmit: $('sales-production-submit'),
     form: $('composer'),
     input: $('input'),
     send: $('btn-send'),
@@ -103,6 +106,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     els.avatar.textContent = initials(agent.name);
     els.name.textContent = agent.name;
     els.role.textContent = `${agent.role} · ${div.name}`;
+    els.salesProduction.hidden = agentId !== 'coordinator';
 
     // rekan satu divisi
     els.mates.innerHTML = '';
@@ -142,10 +146,11 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   function syncSend() {
     const busy = live.has(currentId);
     els.send.disabled = busy || !els.input.value.trim() || agentById(currentId)?.active === false;
+    els.salesProductionSubmit.disabled = busy;
     els.input.placeholder = busy ? `${agentById(currentId).name.split(' ')[0]} sedang bekerja…` : 'Tulis pesan…';
   }
 
-  async function submit(text) {
+  async function submit(text, { standalone = false } = {}) {
     const id = currentId;
     text = (text || '').trim();
     if (!id || !text || live.has(id) || agentById(id)?.active === false) return;
@@ -174,7 +179,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     try {
       const full = await streamChat(id, sent, {
         signal: l.abort.signal,
-        taskId: pending.get(id),
+        taskId: standalone ? undefined : pending.get(id),
         onTask: (event) => {
           tasks.set(event.id, event);
           if (!event.parentTaskId) {
@@ -238,6 +243,12 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   els.form.addEventListener('submit', (e) => {
     e.preventDefault();
     submit(els.input.value);
+  });
+  els.salesProductionForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (currentId !== 'coordinator') return;
+    const selection = new FormData(e.currentTarget);
+    submit(`Tampilkan Sales Production v3 ${selection.get('property')} ${selection.get('period')}.`, { standalone: true });
   });
   els.input.addEventListener('input', () => {
     autosize();

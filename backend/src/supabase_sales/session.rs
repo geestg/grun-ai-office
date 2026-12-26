@@ -95,8 +95,9 @@ impl Profile {
             endpoint.set_path("/auth/v1/token");
             endpoint.set_query(Some("grant_type=refresh_token"));
             let body = serde_json::json!({ "refresh_token": refresh_token }).to_string();
-            let received = supabase_request(&endpoint, Some((&self.key, None)), Some(&body))
-                .context("Refresh Supabase Auth gagal.")?;
+            let received =
+                supabase_request(&endpoint, Some((&self.key, None)), Some(&body), "8192")
+                    .context("Refresh Supabase Auth gagal.")?;
             serde_json::from_slice(&received)
                 .map_err(|_| anyhow::anyhow!("Respons refresh Supabase Auth tidak valid."))
         })

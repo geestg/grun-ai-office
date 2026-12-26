@@ -17,6 +17,14 @@
  <aside id="panel" aria-label="Chat" aria-hidden="true" inert>
   <div class="panel-head"><div id="avatar" class="avatar"></div><div class="who"><strong id="who-name"></strong><span id="who-role"></span></div><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
   <div id="mates" class="mates"></div><div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div><div id="quick" class="quick"></div>
+  <details id="sales-production" class="sales-production" hidden>
+    <summary>Sales Production v3</summary>
+    <form id="sales-production-form">
+      <label>Properti <select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
+      <label>Periode <select id="sales-period" name="period"><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
+      <button id="sales-production-submit" class="q" type="submit">Tampilkan laporan</button>
+    </form>
+  </details>
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" type="submit" data-icon="send" aria-label="Kirim"></button></form><div class="panel-foot">GPT-6 Luna · Riwayat tersimpan di browser · Periksa kembali jawaban AI</div>
  </aside>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">

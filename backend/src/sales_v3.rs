@@ -123,8 +123,8 @@ struct Channel {
 }
 
 #[derive(Deserialize)]
-struct PickUpChannel {
-    source_of_business: Option<String>,
+pub(crate) struct PickUpChannel {
+    pub(crate) source_of_business: Option<String>,
     bookings: u64,
     room_nights: u64,
     #[serde(deserialize_with = "whole_idr")]
@@ -206,18 +206,7 @@ fn show_pilot_pick_up(
     section: &Section<Vec<PickUpChannel>>,
     daily: Option<&DailySales>,
 ) {
-    let mut labels = BTreeSet::new();
-    let totals = section.data.iter().try_fold([0u64; 3], |totals, row| {
-        if !labels.insert(row.source_of_business.as_deref()) {
-            return None;
-        }
-        Some([
-            totals[0].checked_add(row.bookings)?,
-            totals[1].checked_add(row.room_nights)?,
-            totals[2].checked_add(row.revenue_booked_idr?)?,
-        ])
-    });
-    let Some([bookings, room_nights, revenue]) = totals.filter(|totals| {
+    let Some(totals) = pickup_totals(&section.data).filter(|totals| {
         daily.is_some_and(|day| {
             day.last_loaded_at == Some(section.updated_at)
                 && [day.bookings, day.room_nights, day.revenue_booked_idr] == totals.map(Some)
@@ -232,9 +221,49 @@ fn show_pilot_pick_up(
     };
 
     writeln!(out, "{}\n", section.evidence()).unwrap();
+    write_pickup_table(
+        out,
+        totals,
+        section
+            .data
+            .iter()
+            .filter_map(|row| Some((row.source_of_business.as_deref(), row.metrics()?))),
+    );
+    out.push_str("Total cocok dengan view harian pada pemuatan yang sama.\n");
+}
+
+impl PickUpChannel {
+    pub(crate) fn metrics(&self) -> Option<[u64; 3]> {
+        Some([self.bookings, self.room_nights, self.revenue_booked_idr?])
+    }
+}
+
+pub(crate) fn add_metrics(left: [u64; 3], right: [u64; 3]) -> Option<[u64; 3]> {
+    Some([
+        left[0].checked_add(right[0])?,
+        left[1].checked_add(right[1])?,
+        left[2].checked_add(right[2])?,
+    ])
+}
+
+pub(crate) fn pickup_totals(rows: &[PickUpChannel]) -> Option<[u64; 3]> {
+    let mut labels = BTreeSet::new();
+    rows.iter().try_fold([0; 3], |totals, row| {
+        if !labels.insert(row.source_of_business.as_deref()) {
+            return None;
+        }
+        add_metrics(totals, row.metrics()?)
+    })
+}
+
+pub(crate) fn write_pickup_table<'a>(
+    out: &mut String,
+    [bookings, room_nights, revenue]: [u64; 3],
+    rows: impl IntoIterator<Item = (Option<&'a str>, [u64; 3])>,
+) {
     out.push_str("| Kanal VHP | Grup v3 | Booking | Room nights | Revenue booked IDR |\n| --- | --- | --- | --- | --- |\n");
-    for row in &section.data {
-        let source = row.source_of_business.as_deref().unwrap_or("");
+    for (source, [bookings, nights, idr]) in rows {
+        let source = source.unwrap_or("");
         let channel = source.trim();
         let category = if channel.eq_ignore_ascii_case("RSV BY WHATSAPP") {
             "Direct"
@@ -250,10 +279,7 @@ fn show_pilot_pick_up(
         };
         writeln!(
             out,
-            "| {label} | {category} | {} | {} | {} |",
-            row.bookings,
-            row.room_nights,
-            value(row.revenue_booked_idr)
+            "| {label} | {category} | {bookings} | {nights} | {idr} |"
         )
         .unwrap();
     }
@@ -262,7 +288,6 @@ fn show_pilot_pick_up(
         "| Total | | {bookings} | {room_nights} | {revenue} |\n"
     )
     .unwrap();
-    out.push_str("Total cocok dengan view harian pada pemuatan yang sama.\n");
 }
 
 fn show_hours(out: &mut String, section: &Section<Vec<Hourly>>) {

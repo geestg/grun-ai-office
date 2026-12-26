@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ai_office_sales_daily_v3",
+  "description": "Agregat VHP harian per properti dan tanggal pembuatan booking Asia/Makassar. Hasil tanpa baris berarti data belum tersedia.",
+  "type": "array",
+  "maxItems": 31,
+  "items": {
+    "type": "object",
+    "required": ["property", "business_date", "bookings", "room_nights", "revenue_booked_idr", "last_loaded_at", "is_complete", "pick_up"],
+    "properties": {
+      "property": { "enum": ["GRÜN Uluwatu", "GRÜN Canggu", "GRÜN Ubud"] },
+      "business_date": { "type": "string", "format": "date" },
+      "bookings": { "$ref": "#/$defs/nullableCount" },
+      "room_nights": { "$ref": "#/$defs/nullableCount" },
+      "revenue_booked_idr": { "oneOf": [{ "$ref": "#/$defs/idr" }, { "type": "null" }] },
+      "last_loaded_at": { "type": ["string", "null"], "format": "date-time" },
+      "is_complete": { "type": "boolean" },
+      "pick_up": {
+        "description": "Breakdown dari pemuatan harian yang sama. Nol terkonfirmasi memiliki array kosong. Null berarti breakdown belum tersedia.",
+        "oneOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "required": ["last_loaded_at", "channels"],
+            "properties": {
+              "last_loaded_at": { "type": "string", "format": "date-time" },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["source_of_business", "bookings", "room_nights", "revenue_booked_idr"],
+                  "properties": {
+                    "source_of_business": { "type": ["string", "null"] },
+                    "bookings": { "$ref": "#/$defs/count" },
+                    "room_nights": { "$ref": "#/$defs/count" },
+                    "revenue_booked_idr": { "$ref": "#/$defs/idr" }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+    "nullableCount": { "oneOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] },
+    "idr": {
+      "oneOf": [
+        { "$ref": "#/$defs/count" },
+        { "type": "string", "pattern": "^[0-9]+(\\.0+)?$" }
+      ]
+    }
+  }
+}
