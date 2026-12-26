@@ -63,3 +63,10 @@
 - Chat Koordinator di `:43102` menampilkan enam bagian lengkap dari fixture turunan. Urutan prioritas, skor dan status insiden, check-out, rasio kesiapan, serta angka dan status lima indikator dicocokkan dengan fixture. Aturan bisnis terlihat sebagai `[USULAN]`.
 - Enam skenario lulus. *Lengkap* menampilkan bukti penutupan dan rasio per tanggal. *Kosong* membedakan nol terkonfirmasi dari data kosong. *Gagal dibaca* menampilkan galat sumber dan mengosongkan angka ulasan. *Terlambat* memberi label historis dan menandai rasio dari jadwal lama sebagai perkiraan. *Bertentangan* mencatat tiga konflik dan menyajikan workbook serta Morning Report terpisah. *Insiden terbuka tanpa bukti* mempertahankan status terbuka dan menampilkan alasan skor yang dikecualikan.
 - Uji hanya memakai fixture sintetis. Akses data resmi masih menunggu persetujuan tertulis di [Issue #10](https://github.com/geestg/grun-ai-office/issues/10).
+
+## Pemasangan Pick Up Report dan briefing Operations di Asus · 26 Des 2026
+
+- Build `26579ca` lulus rekonsiliasi live pada `:43101` dengan sesi Supabase uji terpisah. Keenam skenario briefing Operations lulus pada biner kandidat. Proses uji dihentikan sebelum pemasangan.
+- Build dan launcher `ca6361c` dicadangkan dan diperiksa sebelum restart `grun-ai-office.service`. Build `26579ca` aktif pada `:3101` dengan konfigurasi privat layanan dan sesi Supabase terkelola yang masih valid.
+- Satu PIN kantor membuka Koordinator. Untuk GRÜN Uluwatu, 22 Desember 2026 WITA, jumlah kanal dan ketiga metrik Koordinator cocok dengan view harian pada pemuatan 26 Desember 2026 pukul 12:56:47 WITA. Direct dan OTA tampil sesuai view. Pemuatan tersebut tidak memiliki baris B2B. Status “parsial (kelengkapan belum terverifikasi)” tampil.
+- Briefing Operations menampilkan enam bagian dengan sumber fixture sintetis dan label `[USULAN]`. Price check Google Hotels untuk inap 26 Desember 2026 menampilkan 27 baris penjual dan hasil yang sama dengan build sebelumnya.
