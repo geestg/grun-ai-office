@@ -83,3 +83,7 @@
 - Build dan launcher `26579ca` dicadangkan serta diverifikasi. Hanya `grun-ai-office.service` yang direstart. Build `46585c2` aktif di `:3101` dengan sesi Supabase layanan yang tetap valid.
 - Delapan permintaan di luar cakupan menampilkan “data belum tersedia” tanpa kueri Supabase, baik pada smoke test maupun layanan. Pick Up Uluwatu 22 Desember 2026 kembali cocok dengan view harian pada pemuatan 26 Desember pukul 12:56:47 WITA. Direct dan OTA tampil, B2B tidak memiliki baris, dan status kelengkapan tampil sebagai parsial.
 - Briefing Operations menampilkan enam bagian dengan label fixture dan `[USULAN]`. Price check Google Hotels menampilkan 27 baris penjual untuk inap 26 Desember 2026 dengan hasil yang sama seperti build sebelumnya.
+
+## Refresh sesi layanan Asus · 28 Desember 2026
+
+Permintaan Pick Up di layanan aktif memicu refresh resmi Supabase pada sesi yang sama. Masa berlaku token bertambah dan profil tetap bermode 0600. Jumlah kanal cocok dengan view harian untuk Uluwatu 22 Desember pada pemuatan 28 Desember pukul 18:57:12 WITA. Status kelengkapan parsial. Proses layanan tetap berjalan.
