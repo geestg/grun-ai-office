@@ -2,6 +2,7 @@ import { agentById } from '../shared/roster.js';
 import { renderMarkdown } from './md.js';
 import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, streamChat } from './chat.js';
+import { createLinkedin, LINKEDIN_ACCOUNTS, LINKEDIN_AGENT } from './linkedin.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,23 +16,40 @@ const labels = {
   INPUT_REQUIRED: 'Butuh keterangan', FAILED: 'Gagal', CANCELED: 'Dibatalkan',
 };
 
-export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
+// Isi yang berganti di dalam panel yang tetap terbuka: nama, percakapan, atau laporan.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function settle(...elements) {
+  for (const el of elements) {
+    el.animate(calm.matches ? { opacity: [0, 1] } : { opacity: [0, 1], translate: ['0 4px', '0 0'] },
+      { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' });
+  }
+}
+
+export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, canLoad }) {
   const els = {
     name: $('who-name'),
     activity: $('task-activity'),
     messages: $('messages'),
-    quick: $('quick'),
+    thread: $('thread'),
+    views: $('views'),
+    viewChat: $('view-chat'),
+    viewLinkedin: $('view-linkedin'),
+    report: $('linkedin'),
     salesProduction: $('sales-production'),
     salesProductionForm: $('sales-production-form'),
     salesProductionSubmit: $('sales-production-submit'),
     form: $('composer'),
     input: $('input'),
     send: $('btn-send'),
+    export: $('btn-export'),
     reset: $('btn-reset'),
     close: $('btn-close'),
   };
 
+  const linkedin = createLinkedin({ onAccount: onView, onNeedCode });
+
   let currentId = null;
+  let account = ''; // akun LinkedIn yang dibaca; kosong berarti percakapan
   const drafts = new Map();
   function switchDraft(id) {
     drafts.set(currentId || 'coordinator', els.input.value);
@@ -47,7 +65,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
   const scrollDown = (force = false) => {
     const m = els.messages;
     const near = m.scrollHeight - m.scrollTop - m.clientHeight < 140;
-    if (force || near) m.scrollTop = m.scrollHeight;
+    if (force || near) m.scrollTo({ top: m.scrollHeight, behavior: force ? 'instant' : 'smooth' });
   };
 
   function bubble(role, html, { text } = {}) {
@@ -66,6 +84,12 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     }
     return wrap;
   }
+  // Animasi masuk hanya untuk gelembung yang baru dibuat; riwayat yang dibuka kembali tampil langsung.
+  function arrive(el) {
+    el.classList.add('new');
+    els.messages.appendChild(el);
+    return el;
+  }
 
   const typingHtml = '<span class="typing" aria-label="Sedang mengetik"><i></i><i></i><i></i></span>';
 
@@ -74,30 +98,6 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     const b = l.el.querySelector('.bubble');
     b.innerHTML = l.text ? renderReply(l.text) : typingHtml;
     scrollDown();
-  }
-
-  // Chat kosong dibiarkan kosong. Spesialis tetap punya pintasan perintah dan tautan laporannya.
-  function renderEmpty(agent) {
-    if (agent.id === 'social-media') {
-      const links = document.createElement('div');
-      links.className = 'links';
-      for (const [path, name] of [['grun-resorts', 'LinkedIn GRÜN Resorts'], ['stilt-studios', 'LinkedIn Stilt Studios']]) {
-        const link = document.createElement('a');
-        link.href = '/api/pilot/linkedin/' + path;
-        link.textContent = name;
-        links.append(link);
-      }
-      els.messages.appendChild(links);
-    }
-    if (agent.division === 'coordination') return;
-    for (const q of agent.quick.slice(0, 3)) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'q';
-      btn.textContent = q;
-      btn.addEventListener('click', () => submit(q));
-      els.quick.appendChild(btn);
-    }
   }
 
   function renderActivity(agentId) {
@@ -127,11 +127,9 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
 
     renderActivity(agentId);
     els.messages.innerHTML = '';
-    els.quick.innerHTML = '';
     const history = getHistory(agentId);
     const l = live.get(agentId);
     for (const item of live.values()) item.el = null;
-    if (!history.length && !l) renderEmpty(agent);
     for (const m of history) {
       els.messages.appendChild(m.role === 'user' ? bubble('user', '', { text: m.content }) : bubble('assistant', renderReply(m.content)));
     }
@@ -142,6 +140,16 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     }
     scrollDown(true);
     syncSend();
+  }
+
+  function showView() {
+    const report = Boolean(account);
+    els.views.hidden = currentId !== LINKEDIN_AGENT;
+    els.viewChat.setAttribute('aria-current', String(!report));
+    els.viewLinkedin.setAttribute('aria-current', String(report));
+    els.report.hidden = !report;
+    if (!report) linkedin.stop();
+    for (const el of [els.thread, els.form, els.export, els.reset]) el.hidden = report;
   }
 
   function syncSend() {
@@ -160,9 +168,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     const sent = [...history, { role: 'user', content: text }];
     setHistory(id, sent);
 
-    els.messages.querySelector('.links')?.remove();
-    els.quick.innerHTML = '';
-    els.messages.appendChild(bubble('user', '', { text }));
+    arrive(bubble('user', '', { text }));
     if (!route) els.input.value = '';
     autosize();
 
@@ -171,8 +177,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     renderActivity(id);
     const l = { text: '', el: null, abort: new AbortController() };
     live.set(id, l);
-    l.el = bubble('assistant', typingHtml);
-    els.messages.appendChild(l.el);
+    l.el = arrive(bubble('assistant', typingHtml));
     scrollDown(true);
     onStatus(id, 'working');
     syncSend();
@@ -223,7 +228,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
           e.classList.add('error');
           e.querySelector('.bubble').textContent = err.message;
           e.querySelector('.tools')?.remove();
-          els.messages.appendChild(e);
+          arrive(e);
           if (route) els.salesProduction.open = true;
           else els.input.value = text;
           autosize();
@@ -268,6 +273,8 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     }
   });
   els.close.addEventListener('click', () => onClose());
+  els.viewChat.addEventListener('click', () => onView(''));
+  els.viewLinkedin.addEventListener('click', () => onView(LINKEDIN_ACCOUNTS[0][0]));
   els.reset.addEventListener('click', () => {
     if (!currentId) return;
     live.get(currentId)?.abort.abort();
@@ -299,13 +306,37 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
   });
 
   return {
-    open(agentId) {
-      switchDraft(agentId);
-      render(agentId);
-      if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
+    // Kerangka panel tetap; hanya nama dan isi yang berganti. Memilih agen yang sama tidak menggambar ulang.
+    open(agentId, nextAccount = '') {
+      const opening = !currentId;
+      const swapped = agentId !== currentId;
+      const viewed = Boolean(nextAccount) !== Boolean(account);
+      const reload = nextAccount && (swapped || nextAccount !== account);
+      account = nextAccount;
+      if (swapped) {
+        switchDraft(agentId);
+        render(agentId);
+      }
+      showView();
+      if (viewed && !account) scrollDown(true);
+      if (reload) this.load();
+      if (opening) return;
+      if (swapped) settle(els.name);
+      if (swapped || viewed) settle(account ? els.report : els.thread);
+    },
+    load() {
+      if (account && canLoad()) linkedin.load(account);
+    },
+    focus() {
+      if (account) {
+        if (!els.views.contains(document.activeElement) && !els.report.contains(document.activeElement)) $('panel').focus({ preventScroll: true });
+      } else if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
+      else $('panel').focus({ preventScroll: true });
     },
     close() {
       switchDraft(null);
+      account = '';
+      showView();
     },
     get current() {
       return currentId;

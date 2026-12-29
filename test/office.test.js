@@ -174,6 +174,23 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     assert.ok(html.includes('<h1>' + brand + '</h1>'));
     assert.ok(html.includes('Fixture sintetis'));
     assert.ok(html.includes('(inklusif, UTC)'));
+    // Baris yang dibaca panel LinkedIn di src/linkedin.js.
+    assert.match(html, /<p>Tayangan organik LinkedIn · \d{4}-\d{2}-\d{2} sampai \d{4}-\d{2}-\d{2} /);
+    assert.match(html, /<p>Kelengkapan Lengkap · /);
+    assert.match(html, /<footer><p>Sumber data .+ · Akun \d+<br>/);
+    // Navigasi browser dialihkan ke kantor; fetch dan curl tetap menerima laporan.
+    const open = (requestHeaders) => new Promise((resolve, reject) => {
+      http.get(base + '/api/pilot/linkedin/' + slug, { headers: requestHeaders }, (response) => {
+        response.resume();
+        resolve([response.statusCode, response.headers.location]);
+      }).on('error', reject);
+    });
+    const office = [307, '/#social-media/linkedin/' + slug];
+    assert.deepEqual(await open({ 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html,*/*' }), office);
+    assert.deepEqual(await open({ Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }), office);
+    for (const api of [{ Accept: '*/*' }, { Accept: 'text/html' }, { 'Sec-Fetch-Mode': 'cors', Accept: 'text/html,*/*' }]) {
+      assert.deepEqual(await open(api), [200, undefined]);
+    }
   }
   assert.equal((await fetch(base + '/api/pilot/linkedin/unknown')).status, 404);
 

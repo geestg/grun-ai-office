@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{
-        Html, IntoResponse, Response, Sse,
+        Html, IntoResponse, Redirect, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{get, post},
@@ -85,7 +85,21 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
     access_log::wrap(router, access)
 }
 
-async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
+/// Alamat yang dibuka langsung di browser. Peramban tidak mengirim `Sec-Fetch-*` lewat HTTP biasa
+/// di luar loopback, jadi `Accept` menjadi cadangan. `fetch` dan curl tidak termasuk.
+fn browser_navigation(headers: &HeaderMap) -> bool {
+    let value = |name| {
+        headers
+            .get(name)
+            .and_then(|value: &HeaderValue| value.to_str().ok())
+    };
+    match value("sec-fetch-mode") {
+        Some(mode) => mode == "navigate",
+        None => value("accept").is_some_and(|accept| accept.starts_with("text/html,")),
+    }
+}
+
+async fn pilot_linkedin(Path(brand): Path<String>, headers: HeaderMap) -> Response {
     use grun_ai_office::{linkedin_export, linkedin_report};
 
     let Some(index) = linkedin_report::PAGES
@@ -94,6 +108,15 @@ async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
     else {
         return error(StatusCode::NOT_FOUND, "Laporan pilot tidak ditemukan.");
     };
+    // Laporan dibaca di panel kantor; pemanggil API tetap menerima HTML yang sama.
+    if browser_navigation(&headers) {
+        let mut response =
+            Redirect::temporary(&format!("/#social-media/linkedin/{brand}")).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", HeaderValue::from_static("no-store"));
+        return response;
+    }
     let reports = linkedin_export::demo()
         .and_then(|snapshot| Ok(serde_json::from_value(snapshot)?))
         .and_then(|snapshot| linkedin_report::render_reports(&snapshot));

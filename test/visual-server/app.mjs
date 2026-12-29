@@ -260,6 +260,16 @@ export function createBackend(o) {
     if (pathname === '/api/config' && get) return send(res, 200, { needsCode: Boolean(accessCode), provider: 'openai', model: MODEL, configured: o.luna.configured });
     if (pathname === '/api/verify' && get) return authorized(req) ? send(res, 200, { ok: true }) : deny(res);
     if ((m = /^\/api\/office\/rooms\/([^/]+)\/report$/.exec(pathname)) && get) return report(req, res, decodeURIComponent(m[1]));
+    // Laporan pilot LinkedIn sintetis dengan struktur HTML backend Rust (backend/src/linkedin_report.rs).
+    if ((m = /^\/api\/pilot\/linkedin\/(grun-resorts|stilt-studios)$/.exec(pathname)) && get) {
+      if (req.headers['sec-fetch-mode'] === 'navigate') return void res.writeHead(307, { location: `/#social-media/linkedin/${m[1]}` }).end();
+      const [name, id, days] = m[1] === 'grun-resorts' ? ['GRÜN Resorts', '89683553', [100, 120, 80]] : ['Stilt Studios', '14539215', [40, 0, 60]];
+      const rows = days.map((n, i) => `<tr><th scope="row">2026-12-0${i + 1}</th><td>${n}</td></tr>`).join('');
+      res.writeHead(200, { 'content-type': TYPES['.html'] });
+      return res.end(`<!doctype html><main><p>GRÜN AI Office · Sales &amp; Marketing</p><h1>${name}</h1><p>Tayangan organik LinkedIn · 2026-12-01 sampai 2026-12-03 (inklusif, UTC)</p>
+<p>Kelengkapan Lengkap · 0 tanggal tanpa baris · 0 baris tanpa nilai</p><table><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total tayangan</th><td>${days.reduce((a, b) => a + b)}</td></tr></tfoot></table>
+<footer><p>Sumber data Fixture sintetis · format ekspor LinkedIn · Akun ${id}<br>Snapshot dibuat 2026-12-04 08:00:00 WITA</p></footer></main>`);
+    }
     if (pathname === '/api/agents' && get) {
       const q = [...(searchParams.get('skill') || '')].slice(0, 100).join('').trim().toLowerCase();
       const match = (a) => !q || a.skills.some((s) => [s.id, s.name, ...s.tags].some((v) => v.toLowerCase().includes(q)));

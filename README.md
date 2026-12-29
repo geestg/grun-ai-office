@@ -194,7 +194,7 @@ Buka dasbor di **http://127.0.0.1:5173/**. Backend ada di **http://127.0.0.1:300
 /handoff mail-triage Kirim rekap booking pukul 15.00 WITA. Data booking belum dilampirkan. Ringkas dan beri tepat satu tindak lanjut.
 ```
 
-Beranda menyediakan tautan laporan sintetis LinkedIn untuk kedua merek. Untuk menyimpan salinan HTML secara lokal:
+Laporan sintetis LinkedIn untuk kedua merek dibaca di Tim → Social Media → LinkedIn. Alamat `/api/pilot/linkedin/<merek>` yang dibuka di browser dialihkan ke panel itu; pemanggil API tetap menerima HTML. Untuk menyimpan salinan HTML secara lokal:
 
 ```sh
 mkdir -p data/pilot-demo

@@ -89,6 +89,10 @@ export function createTags(stage, container, { buttons = {} } = {}) {
 
   return {
     setHovered(id) { hoveredId = id; },
-    setSelected(id) { selectedId = id; },
+    // Langsung di elemennya, tidak menunggu frame kanvas berikutnya.
+    setSelected(id) {
+      selectedId = id;
+      for (const [key, { el }] of items) el.classList.toggle('selected', key === id);
+    },
   };
 }

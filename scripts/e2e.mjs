@@ -151,7 +151,7 @@ async function interact(steps) {
 }
 const center = (selector) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
 // Tunggu sampai elemen benar-benar menerima klik di titik tengahnya (tidak tertutup overlay atau animasi).
-const hittable = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); if (!r.width) return false; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); })()`;
+const hittable = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el || document.getAnimations().some((a) => a.playState === 'running' && a.effect.target.contains(el))) return false; const r = el.getBoundingClientRect(); if (!r.width) return false; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); })()`;
 const clickOn = (selector) => [{ waitFor: hittable(selector) }, { clickAt: center(selector) }];
 const $text = (id) => `document.getElementById(${JSON.stringify(id)}).textContent.trim()`;
 
@@ -403,10 +403,12 @@ try {
       const q = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)];
       const hit = (a, b) => Boolean(a && b && a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5);
       const inside = (a, c) => Boolean(a && c && a.l >= c.l - 1 && a.r <= c.r + 1 && a.t >= c.t - 1 && a.b <= c.b + 1);
-      const stage = box(q('#stage'));
+      // Kanvas tetap satu ukuran; area kerja adalah bagian kanvas yang tidak ditempati panel atau kolom pesan.
+      const [l, t, r, b, w, h] = (q('#stage').dataset.roomFit || '').split(',').map(Number);
+      const canvas = box(q('#stage')), stage = { ...canvas, r: canvas.l + w, b: canvas.t + h };
       // elemen halaman yang terlihat; tidak boleh ada pasangan yang saling menutupi
       const named = { brand: '.brand', home: '#home', more: '#chips-more', dock: '#dock', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
-      const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, vis ? box(el) : null]; }).filter(([, b]) => b);
+      const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, k === 'stage' ? stage : vis ? box(el) : null]; }).filter(([, b]) => b);
       const pairs = [];
       boxes.forEach(([ka, a], i) => boxes.slice(i + 1).forEach(([kb, b]) => { if (hit(a, b)) pairs.push(ka + '/' + kb); }));
       // tab: tidak ada yang terpotong; yang tidak muat ada di menu "Lainnya"
@@ -425,7 +427,6 @@ try {
         if (s.r - s.l < 48 || s.b - s.t < 10) signSmall.push(s.id + ' ' + Math.round(s.r - s.l) + 'x' + Math.round(s.b - s.t));
         for (const tg of tags) { const a = box(tg); if (a && a.l < s.r + 1 && s.l < a.r + 1 && a.t < s.b + 1 && s.t < a.b + 1) signHits.push(s.id + '/' + tg.dataset.agent); }
       }
-      const [l, t, r, b, w, h] = (q('#stage').dataset.roomFit || '').split(',').map(Number);
       return {
         signs: signs.length, signHits, signSmall,
         pairs, cut, railOverflow: rail.scrollWidth > rail.clientWidth,
@@ -435,14 +436,17 @@ try {
         pageScroll: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight,
       };
     })()`;
-    const panelBox = (sel) => `(() => { const a = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect();
+    const panelBox = (sel) => `(() => { const a = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), canvas = document.getElementById('stage').getBoundingClientRect();
       const [l, t, r, b, w, h] = document.getElementById('stage').dataset.roomFit.split(',').map(Number);
+      const s = { left: canvas.left, top: canvas.top, right: canvas.left + w, bottom: canvas.top + h };
       const open = ['#panel', '#ops-panel'].filter((x) => { const el = document.querySelector(x); return x === '#panel' ? el.getAttribute('aria-hidden') === 'false' : !el.hidden; });
       return { overlap: a.left < s.right - 0.5 && s.left < a.right - 0.5 && a.top < s.bottom - 0.5 && s.top < a.bottom - 0.5, right: Math.round(innerWidth - a.right), top: Math.round(a.top), width: Math.round(a.width),
-        roomInside: l >= 0 && t >= 0 && r <= w && b <= h && Math.abs(w - document.getElementById('scene').clientWidth) < 2, open,
+        roomInside: l >= 0 && t >= 0 && r <= w && b <= h, open,
         close: Boolean(document.querySelector(${JSON.stringify(sel)}).querySelector('[aria-label^="Tutup"] svg.ico')) }; })()`;
-    // Tunggu kanvas selesai dipaskan ulang setelah panel dibuka/ditutup (roomFit mengikuti lebar kanvas).
-    const settled = `(() => { const s = document.getElementById('stage'), f = (s.dataset.roomFit || '').split(',').map(Number); return s.dataset.settled === '1' && f.length === 6 && Math.abs(f[4] - document.getElementById('scene').clientWidth) < 2; })()`;
+    // Tunggu kamera selesai bergeser setelah panel dibuka/ditutup; sampel dari sebelum perubahan tidak dihitung.
+    const settled = `(() => { const s = document.getElementById('stage'), free = Number((s.dataset.roomFit || '').split(',')[4]);
+      const panel = { chat: 'panel', ops: 'ops-panel' }[document.body.dataset.panel];
+      return s.dataset.settled === '1' && (panel ? free > 0 && free <= document.getElementById(panel).offsetLeft : free === s.clientWidth); })()`;
     const steps = [];
     for (const [w, h] of sizes) {
       steps.push(
@@ -572,7 +576,7 @@ try {
     }
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
-      assert.deepEqual(v[`header${w}`], { text: 'AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
+      assert.deepEqual(v[`header${w}`], { text: 'Grün AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
       assert.equal(v[`rest${w}`], '23px');
       assert.equal(v[`morph${w}`], true, `${w}: bentuk composer berubah saat fokus`);
       assert.equal(v[`reply${w}`], true);
@@ -581,6 +585,62 @@ try {
       assert.deepEqual(v[`form${w}`], { label: 'Sales Production', open: true, properties: 3, periods: 6 });
       assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production Canggu minggu lalu beserta funnel.' });
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
+    }
+  });
+  await step('LinkedIn di panel kantor: URL lama, akun, Back, refresh, draf, dan gerak percakapan pada 1366×768 dan 390×844', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const steps = [];
+    const shown = (account) => ({ waitFor: `document.getElementById('linkedin-report').dataset.account === '${account}' && !document.getElementById('linkedin').hidden`, timeout: 20000 });
+    const view = `({ hash: location.hash, agent: ${$text('who-name')}, account: document.getElementById('linkedin-account').value, total: ${$text('linkedin-total')}, about: ${$text('linkedin-about')}, fixture: !document.getElementById('linkedin-fixture').hidden, canvas: document.getElementById('scene').getBoundingClientRect().width > 0, tag: document.querySelector('.tag.selected')?.dataset.agent, frames: document.querySelectorAll('iframe').length })`;
+    for (const [w, h] of [[1366, 768], [390, 844]]) {
+      steps.push(
+        { viewport: { w, h } },
+        { nav: `${vite.url}/api/pilot/linkedin/grun-resorts` },
+        shown('grun-resorts'),
+        { waitFor: `!document.getElementById('loading')` },
+        { as: `old${w}`, eval: view },
+        // Kanvas tidak boleh berubah ukuran, dan hanya gelembung baru yang beranimasi.
+        { eval: `(() => { window.sizes = 0; window.arrived = []; window.sent = 0;
+          new MutationObserver((list) => { window.sizes += list.length; }).observe(document.getElementById('scene'), { attributes: true, attributeFilter: ['width', 'height'] });
+          addEventListener('animationstart', (e) => { if (e.animationName === 'arrive') window.arrived.push(e.target.className); }, true);
+          const send = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.sent += 1; return send(url, init); }; return true; })()` },
+        { eval: `(() => { const s = document.getElementById('linkedin-account'); s.value = 'stilt-studios'; s.dispatchEvent(new Event('change')); return true; })()` },
+        shown('stilt-studios'),
+        { as: `stilt${w}`, eval: view },
+        { eval: 'history.back()' },
+        shown('grun-resorts'),
+        { as: `back${w}`, eval: view },
+        ...clickOn('#view-chat'),
+        ...clickOn('#input'), { type: 'draf saya' },
+        ...clickOn('#view-linkedin'), shown('grun-resorts'),
+        { eval: 'history.back()' },
+        { as: `draft${w}`, waitFor: `document.getElementById('linkedin').hidden && document.getElementById('input').value === 'draf saya' && location.hash === '#social-media'` },
+        ...clickOn('#input'), { key: 'Enter' }, { key: 'Enter' },
+        { waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)}) && !document.querySelector('.typing')`, timeout: 30000 },
+        { wait: 300 },
+        { as: `fast${w}`, eval: `(() => { const box = () => JSON.stringify(document.getElementById('panel').getBoundingClientRect()); const before = box();
+          for (const id of ['google-ads', 'coordinator', 'meta-ads', 'social-media']) document.querySelector('#more-menu [data-key="' + id + '"]').click();
+          return { same: box() === before, agent: ${$text('who-name')}, tag: [...document.querySelectorAll('.tag.selected')].map((t) => t.dataset.agent).join() }; })()` },
+        { wait: 300 },
+        { as: `motion${w}`, eval: `({ sent: window.sent, arrived: window.arrived.join('|'), bubbles: document.querySelectorAll('.msg').length, sizes: window.sizes })` },
+        { nav: `${vite.url}/?r=${w}#social-media/linkedin/stilt-studios` },
+        shown('stilt-studios'),
+        { as: `refresh${w}`, eval: view },
+        { eval: `(() => { localStorage.clear(); return true; })()` },
+      );
+    }
+    const v = (await interact(steps)).named;
+    for (const w of [1366, 390]) {
+      const grun = { hash: '#social-media/linkedin/grun-resorts', agent: 'Social Media', account: 'grun-resorts', total: '300', fixture: true, canvas: true, tag: 'social-media', frames: 0 };
+      const stilt = { ...grun, hash: '#social-media/linkedin/stilt-studios', account: 'stilt-studios', total: '100' };
+      for (const [key, expected, id] of [['old', grun, '89683553'], ['stilt', stilt, '14539215'], ['back', grun, '89683553'], ['refresh', stilt, '14539215']]) {
+        const { about, ...rest } = v[key + w];
+        assert.deepEqual(rest, expected, `${key} ${w}`);
+        assert.ok(about.includes(id) && about.includes('Format ekspor LinkedIn'), `${key} ${w}: ${about}`);
+      }
+      assert.equal(v[`draft${w}`], true, `${w}: Back kembali ke percakapan dengan draf utuh`);
+      assert.deepEqual(v[`fast${w}`], { same: true, agent: 'Social Media', tag: 'social-media' }, `${w}: klik cepat berakhir pada agen terakhir`);
+      assert.deepEqual(v[`motion${w}`], { sent: 1, arrived: 'msg user new|msg assistant new', bubbles: 2, sizes: 0 }, `${w}: satu permintaan, animasi sekali, kanvas tetap`);
     }
   });
   await step('390×844: tag nama tidak bertumpuk dan semua agen dapat dipilih lewat menu Tim', async () => {
