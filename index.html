@@ -2,16 +2,15 @@
 <html lang="id">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#edf1e9"><title>GRÜN AI Office</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2352796f'/%3E%3Cpath d='M8 23V9h7v14m3 0V14h6v9' stroke='white' fill='none' stroke-width='2'/%3E%3C/svg%3E"></head>
 <body>
- <!-- Satu layar: top bar; kiri teks pembuka ringkas; tengah kantor open-plan (kanvas); kanan satu panel bila dibuka. -->
  <header id="topbar">
-  <div class="brand"><span class="brand-mark"></span><div><strong id="office-name">GRÜN AI Office</strong><small id="office-subtitle">Kantor satu ruang</small></div></div>
-  <div class="chip-rail"><nav id="chips" aria-label="Pilih agen"></nav><div class="more-wrap"><button id="chips-more" class="chip more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" hidden>Lainnya <i data-icon="chevron-down"></i></button><div id="more-menu" class="more-menu" role="menu" aria-label="Agen lainnya" hidden></div></div></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">G</span><strong id="office-name">GRÜN AI Office</strong></div>
+  <nav aria-label="Navigasi kantor"><button id="home" type="button">Kantor</button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden></div></div></nav>
   <span id="connection" role="status">Menghubungkan…</span>
  </header>
- <section id="welcome"><h1>Kantor AI GRÜN</h1><p>Tanya Koordinator soal Sales &amp; Marketing dan Operations &amp; Performance.</p><button id="start-chat" type="button">Buka Koordinator <i data-icon="external"></i></button><nav class="pilot-links" aria-label="Laporan LinkedIn sintetis"><a href="/api/pilot/linkedin/grun-resorts">LinkedIn GRÜN Resorts</a><a href="/api/pilot/linkedin/stilt-studios">LinkedIn Stilt Studios</a></nav></section>
- <main id="stage"><canvas id="scene" aria-label="Kantor GRÜN satu ruang dalam 3D. Pilih agen melalui tab di atas."></canvas><div id="tags" aria-hidden="true"></div>
+ <div id="dock"></div>
+ <main id="stage"><canvas id="scene" aria-label="Kantor virtual GRÜN. Pilih karakter atau buka menu Tim."></canvas><div id="tags" aria-hidden="true"></div>
   <button id="ops-tag" class="ops-tag" type="button" aria-haspopup="dialog" aria-controls="ops-panel" aria-expanded="false"></button>
-  <div id="hint">Klik karakter untuk membuka · Geser untuk pindah · Scroll untuk zoom</div></main>
+  </main>
  <aside id="ops-panel" class="ops-panel side-card" role="dialog" aria-labelledby="ops-title" hidden><header class="card-head"><small id="ops-kicker"></small><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup laporan Operations" title="Tutup"></button></header><h2 id="ops-title">Memuat laporan…</h2><p id="ops-rules" class="ops-rules" hidden></p><dl><dt>Sumber</dt><dd id="ops-source"></dd><dt>Tanggal bisnis</dt><dd id="ops-date"></dd></dl><h3>Tiga prioritas teratas</h3><ol id="ops-priority"></ol><button id="ops-report" class="ops-note" type="button">Tanya Koordinator soal Operations</button></aside>
  <div id="banner" hidden role="status"></div>
  <aside id="panel" aria-label="Chat" aria-hidden="true" inert>
@@ -25,7 +24,7 @@
       <button id="sales-production-submit" class="q" type="submit">Tampilkan laporan</button>
     </form>
   </details>
-  <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" type="submit" data-icon="send" aria-label="Kirim"></button></form><div class="panel-foot">GPT-6 Luna · Riwayat tersimpan di browser · Periksa kembali jawaban AI</div>
+  <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
  </aside>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">
   <h2><label for="gate-input">PIN kantor</label></h2>

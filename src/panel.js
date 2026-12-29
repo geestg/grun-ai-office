@@ -30,6 +30,14 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   };
 
   let currentId = null;
+  const drafts = new Map();
+  function switchDraft(id) {
+    drafts.set(currentId || 'coordinator', els.input.value);
+    currentId = id;
+    els.input.value = drafts.get(id || 'coordinator') || '';
+    autosize();
+    syncSend();
+  }
   const activities = new Map();
   const pending = new Map();
   const live = new Map(); // agentId -> { text, el, abort }
@@ -70,10 +78,18 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
 
     const e = document.createElement('div');
     e.className = 'empty';
-    e.innerHTML = `<b>Halo, saya ${agent.name}</b>${agent.role}. Tanya soal ${agent.focus}.`;
+    e.textContent = agent.role;
+    if (agent.id === 'social-media') {
+      for (const [path, name] of [['grun-resorts', 'LinkedIn GRÜN Resorts'], ['stilt-studios', 'LinkedIn Stilt Studios']]) {
+        const link = document.createElement('a');
+        link.href = '/api/pilot/linkedin/' + path;
+        link.textContent = name;
+        e.append(link);
+      }
+    }
     els.messages.appendChild(e);
     els.quick.innerHTML = '';
-    for (const q of agent.quick) {
+    for (const q of agent.quick.slice(0, 3)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'q';
@@ -105,7 +121,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     els.avatar.style.setProperty('--c', div.color);
     els.avatar.textContent = initials(agent.name);
     els.name.textContent = agent.name;
-    els.role.textContent = `${agent.role} · ${div.name}`;
+    els.role.textContent = div.name;
     els.salesProduction.hidden = agentId !== 'coordinator';
 
     // rekan satu divisi
@@ -144,10 +160,10 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   }
 
   function syncSend() {
-    const busy = live.has(currentId);
+    const busy = live.has(currentId || 'coordinator');
     els.send.disabled = busy || !els.input.value.trim() || agentById(currentId)?.active === false;
     els.salesProductionSubmit.disabled = busy;
-    els.input.placeholder = busy ? `${agentById(currentId).name.split(' ')[0]} sedang bekerja…` : 'Tulis pesan…';
+    els.input.placeholder = busy ? `${agentById(currentId || 'coordinator').name.split(' ')[0]} sedang bekerja…` : currentId ? 'Tulis pesan…' : 'Tanya Koordinator…';
   }
 
   async function submit(text, { standalone = false } = {}) {
@@ -230,7 +246,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
         if (err.code === 401) onNeedCode();
       }
     } finally {
-      if (currentId === id) syncSend();
+      syncSend();
     }
   }
 
@@ -242,7 +258,10 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   // ---------- event ----------
   els.form.addEventListener('submit', (e) => {
     e.preventDefault();
-    submit(els.input.value);
+    const message = els.input.value;
+    if (!message.trim()) return;
+    if (!currentId) onSelect('coordinator');
+    submit(message);
   });
   els.salesProductionForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -257,7 +276,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   els.input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      submit(els.input.value);
+      els.form.requestSubmit();
     }
   });
   els.close.addEventListener('click', () => onClose());
@@ -293,15 +312,15 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
 
   return {
     open(agentId) {
-      currentId = agentId;
+      switchDraft(agentId);
       render(agentId);
       if (isDemo()) document.getElementById('banner').hidden = false;
       setTimeout(() => {
-        if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
+        if (currentId === agentId && matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
       }, 350);
     },
     close() {
-      currentId = null;
+      switchDraft(null);
     },
     get current() {
       return currentId;

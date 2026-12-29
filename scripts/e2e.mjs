@@ -206,7 +206,7 @@ try {
       { type: code },
       { key: 'Enter' },
       { as: 'opened', waitFor: `document.getElementById('gate').hidden`, timeout: 20000 },
-      ...clickOn('#start-chat'),
+      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
       { as: 'coordinator', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
     ])).named;
     assert.equal(v.gate, true, 'gerbang PIN seharusnya muncul');
@@ -251,10 +251,8 @@ try {
     for (const gone of ['floor-focus', 'floor-label', 'room-label', 'chip-group', 'Fokus lantai', 'Lantai 1', 'Lantai 2', 'floor-report', 'report-open']) {
       assert.ok(!html.includes(gone), `sisa tampilan dua lantai: ${gone}`);
     }
-    // Tab: Kantor + 9 agen Sales + Operations; menu "Lainnya" untuk tab yang tidak muat.
-    assert.equal((html.match(/class="chip"[^>]*data-key=/g) || []).length, 10, 'tombol Kantor + 9 agen Sales');
-    assert.match(html, /class="chip ops-chip"[^>]*>Operations</);
-    assert.match(html, /id="chips-more"/);
+    for (const agent of AGENTS) assert.ok(html.includes(`data-key="${agent.id}"`));
+    assert.match(html, /data-key="operations-desk"/);
     // Tag nama: satu per karakter (9 agen + Operations), tanpa label ruang.
     assert.equal(new Set(html.match(/data-agent="[^"]+"/g) || []).size, 10);
     assert.doesNotMatch(html, /id="(?:report-panel|report-btn|room-chat)"/);
@@ -331,7 +329,7 @@ try {
       { as: 'salesWaves1', eval: waves('social-media') },
       { as: 'headerSocial', eval: chatHeader },
       { as: 'salesSelected', eval: `document.querySelector('[data-agent="social-media"]').classList.contains('selected')` },
-      ...clickOn('#chips button[data-key="coordinator"]'),
+      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
       { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
       { as: 'headerCoord', eval: chatHeader },
       ...clickOn('#input'),
@@ -404,13 +402,12 @@ try {
       const inside = (a, c) => Boolean(a && c && a.l >= c.l - 1 && a.r <= c.r + 1 && a.t >= c.t - 1 && a.b <= c.b + 1);
       const stage = box(q('#stage'));
       // elemen halaman yang terlihat; tidak boleh ada pasangan yang saling menutupi
-      const named = { brand: '.brand', chips: '#chips', more: '#chips-more', conn: '#connection', h1: '#welcome h1', intro: '#welcome p',
-        start: '#start-chat', links: '.pilot-links', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
+      const named = { brand: '.brand', home: '#home', more: '#chips-more', conn: '#connection', dock: '#dock', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
       const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, vis ? box(el) : null]; }).filter(([, b]) => b);
       const pairs = [];
       boxes.forEach(([ka, a], i) => boxes.slice(i + 1).forEach(([kb, b]) => { if (hit(a, b)) pairs.push(ka + '/' + kb); }));
       // tab: tidak ada yang terpotong; yang tidak muat ada di menu "Lainnya"
-      const rail = q('#chips'), chips = all('#chips .chip');
+      const rail = q('#topbar nav'), chips = all('#topbar nav > button, #chips-more');
       const shown = chips.filter((b) => !b.hidden);
       const cut = shown.filter((b) => b.scrollWidth > b.clientWidth || !inside(box(b), box(rail))).map((b) => b.textContent);
       // tag nama karakter yang sedang duduk: tidak saling menutupi, semuanya di dalam kanvas
@@ -428,7 +425,7 @@ try {
       const [l, t, r, b, w, h] = (q('#stage').dataset.roomFit || '').split(',').map(Number);
       return {
         signs: signs.length, signHits, signSmall,
-        pairs, cut, railOverflow: rail.scrollWidth > rail.clientWidth, introCut: q('#welcome p').scrollWidth > q('#welcome p').clientWidth,
+        pairs, cut, railOverflow: rail.scrollWidth > rail.clientWidth,
         hiddenChips: chips.filter((b) => b.hidden).map((b) => b.textContent), menu: all('#more-menu button').map((b) => b.textContent), moreShown: !q('#chips-more').hidden,
         tags: tags.length, tagHits, tagsOut: tags.filter((t) => !inside(box(t), stage)).map((t) => t.dataset.agent),
         room: { l, t, r, b, w, h, inside: l >= 0 && t >= 0 && r <= w && b <= h, fill: Math.max((r - l) / w, (b - t) / h) },
@@ -454,7 +451,7 @@ try {
         { as: `layout${w}`, eval: layout },
         { screenshot: windowsPath(path.join(out, `sesudah-${w}x${h}.png`)) },
         // Chat Koordinator di slot kanan menyisakan area kerja pada kanvas.
-        ...clickOn('#start-chat'),
+        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
         { waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
         { wait: 600 },
         { waitFor: settled },
@@ -462,7 +459,7 @@ try {
         { as: `chatLayout${w}`, eval: layout },
         ...(w === 1440 ? [{ screenshot: windowsPath(path.join(out, 'sesudah-koordinator.png')) }] : []),
         ...clickOn('#btn-close'),
-        { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'start-chat'` },
+        { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'chips-more'` },
       );
     }
     steps.push(
@@ -478,7 +475,7 @@ try {
       { as: 'menuBox', eval: `(() => { const m = document.getElementById('more-menu'); return [...m.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth) && m.getBoundingClientRect().right <= innerWidth; })()` },
       ...clickOn('#more-menu button[data-key="operations-desk"]'),
       { as: 'opsOpen', waitFor: `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing') && document.getElementById('more-menu').hidden`, timeout: 8000 },
-      { as: 'moreActive', eval: `document.getElementById('chips-more').classList.contains('has-active')` },
+      { as: 'moreActive', eval: `document.querySelector('#more-menu [data-key="operations-desk"]').getAttribute('aria-pressed') === 'true'` },
       { wait: 600 },
       { waitFor: settled },
       { as: 'opsBox', eval: panelBox('#ops-panel') },
@@ -504,9 +501,8 @@ try {
         assert.deepEqual(l.pairs, [], `${key}: elemen saling menutupi`);
         assert.deepEqual(l.cut, [], `${key}: teks tab terpotong`);
         assert.equal(l.railOverflow, false, `${key}: rail tab meluap`);
-        assert.equal(l.introCut, false, `${key}: teks pembuka terpotong`);
-        assert.deepEqual(l.menu, l.hiddenChips, `${key}: tab yang disembunyikan harus ada di menu Lainnya`);
-        assert.equal(l.moreShown, l.hiddenChips.length > 0);
+        assert.equal(l.menu.length, all);
+        assert.equal(l.moreShown, true);
         assert.equal(l.tags, all, `${key}: semua karakter punya tag nama`);
         assert.deepEqual(l.tagHits, [], `${key}: tag nama saling menutupi`);
         assert.deepEqual(l.tagsOut, [], `${key}: tag di luar kanvas`);

@@ -1,5 +1,5 @@
 import './style.css';
-import { AGENTS, OFFICE, FLOORS, agentById } from '../shared/roster.js';
+import { AGENTS, DIVISIONS, OFFICE, FLOORS, agentById } from '../shared/roster.js';
 import { summarize, boardLines, opsBriefing } from './report.js';
 import { createStage } from './stage.js';
 import { createTags } from './tags.js';
@@ -10,7 +10,7 @@ import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
 $('office-name').textContent = OFFICE.name;
-$('office-subtitle').textContent = 'Kantor satu ruang';
+
 document.title = OFFICE.name;
 
 // Laporan dibaca per ruang backend (data sama dengan sebelumnya): Sales & Marketing dan Operations.
@@ -31,7 +31,8 @@ try {
   tags = createTags(stage, $('tags'), { buttons: OPS ? { [OPS.id]: $('ops-tag') } : {} });
 } catch {
   $('scene').hidden = true;
-  $('welcome').querySelector('p').textContent = 'Tampilan 3D tidak tersedia. Pilih agen lewat tab di atas.';
+  $('banner').hidden = false;
+  $('banner').textContent = 'Tampilan 3D tidak tersedia. Pilih agen melalui Tim.';
 }
 document.body.dataset.view = 'office';
 
@@ -44,54 +45,36 @@ function setStatus(id, status) {
 }
 const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'), isDemo: () => false });
 
-// ---------- tab agen + menu "Lainnya" untuk tab yang tidak muat ----------
-const entries = [
-  { key: 'home', label: 'Kantor', run: () => closeSlot() },
-  ...AGENTS.map((a) => ({ key: a.id, label: a.name, run: () => selectAgent(a.id) })),
-  ...(OPS ? [{ key: OPS.id, label: OPS.name, ops: true, run: () => openOps() }] : []),
-];
-for (const e of entries) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = e.ops ? 'chip ops-chip' : 'chip';
-  b.textContent = e.label;
-  b.dataset.key = e.key;
-  if (e.ops) b.style.setProperty('--c', OPS.color);
-  b.addEventListener('click', e.run);
-  e.chip = b;
-  $('chips').append(b);
+const directory = $('more-menu');
+function addGroup(name, agents) {
+  const group = document.createElement('section');
+  const heading = document.createElement('h2');
+  heading.textContent = name;
+  group.append(heading);
+  for (const agent of agents) {
+    const button = document.createElement('button');
+    button.dataset.key = agent.id;
+    button.textContent = agent.name;
+    button.onclick = () => {
+      setMenu(false);
+      if (agent === OPS) openOps();
+      else selectAgent(agent.id);
+      returnFocus = $('chips-more');
+    };
+    group.append(button);
+  }
+  directory.append(group);
 }
-const activeKey = () => (open === 'chat' ? selectedId : open === 'ops' ? OPS?.id : 'home');
+for (const division of DIVISIONS) addGroup(division.name, AGENTS.filter(agent => agent.division === division.id));
+if (OPS) addGroup(OPS.zoneName, [OPS]);
 function mark() {
-  const key = activeKey();
-  for (const e of entries) e.chip.setAttribute('aria-pressed', String(e.key === key));
-  for (const item of $('more-menu').children) item.setAttribute('aria-checked', String(item.dataset.key === key));
-  $('chips-more').classList.toggle('has-active', entries.some((e) => e.key === key && e.chip.hidden));
-}
-// Tab tidak pernah terpotong: yang tidak muat dipindah utuh ke menu "Lainnya".
-function fitChips() {
-  const nav = $('chips');
-  const more = $('chips-more');
-  for (const e of entries) e.chip.hidden = false;
-  more.hidden = true;
-  if (nav.scrollWidth > nav.clientWidth + 1) {
-    more.hidden = false;
-    for (let i = entries.length - 1; i > 0 && nav.scrollWidth > nav.clientWidth + 1; i -= 1) entries[i].chip.hidden = true;
+  $('home').setAttribute('aria-current', open ? 'false' : 'page');
+  for (const button of directory.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.key === (open === 'ops' ? OPS.id : selectedId)));
   }
-  const menu = $('more-menu');
-  menu.replaceChildren();
-  for (const e of entries.filter((x) => x.chip.hidden)) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.setAttribute('role', 'menuitemradio');
-    item.dataset.key = e.key;
-    item.textContent = e.label;
-    item.addEventListener('click', () => { setMenu(false); e.run(); });
-    menu.append(item);
-  }
-  if (more.hidden) setMenu(false);
-  mark();
 }
+$('home').onclick = () => closeSlot($('home'));
+let returnFocus = $('input');
 function setMenu(show) {
   $('more-menu').hidden = !show;
   $('chips-more').setAttribute('aria-expanded', String(show));
@@ -99,11 +82,16 @@ function setMenu(show) {
 }
 $('chips-more').addEventListener('click', () => setMenu($('more-menu').hidden));
 addEventListener('pointerdown', (e) => { if (!e.target.closest('.more-wrap')) setMenu(false); });
-new ResizeObserver(fitChips).observe($('topbar'));
+
 
 // ---------- slot kanan: satu panel saja (chat atau briefing Operations) ----------
 function setOpen(kind) {
+  if (!open && kind) returnFocus = document.activeElement;
   open = kind;
+  const host = kind === 'chat' ? $('panel') : $('dock');
+  host.append($('composer'));
+  $('dock').hidden = Boolean(kind);
+  if (!kind) $('input').placeholder = 'Tanya Koordinator…';
   document.body.dataset.panel = kind;
   document.body.classList.toggle('slot-open', Boolean(kind));
   $('panel').inert = kind !== 'chat';
@@ -123,7 +111,7 @@ function setOpen(kind) {
 function closeSlot(focus) {
   if (!open) return;
   setOpen('');
-  (focus || $('start-chat')).focus({ preventScroll: true });
+  (focus || (returnFocus?.offsetWidth && returnFocus !== document.body ? returnFocus : $('input'))).focus({ preventScroll: true });
 }
 
 // ---------- chat Sales ----------
@@ -147,7 +135,7 @@ function selectAgent(id) {
 function closeChat() {
   if (open === 'chat') closeSlot();
 }
-$('start-chat').addEventListener('click', () => selectAgent('coordinator'));
+
 
 stage?.onClick((id) => {
   if (OPS && id === OPS.id) openOps();
@@ -307,8 +295,8 @@ $('btn-export').addEventListener('click', () => {
 
 (async () => {
   const cfg = await fetchConfig();
-  $('connection').textContent = cfg.offline ? 'Backend offline' : cfg.configured ? 'GPT-6 Luna' : 'Luna belum diatur';
-  $('connection').title = cfg.offline ? 'Backend offline' : cfg.configured ? 'Terhubung ke GPT-6 Luna' : 'GPT-6 Luna belum dikonfigurasi';
+  $('connection').textContent = cfg.offline ? 'Offline' : 'Terhubung';
+  $('connection').dataset.online = String(!cfg.offline);
   if (cfg.offline) {
     $('banner').hidden = false;
     $('banner').textContent = 'Backend belum terhubung. Jalankan npm run dev atau npm start.';
@@ -326,7 +314,7 @@ $('btn-export').addEventListener('click', () => {
   setOpen('');
   for (const room of ROOMS) loadReport(room);
   if (agentById(id)) selectAgent(id);
-  fitChips();
+  mark();
   $('loading').classList.add('gone');
   setTimeout(() => $('loading').remove(), 900);
 })();
