@@ -5,29 +5,33 @@
  <header id="topbar">
   <div class="brand"><span class="wordmark"><img src="./src/assets/grun-wordmark.jpg" alt="Grün" width="447" height="447"></span><strong>AI Office</strong></div>
   <nav aria-label="Navigasi kantor"><button id="home" type="button">Kantor</button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden></div></div></nav>
-  <span id="connection" role="status">Menghubungkan…</span>
  </header>
  <div id="dock"></div>
  <main id="stage"><canvas id="scene" aria-label="Kantor virtual GRÜN. Pilih karakter atau buka menu Tim."></canvas><div id="tags" aria-hidden="true"></div>
   <button id="ops-tag" class="ops-tag" type="button" aria-haspopup="dialog" aria-controls="ops-panel" aria-expanded="false"></button>
   </main>
  <aside id="ops-panel" class="ops-panel side-card" role="dialog" aria-labelledby="ops-title" hidden>
-  <header class="panel-head"><div class="who"><strong id="ops-title">Briefing Operations</strong><span id="ops-date"></span></div><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup briefing"></button></header>
-  <div class="ops-body"><p id="ops-source"></p><h2>Prioritas hari ini</h2><ol id="ops-priority"></ol><p id="ops-rules"></p><h2>Rincian briefing</h2><div id="ops-details"></div></div>
+  <header class="panel-head"><strong id="ops-title" class="who">Briefing Operations</strong><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup briefing"></button></header>
+  <div class="ops-body">
+   <p id="ops-status" role="status"></p>
+   <div class="ops-meta"><time id="ops-date"></time><span id="ops-source" hidden>Fixture sintetis</span></div>
+   <section id="ops-priorities"><h2>Prioritas</h2><p id="ops-none"></p><ol id="ops-priority"></ol><p id="ops-rules"></p></section>
+   <details id="ops-more"><summary><span id="ops-more-label">Rincian</span><i data-icon="chevron-down"></i></summary><div id="ops-details"></div></details>
+  </div>
   <footer><button id="ops-report" class="ops-note" type="button">Bahas dengan Koordinator</button></footer>
  </aside>
  <div id="banner" hidden role="status"></div>
  <aside id="panel" aria-label="Chat" aria-hidden="true" inert>
-  <div class="panel-head"><div id="avatar" class="avatar"></div><div class="who"><strong id="who-name"></strong><span id="who-role"></span></div><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
-  <div id="mates" class="mates"></div><div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div><div id="quick" class="quick"></div>
+  <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
   <details id="sales-production" class="sales-production" hidden>
-    <summary>Sales Production v3</summary>
+    <summary>Sales Production<i data-icon="chevron-down"></i></summary>
     <form id="sales-production-form">
-      <label>Properti <select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
-      <label>Periode <select id="sales-period" name="period"><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
-      <button id="sales-production-submit" class="q" type="submit">Tampilkan laporan</button>
+      <label>Properti<select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
+      <label>Periode (WITA)<select id="sales-period" name="period"><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
+      <button id="sales-production-submit" type="submit">Tampilkan laporan</button>
     </form>
   </details>
+  <div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div><div id="quick" class="quick"></div>
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
  </aside>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">

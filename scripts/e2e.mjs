@@ -272,19 +272,19 @@ try {
     const ops = await fixture('operations-lengkap');
     const panelState = `(() => { const p = document.getElementById('ops-panel'); return { open: !p.hidden, focus: document.activeElement?.id || '',
       expanded: document.getElementById('ops-tag').getAttribute('aria-expanded'), panel: document.body.dataset.panel,
-      title: ${$text('ops-title')}, source: ${$text('ops-source')}, date: ${$text('ops-date')}, rules: ${$text('ops-rules')},
-      priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.querySelector("small").textContent.trim()),
+      title: ${$text('ops-title')}, source: ${$text('ops-source')}, date: document.getElementById('ops-date').dateTime, dateText: ${$text('ops-date')}, rules: ${$text('ops-rules')},
+      priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.dataset.id),
+      detailsOpen: document.getElementById('ops-more').open, detailHeads: [...p.querySelectorAll('#ops-details h3')].map((h) => h.textContent),
       note: p.querySelector('.ops-note').textContent, inputs: p.querySelectorAll('input,textarea').length,
       reportAbsent: !document.getElementById('report-panel'), chatHidden: document.getElementById('panel').getAttribute('aria-hidden') === 'true' }; })()`;
     const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
     const closed = `document.getElementById('ops-panel').hidden`;
-    // teks peran di kepala chat utuh: tidak terpotong mendatar/menurun dan tanpa elipsis
+    // kepala chat hanya memuat satu nama yang utuh dan tiga tombol
     const chatHeader = `(() => {
-      const role = document.getElementById('who-role');
-      const roleStyle = getComputedStyle(role), panelStyle = getComputedStyle(document.getElementById('panel'));
-      const buttons = [...document.querySelectorAll('.panel-head button')].filter((button) => button.getBoundingClientRect().width > 0);
-      return { text: role.textContent, cut: role.scrollWidth > role.clientWidth || role.scrollHeight > role.clientHeight + 1
-        || (roleStyle.textOverflow === 'ellipsis' && roleStyle.whiteSpace === 'nowrap' && roleStyle.overflow !== 'visible'),
+      const name = document.getElementById('who-name');
+      const panelStyle = getComputedStyle(document.getElementById('panel'));
+      const buttons = [...document.querySelectorAll('#panel .panel-head button')].filter((button) => button.getBoundingClientRect().width > 0);
+      return { text: document.querySelector('#panel .panel-head').textContent.trim(), cut: name.scrollWidth > name.clientWidth,
         topBorder: panelStyle.borderTop, sideBorder: panelStyle.borderLeft, buttons: buttons.map((button) => button.id) };
     })()`;
     const body = (id) => `(() => { const t = document.querySelector('[data-agent="${id}"]'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()`;
@@ -356,6 +356,9 @@ try {
     assert.equal(p.source, 'Fixture sintetis');
     assert.equal(p.source, ops.source);
     assert.equal(p.date, ops.business_date);
+    assert.equal(p.dateText, 'Senin, 21 Desember 2026');
+    assert.equal(p.detailsOpen, false, 'rincian tertutup saat awal');
+    assert.ok(p.detailHeads.length > 0 && !p.detailHeads.includes('Ringkasan harian'));
     assert.deepEqual(p.priorities, ops.derived.priority.slice(0, 3));
     assert.match(p.rules, /usulan/i);
     assert.match(p.note, /Bahas dengan Koordinator/);
@@ -378,9 +381,9 @@ try {
     assert.equal(v.salesWaves1, v.salesWaves0 + 1, 'karakter Sales melambai saat diklik');
     assert.equal(v.salesSelected, true);
     assert.equal(v.chatOpen, true, 'chip Koordinator membuka chat');
-    for (const r of [v.headerSocial, v.headerCoord]) {
-      assert.ok(r.text.length > 0, 'peran tampil');
-      assert.equal(r.cut, false, `teks peran terpotong: ${JSON.stringify(r)}`);
+    for (const [r, name] of [[v.headerSocial, 'Social Media'], [v.headerCoord, 'Koordinator']]) {
+      assert.equal(r.text, name, 'kepala chat hanya memuat nama, satu kali');
+      assert.equal(r.cut, false, `nama terpotong: ${JSON.stringify(r)}`);
       assert.equal(r.topBorder, r.sideBorder, 'panel chat memakai garis tepi yang sama di atas dan samping');
       assert.deepEqual(r.buttons, ['btn-export', 'btn-reset', 'btn-close']);
     }
@@ -402,7 +405,7 @@ try {
       const inside = (a, c) => Boolean(a && c && a.l >= c.l - 1 && a.r <= c.r + 1 && a.t >= c.t - 1 && a.b <= c.b + 1);
       const stage = box(q('#stage'));
       // elemen halaman yang terlihat; tidak boleh ada pasangan yang saling menutupi
-      const named = { brand: '.brand', home: '#home', more: '#chips-more', conn: '#connection', dock: '#dock', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
+      const named = { brand: '.brand', home: '#home', more: '#chips-more', dock: '#dock', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
       const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, vis ? box(el) : null]; }).filter(([, b]) => b);
       const pairs = [];
       boxes.forEach(([ka, a], i) => boxes.slice(i + 1).forEach(([kb, b]) => { if (hit(a, b)) pairs.push(ka + '/' + kb); }));
@@ -537,6 +540,48 @@ try {
     assert.equal(v.chatOpen, true);
     assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
     return path.join(out, 'sesudah-*.png');
+  });
+  await step('Chat kosong, formulir Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const steps = [];
+    for (const [w, h] of [[1366, 768], [390, 844]]) {
+      steps.push(
+        { viewport: { w, h } },
+        { nav: `${vite.url}/?w=${w}` },
+        { waitFor: `!document.getElementById('loading') && document.body.dataset.panel === ''`, timeout: 20000 },
+        { eval: `(() => { window.sent = []; const send = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.sent.push(JSON.parse(init.body)); return send(url, init); }; return true; })()` },
+        { as: `header${w}`, eval: `({ text: document.getElementById('topbar').innerText.replace(/\\s+/g, ' ').trim(), alert: !document.getElementById('banner').hidden })` },
+        { as: `rest${w}`, eval: `getComputedStyle(document.getElementById('composer')).borderRadius` },
+        ...clickOn('#input'),
+        { as: `morph${w}`, waitFor: `parseFloat(getComputedStyle(document.getElementById('composer')).borderRadius) === 17` },
+        { type: 'Halo Koordinator' },
+        { key: 'Enter' }, { key: 'Enter' },
+        { as: `reply${w}`, waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)}) && !document.querySelector('.typing')`, timeout: 30000 },
+        { as: `single${w}`, eval: `({ sent: window.sent.map((b) => b.agentId), user: document.querySelectorAll('.msg.user').length, activity: document.getElementById('task-activity').hidden })` },
+        ...clickOn('#btn-reset'),
+        { as: `empty${w}`, eval: `({ text: document.getElementById('panel').innerText.trim(), messages: document.getElementById('messages').children.length, ready: !document.getElementById('input').disabled })` },
+        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="reporting-desk"]'),
+        { as: `form${w}`, eval: `({ label: document.querySelector('#sales-production summary').textContent.trim(), open: document.getElementById('sales-production').open, properties: document.getElementById('sales-property').length, periods: document.getElementById('sales-period').length })` },
+        { eval: `(() => { window.sent.length = 0; document.getElementById('sales-property').value = 'Canggu'; document.getElementById('sales-period').value = 'minggu lalu'; return true; })()` },
+        ...clickOn('#sales-production-submit'),
+        { waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
+        { as: `report${w}`, eval: `({ count: window.sent.length, agent: window.sent[0]?.agentId, text: window.sent[0]?.messages.at(-1).content })` },
+        { as: `overflow${w}`, eval: `document.documentElement.scrollWidth > innerWidth` },
+        { eval: `(() => { localStorage.clear(); return true; })()` },
+      );
+    }
+    const v = (await interact(steps)).named;
+    for (const w of [1366, 390]) {
+      assert.deepEqual(v[`header${w}`], { text: 'AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
+      assert.equal(v[`rest${w}`], '23px');
+      assert.equal(v[`morph${w}`], true, `${w}: bentuk composer berubah saat fokus`);
+      assert.equal(v[`reply${w}`], true);
+      assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
+      assert.deepEqual(v[`empty${w}`], { text: 'Koordinator', messages: 0, ready: true }, `${w}: chat kosong`);
+      assert.deepEqual(v[`form${w}`], { label: 'Sales Production', open: true, properties: 3, periods: 6 });
+      assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production Canggu minggu lalu beserta funnel.' });
+      assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
+    }
   });
   await stop(vite);
   await stop(backend);

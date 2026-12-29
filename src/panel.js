@@ -1,21 +1,21 @@
-import { agentById, agentsOf, divisionById } from '../shared/roster.js';
+import { agentById } from '../shared/roster.js';
 import { renderMarkdown } from './md.js';
 import { getHistory, setHistory, clearHistory, streamChat } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
-const initials = (name) => name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+
+// Laporan Sales Production dijawab rute Koordinator di backend; formulirnya ada di panel Reporting.
+const REPORTING = 'reporting-desk';
+const PROBLEMS = ['INPUT_REQUIRED', 'FAILED', 'CANCELED'];
 
 const labels = {
   SUBMITTED: 'Masuk antrean', WORKING: 'Dikerjakan', COMPLETED: 'Selesai',
   INPUT_REQUIRED: 'Butuh keterangan', FAILED: 'Gagal', CANCELED: 'Dibatalkan',
 };
 
-export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo }) {
+export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
   const els = {
-    avatar: $('avatar'),
     name: $('who-name'),
-    role: $('who-role'),
-    mates: $('mates'),
     activity: $('task-activity'),
     messages: $('messages'),
     quick: $('quick'),
@@ -74,21 +74,20 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     scrollDown();
   }
 
+  // Chat kosong dibiarkan kosong. Spesialis tetap punya pintasan perintah dan tautan laporannya.
   function renderEmpty(agent) {
-
-    const e = document.createElement('div');
-    e.className = 'empty';
-    e.textContent = agent.role;
     if (agent.id === 'social-media') {
+      const links = document.createElement('div');
+      links.className = 'links';
       for (const [path, name] of [['grun-resorts', 'LinkedIn GRÜN Resorts'], ['stilt-studios', 'LinkedIn Stilt Studios']]) {
         const link = document.createElement('a');
         link.href = '/api/pilot/linkedin/' + path;
         link.textContent = name;
-        e.append(link);
+        links.append(link);
       }
+      els.messages.appendChild(links);
     }
-    els.messages.appendChild(e);
-    els.quick.innerHTML = '';
+    if (agent.division === 'coordination') return;
     for (const q of agent.quick.slice(0, 3)) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -100,7 +99,11 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   }
 
   function renderActivity(agentId) {
-    const tasks = [...(activities.get(agentId)?.values() || [])];
+    // Selesai tanpa masalah tidak perlu dilaporkan; tugas utama sudah terlihat dari indikator mengetik.
+    const tasks = [...(activities.get(agentId)?.values() || [])].filter((task) => {
+      const state = task.state.replace('TASK_STATE_', '');
+      return task.partial || PROBLEMS.includes(state) || (task.parentTaskId && state !== 'COMPLETED');
+    });
     els.activity.hidden = !tasks.length;
     const list = document.createElement('ul');
     for (const task of tasks) {
@@ -116,29 +119,9 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
 
   function render(agentId) {
     const agent = agentById(agentId);
-    const div = divisionById(agent.division);
-    document.body.style.setProperty('--c', div.color);
-    els.avatar.style.setProperty('--c', div.color);
-    els.avatar.textContent = initials(agent.name);
     els.name.textContent = agent.name;
-    els.role.textContent = div.name;
-    els.salesProduction.hidden = agentId !== 'coordinator';
-
-    // rekan satu divisi
-    els.mates.innerHTML = '';
-    const team = agentsOf(agent.division);
-    if (team.length > 1) {
-      for (const m of team) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'mate';
-        b.style.setProperty('--c', div.color);
-        b.setAttribute('aria-current', String(m.id === agentId));
-        b.innerHTML = `<i>${initials(m.name)}</i>${m.name.split(' ')[0]}`;
-        b.addEventListener('click', () => onSelect(m.id));
-        els.mates.appendChild(b);
-      }
-    }
+    els.salesProduction.hidden = agentId !== REPORTING;
+    els.salesProduction.open = !getHistory(agentId).length && !live.has(agentId);
 
     renderActivity(agentId);
     els.messages.innerHTML = '';
@@ -166,7 +149,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     els.input.placeholder = busy ? `${agentById(currentId || 'coordinator').name.split(' ')[0]} sedang bekerja…` : currentId ? 'Tulis pesan…' : 'Tanya Koordinator…';
   }
 
-  async function submit(text, { standalone = false } = {}) {
+  async function submit(text, { route } = {}) {
     const id = currentId;
     text = (text || '').trim();
     if (!id || !text || live.has(id) || agentById(id)?.active === false) return;
@@ -175,10 +158,10 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     const sent = [...history, { role: 'user', content: text }];
     setHistory(id, sent);
 
-    els.messages.querySelector('.empty')?.remove();
+    els.messages.querySelector('.links')?.remove();
     els.quick.innerHTML = '';
     els.messages.appendChild(bubble('user', '', { text }));
-    els.input.value = '';
+    if (!route) els.input.value = '';
     autosize();
 
     const tasks = new Map();
@@ -193,9 +176,9 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     syncSend();
 
     try {
-      const full = await streamChat(id, sent, {
+      const full = await streamChat(route || id, route ? sent.slice(-1) : sent, {
         signal: l.abort.signal,
-        taskId: standalone ? undefined : pending.get(id),
+        taskId: route ? undefined : pending.get(id),
         onTask: (event) => {
           tasks.set(event.id, event);
           if (!event.parentTaskId) {
@@ -239,7 +222,8 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
           e.querySelector('.bubble').textContent = err.message;
           e.querySelector('.tools')?.remove();
           els.messages.appendChild(e);
-          els.input.value = text;
+          if (route) els.salesProduction.open = true;
+          else els.input.value = text;
           autosize();
           scrollDown(true);
         }
@@ -265,9 +249,11 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
   });
   els.salesProductionForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (currentId !== 'coordinator') return;
+    if (currentId !== REPORTING || live.has(currentId)) return;
     const selection = new FormData(e.currentTarget);
-    submit(`Tampilkan Sales Production v3 ${selection.get('property')} ${selection.get('period')}.`, { standalone: true });
+    els.salesProduction.open = false;
+    // "funnel" meminta rincian kanal dan funnel selain ringkasan produksi.
+    submit(`Tampilkan Sales Production ${selection.get('property')} ${selection.get('period')} beserta funnel.`, { route: 'coordinator' });
   });
   els.input.addEventListener('input', () => {
     autosize();
@@ -314,7 +300,6 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
     open(agentId) {
       switchDraft(agentId);
       render(agentId);
-      if (isDemo()) document.getElementById('banner').hidden = false;
       if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
     },
     close() {

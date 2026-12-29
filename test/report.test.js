@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { summarize, boardLines, opsBriefing } from '../src/report.js';
+import { summarize, boardLines, opsBriefing, opsDetails, dateLabel } from '../src/report.js';
 
 // Fixture sintetis disalin dari repo backend; lihat test/fixtures/README.md.
 const fixture = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -53,4 +53,41 @@ test('Panel karakter Operations: judul, sumber, tanggal, tiga prioritas sesuai u
   assert.equal(bundled.proposal, false);
   assert.equal(bundled.rules, 'Status aturan tidak tercantum');
   assert.equal(opsBriefing(null), null);
+});
+
+const derived = async (name) => JSON.parse(await readFile(new URL(`../rooms/operations-performance/fixtures/derived/${name}.json`, import.meta.url), 'utf8'));
+
+test('Rincian Operations: hanya bagian berisi, prioritas tidak diulang, sumber terkini tanpa status', async () => {
+  const report = await derived('lengkap');
+  const details = opsDetails(report);
+  assert.deepEqual(details.map((s) => s.title), ['Kasus lain', 'Status follow-up [USULAN]', 'Kesiapan', 'Indikator', 'Perlu diperiksa', 'Sumber']);
+  const rows = (title) => details.find((s) => s.title === title).rows;
+  assert.deepEqual(rows('Kasus lain').map((r) => r.id), ['GH-UL-002', 'GH-UL-003']);
+  assert.equal(rows('Sumber').length, 7);
+  assert.ok(rows('Sumber').every((r) => !r.value && !/sintetis/i.test(r.label)));
+  assert.deepEqual(rows('Indikator').map((r) => r.value),
+    ['15%', 'Rp300.000', '1,1 makan', '1 · belum dijawab: 0 (terkonfirmasi)', '7 · tanpa solved-by: 3']);
+  assert.equal(dateLabel(report.business_date), 'Senin, 21 Desember 2026');
+});
+
+test('Rincian Operations: masalah sumber, konflik, dan data kosong tetap terlihat apa adanya', async () => {
+  const rows = (details, title) => details.find((s) => s.title === title)?.rows;
+  const failed = opsDetails(await derived('gagal-dibaca'));
+  assert.deepEqual(rows(failed, 'Sumber').filter((r) => r.value), [{ label: 'Review Database', value: 'gagal dibaca' }]);
+  assert.equal(rows(failed, 'Perlu diperiksa'), undefined, 'celah sumber tidak diulang');
+  assert.ok(!rows(failed, 'Indikator').some((r) => r.label === 'Tingkat ulasan'));
+
+  const conflict = opsDetails(await derived('bertentangan'));
+  assert.equal(rows(conflict, 'Perlu diperiksa').length, 3);
+  assert.equal(rows(conflict, 'Perlu diperiksa')[0].note, 'Ringkasan PMS: 5 · Skor check-out: 6');
+  assert.match(rows(conflict, 'Indikator')[1].value, /perlu verifikasi/);
+
+  const empty = await derived('kosong');
+  assert.equal(opsBriefing(empty).noPriorities, '0 kasus terbuka (terkonfirmasi)');
+  assert.deepEqual(rows(opsDetails(empty), 'Kesiapan').map((r) => r.value), ['18', '0 (terkonfirmasi)', 'belum tersedia']);
+  assert.equal(rows(opsDetails(empty), 'Kasus lain'), undefined);
+
+  assert.match(rows(opsDetails(await derived('terlambat')), 'Indikator')[0].value, /historis/);
+  assert.deepEqual(opsDetails(await fixture('operations-performance')), []);
+  assert.deepEqual(opsDetails(null), []);
 });

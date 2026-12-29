@@ -126,7 +126,7 @@ Untuk refresh sesi pilot, jalankan `python3 scripts/supabase-ro-login.py` di ter
 
 ### Sales Production v3 di Koordinator
 
-Buka pemilih **Sales Production v3** di chat Koordinator, atau kirim `Tampilkan Sales Production v3 Canggu minggu lalu`. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).
+Buka **Reporting Desk** dari menu Tim lalu pilih **Sales Production**, atau kirim ke Koordinator `Tampilkan Sales Production v3 Canggu minggu lalu`. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).
 
 View periode `ai_office_sales_daily_v3` hanya dapat dipakai dengan mock Supabase loopback dalam mode fixture. Pilot live hanya mencakup Uluwatu, 22 Desember 2026 WITA. Permintaan di luar cakupan tersebut menampilkan “data belum tersedia” dan cakupan pilot tanpa kueri live.
 

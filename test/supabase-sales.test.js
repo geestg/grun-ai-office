@@ -237,6 +237,7 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
     ['Uluwatu', '30 hari', addDays(today, -29), today],
   ]) {
     const report = await answer(prompt(name, period));
+    assert.equal(await answer(`Tampilkan Sales Production ${name} ${period} beserta funnel.`), report, 'kalimat formulir Reporting setara');
     assert.ok(report.includes(`Sales Production · GRÜN ${name} (sintetis)`));
     assert.ok(report.includes(`${start}–${end} WITA (Asia/Makassar)`));
     const call = calls.at(-1);

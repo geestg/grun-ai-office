@@ -1,6 +1,6 @@
 import './style.css';
 import { AGENTS, DIVISIONS, OFFICE, FLOORS, agentById } from '../shared/roster.js';
-import { summarize, boardLines, opsBriefing } from './report.js';
+import { summarize, boardLines, opsBriefing, opsDetails, dateLabel } from './report.js';
 import { createStage } from './stage.js';
 import { createTags } from './tags.js';
 import { createPanel } from './panel.js';
@@ -42,7 +42,7 @@ function setStatus(id, status) {
   c.status = status;
   if (status === 'done') timers.set(id, setTimeout(() => { if (c.status === 'done') c.status = 'idle'; }, 5000));
 }
-const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'), isDemo: () => false });
+const panel = createPanel({ onSelect: selectAgent, onClose: closeChat, onStatus: setStatus, onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.') });
 
 const directory = $('more-menu');
 function addGroup(name, agents) {
@@ -202,54 +202,57 @@ async function loadReport(room) {
 
 // ---------- karakter Operations (sudut kanan) ----------
 // Klik karakter, tag namanya, atau tab Operations membuka briefing.
-function fillOps(state) {
-  const b = state.report ? opsBriefing(state.report) : null;
-  const report = state.report;
-  $('ops-source').textContent = report?.synthetic && !/sintetis/i.test(b.source) ? 'Fixture sintetis · ' + b.source : b?.source || state.error || 'Memuat laporan…';
-  $('ops-date').textContent = b?.businessDate || '—';
-  $('ops-rules').hidden = !b;
-  $('ops-rules').textContent = b ? (b.proposal ? `[USULAN] ${b.rules.replace(/^usulan[: ]*/i, '')}` : b.rules) : '';
-  const list = $('ops-priority');
-  list.replaceChildren();
-  for (const p of b?.priorities || []) {
-    const li = document.createElement('li');
-    li.textContent = p.category || 'Kasus Operations';
-    const id = document.createElement('small');
-    id.textContent = p.id;
-    li.append(id);
-    list.append(li);
+function detailRow({ label, value, id, note }) {
+  const row = document.createElement('li');
+  for (const [tag, content] of [['span', label], ['b', value], ['small', [id, note].filter(Boolean).join(' · ')]]) {
+    if (!content) continue;
+    const part = document.createElement(tag);
+    part.textContent = content;
+    row.append(part);
   }
-  const details = $('ops-details');
-  details.replaceChildren();
-  if (!report) return;
-  const d = report.derived || {};
-  const sources = summarize(report).sources;
-  const sections = [
-    ['Ringkasan harian', [report.title, ...sources.map(x => x.title + ' · ' + (x.freshness || x.status))]],
-    ['Guest Happiness dan insiden', (report.cases || []).map(x => [x.category, x.id, x.derived?.status].filter(Boolean).join(' · '))],
-    ['Check-out dan follow-up', (report.checkouts || []).map(x => [x.case_id, x.departure, x.derived?.followup_status].filter(Boolean).join(' · '))],
-    ['Kesiapan dan hari sibuk', [['Tamu menginap', d.readiness?.in_house], ['Kedatangan', d.readiness?.arrivals], ['Keberangkatan', d.readiness?.departures]].map(([label,value]) => label + ' · ' + (value ?? 'belum tersedia'))],
-    ['Indikator Operations', Object.entries(d.indicators || {}).map(([key,x]) => key.replaceAll('_', ' ') + ' · ' + (x.value?.count ?? (typeof x.value === 'number' ? x.value : 'belum tersedia')) + ' · ' + x.status)],
-    ['Kekosongan data dan keputusan', [...(d.gaps || []), ...(d.conflicts || []).map(x => typeof x === 'string' ? x : x.note || x.id || 'Konflik tercatat')]],
-  ];
-  for (const [title, lines] of sections) {
-    const item = document.createElement('details');
-    const heading = document.createElement('summary');
-    heading.textContent = title;
-    const body = document.createElement('p');
-    body.textContent = lines.filter(Boolean).join('\n') || 'Data belum tersedia';
-    item.append(heading, body);
-    details.append(item);
-  }
+  return row;
+}
+function fillOps({ report, error }) {
+  const b = opsBriefing(report);
+  $('ops-status').hidden = Boolean(b);
+  $('ops-status').textContent = b ? '' : error || 'Memuat laporan…';
+  $('ops-date').textContent = report?.business_date ? dateLabel(report.business_date) : '';
+  $('ops-date').dateTime = report?.business_date || '';
+  $('ops-source').hidden = !summarize(report)?.badges.includes('Sintetis');
 
+  const priorities = b?.priorities || [];
+  $('ops-priorities').hidden = !b;
+  $('ops-none').hidden = Boolean(priorities.length);
+  $('ops-none').textContent = b?.noPriorities || 'Belum ada prioritas pada laporan ini.';
+  $('ops-priority').hidden = !priorities.length;
+  $('ops-priority').replaceChildren(...priorities.map((p) => {
+    const row = detailRow({ label: p.category || p.id, id: p.category && p.id, note: p.status });
+    row.dataset.id = p.id;
+    return row;
+  }));
+  $('ops-rules').hidden = !b?.proposal || !priorities.length;
+  $('ops-rules').textContent = b?.proposal ? `[USULAN] Urutan prioritas ${b.rules.replace(/^usulan[: ]*/i, '')}.` : '';
+
+  const details = opsDetails(report);
+  const stale = details.find((section) => section.title === 'Sumber')?.rows.filter((row) => row.value).length;
+  $('ops-more').hidden = !details.length;
+  $('ops-more-label').textContent = stale ? `Rincian · ${stale} sumber tidak terkini` : 'Rincian';
+  $('ops-details').replaceChildren(...details.map(({ title, rows }) => {
+    const section = document.createElement('section');
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const list = document.createElement('ul');
+    list.append(...rows.map(detailRow));
+    section.append(heading, list);
+    return section;
+  }));
 }
 function openOps() {
   if (!OPS) return;
   setOpen('ops');
-
+  $('ops-more').open = false;
   fillOps(reports.get(OPS_ROOM.id) || {});
   if (!reports.has(OPS_ROOM.id)) loadReport(OPS_ROOM);
-  $('ops-panel').style.setProperty('--c', OPS.color);
   const c = stage?.office.byId.get(OPS.id);
   if (c) { c.wave(); stage.setRing(c, OPS.color); }
   $('ops-close').focus({ preventScroll: true });
@@ -327,11 +330,9 @@ $('btn-export').addEventListener('click', () => {
 
 (async () => {
   const cfg = await fetchConfig();
-  $('connection').textContent = cfg.offline ? 'Offline' : 'Terhubung';
-  $('connection').dataset.online = String(!cfg.offline);
   if (cfg.offline) {
     $('banner').hidden = false;
-    $('banner').textContent = 'Backend belum terhubung. Jalankan npm run dev atau npm start.';
+    $('banner').textContent = 'Server kantor tidak dapat dihubungi. Muat ulang halaman untuk mencoba lagi.';
   }
   needsOfficePin = cfg.needsCode;
   if (needsOfficePin) {
