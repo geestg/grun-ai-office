@@ -15,6 +15,8 @@ pub(crate) struct ReportQuestion {
     operations: bool,
     adr: bool,
     pickup: bool,
+    /// Pick Up satu properti per kanal, tanpa bagian funnel v3.
+    channels: bool,
     otb: bool,
     today: bool,
     selection: Option<Result<Selection, &'static str>>,
@@ -55,10 +57,11 @@ impl ReportQuestion {
             .any(|name| question.contains(name));
         let compares_history = mentions(&["bandingkan", "dibanding", "pembanding", "perbandingan"])
             || question.contains("tahun lalu");
-        let selection = if production || adr || pick_up_report {
+        let channels = pickup && mentions(&["uluwatu", "canggu", "ubud"]);
+        let selection = if production || adr || pick_up_report || channels {
             Selection::parse(
                 &words,
-                (production_report && !compares_history) || pick_up_report,
+                (production_report && !compares_history) || pick_up_report || channels,
             )
         } else {
             None
@@ -123,6 +126,7 @@ impl ReportQuestion {
             operations,
             adr,
             pickup,
+            channels,
             otb,
             today,
             selection,
@@ -130,6 +134,11 @@ impl ReportQuestion {
             yesterday,
             last_year,
         })
+    }
+
+    /// Permintaan produksi dengan properti dan periode yang bisa dicocokkan ke view VHP.
+    pub(crate) fn scoped(&self) -> bool {
+        self.selection.is_some()
     }
 
     pub(crate) fn answer(self, source: Option<&SalesSource>) -> String {
@@ -152,7 +161,7 @@ impl ReportQuestion {
                                 now,
                                 selection.property,
                                 range,
-                                self.v3,
+                                self.v3 || self.channels,
                             );
                         }
                     } else {
@@ -162,6 +171,12 @@ impl ReportQuestion {
                 Some(Err(message)) => writeln!(answer, "{message}").unwrap(),
                 None if source.is_some() && self.today && now.date_naive() == PILOT_DATE => {
                     self.pilot(&mut answer, source, now);
+                }
+                None if !fixture_on => {
+                    answer.push_str(
+                        "## Sales & Marketing\n\nLaporan ruang: data belum tersedia. Sebut satu properti dan satu tanggal untuk membaca produksi VHP.\n",
+                    );
+                    supabase_sales::pilot_coverage(&mut answer);
                 }
                 None => {
                     answer.push_str("## Sales & Marketing (sintetis)\n\n");
@@ -174,10 +189,19 @@ impl ReportQuestion {
             if self.sales {
                 answer.push('\n');
             }
-            answer.push_str("## Operations & Performance (sintetis)\n\n");
-            match fixture_on.then(|| Room::Operations.chat_fixture()) {
-                Some(Ok(report)) => operations::briefing(&mut answer, &report),
-                _ => answer.push_str("Laporan Operations & Performance tidak tersedia.\n"),
+            if fixture_on {
+                answer.push_str("## Operations & Performance (sintetis)\n\n");
+                match Room::Operations.chat_fixture() {
+                    Ok(report) => operations::briefing(&mut answer, &report),
+                    _ => answer.push_str("Laporan Operations & Performance tidak tersedia.\n"),
+                }
+            } else {
+                writeln!(
+                    answer,
+                    "## Operations & Performance\n\n{}",
+                    crate::hermes::OPERATIONS_UNAVAILABLE
+                )
+                .unwrap();
             }
         }
         answer
@@ -186,10 +210,12 @@ impl ReportQuestion {
     fn pilot(&self, out: &mut String, source: Option<&SalesSource>, now: DateTime<FixedOffset>) {
         let daily = supabase_sales::answer(out, source, now);
         if self.v3 {
-            supabase_sales::append_v3(out, source, now, daily.as_ref());
+            supabase_sales::append_v3(out, source, now, daily.as_ref(), false);
+        } else if self.channels {
+            supabase_sales::append_v3(out, source, now, daily.as_ref(), true);
         }
         for (requested, section) in [
-            (self.pickup, "Pickup OTB"),
+            (self.pickup && !self.channels, "Pickup OTB"),
             (self.otb, "OTB 30 malam"),
             (self.adr, "Matriks ADR properti dan kanal"),
             (self.last_year, "Pembanding historis produksi"),

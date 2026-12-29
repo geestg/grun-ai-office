@@ -18,7 +18,7 @@ impl Property {
         }
     }
 
-    fn mentioned(words: &[&str]) -> impl Iterator<Item = Self> {
+    pub(crate) fn mentioned(words: &[&str]) -> impl Iterator<Item = Self> {
         [
             ("uluwatu", Self::Uluwatu),
             ("canggu", Self::Canggu),
@@ -43,6 +43,17 @@ impl DateRange {
         }
     }
 
+    /// Periode yang disebut dalam kalimat, relatif terhadap `today`. `None` bila tidak disebut.
+    pub(crate) fn mentioned(words: &[&str], today: NaiveDate) -> Option<Result<Self, &'static str>> {
+        const ONE_PERIOD: &str = "Sebut satu tanggal atau satu periode (kemarin, 7 hari, minggu lalu, 30 hari, bulan lalu).";
+        let mut periods = mentioned_periods(words);
+        let period = periods.next()?;
+        if has_range_marker(words) || periods.next().is_some() {
+            return Some(Err(ONE_PERIOD));
+        }
+        Some(period.and_then(|period| period.resolve(today).ok_or(ONE_PERIOD)))
+    }
+
     pub(crate) fn dates(self) -> impl Iterator<Item = NaiveDate> {
         self.start
             .iter_days()
@@ -50,7 +61,7 @@ impl DateRange {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Period {
     Date(NaiveDate),
     Today,
@@ -108,31 +119,13 @@ impl Selection {
         let date = words
             .windows(3)
             .enumerate()
-            .find_map(|(index, parts)| explicit_date(parts).map(|period| (index, period)));
-        let mut periods = words
-            .windows(2)
-            .filter_map(|pair| match pair {
-                ["hari", "ini"] => Some(Period::Today),
-                ["7", "hari"] => Some(Period::LastDays(7)),
-                ["minggu", "lalu"] => Some(Period::PreviousWeek),
-                ["bulan", "lalu"] => Some(Period::PreviousMonth),
-                ["30", "hari"] => Some(Period::LastDays(30)),
-                _ => None,
-            })
-            .chain(words.contains(&"kemarin").then_some(Period::Yesterday))
-            .map(Ok)
-            .chain(date.map(|(_, period)| period));
+            .find_map(|(index, parts)| explicit_date(parts).map(|_| index));
+        let mut periods = mentioned_periods(words);
         let period = periods.next();
         if !explicit_report && (property.is_none() || period.is_none()) {
             return None;
         }
-        let has_range_marker = words.iter().any(|word| {
-            matches!(
-                *word,
-                "sampai" | "hingga" | "mulai" | "antara" | "until" | "through" | "between"
-            )
-        }) || words.windows(2).any(|pair| pair == ["s", "d"]);
-        let has_extra_date_part = date.is_some_and(|(start, _)| {
+        let has_extra_date_part = date.is_some_and(|start| {
             let prefix = &words[..start];
             prefix.ends_with(&["dari"])
                 || prefix.ends_with(&["dari", "tanggal"])
@@ -142,7 +135,7 @@ impl Selection {
                     *word != "v3" && word.bytes().any(|byte| byte.is_ascii_digit())
                 })
         });
-        if has_range_marker || has_extra_date_part {
+        if has_range_marker(words) || has_extra_date_part {
             return Some(Err(CHOOSE_SCOPE));
         }
         Some(match (property, period) {
@@ -159,6 +152,31 @@ impl Selection {
     pub(crate) fn range(self, now: DateTime<FixedOffset>) -> Option<DateRange> {
         self.period.resolve(now.with_timezone(&WITA).date_naive())
     }
+}
+
+fn mentioned_periods(words: &[&str]) -> impl Iterator<Item = Result<Period, &'static str>> {
+    words
+        .windows(2)
+        .filter_map(|pair| match pair {
+            ["hari", "ini"] => Some(Period::Today),
+            ["7", "hari"] => Some(Period::LastDays(7)),
+            ["minggu", "lalu"] => Some(Period::PreviousWeek),
+            ["bulan", "lalu"] => Some(Period::PreviousMonth),
+            ["30", "hari"] => Some(Period::LastDays(30)),
+            _ => None,
+        })
+        .chain(words.contains(&"kemarin").then_some(Period::Yesterday))
+        .map(Ok)
+        .chain(words.windows(3).find_map(explicit_date))
+}
+
+fn has_range_marker(words: &[&str]) -> bool {
+    words.iter().any(|word| {
+        matches!(
+            *word,
+            "sampai" | "hingga" | "mulai" | "antara" | "until" | "through" | "between"
+        )
+    }) || words.windows(2).any(|pair| pair == ["s", "d"])
 }
 
 fn explicit_date(words: &[&str]) -> Option<Result<Period, &'static str>> {

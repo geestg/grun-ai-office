@@ -10,7 +10,7 @@ use std::{
 };
 
 pub(crate) const METRIC: &str = "account_analytics_impression_count";
-const FIELDS: &str = "date,account_id,account_analytics_impression_count";
+const FIELDS: &str = "date,account_id,account_name,account_analytics_impression_count";
 pub(crate) const ROW_LIMIT: usize = 1000;
 
 pub fn run(start: &str, end: &str, ids: &str) -> Result<Value> {
@@ -35,13 +35,81 @@ pub fn run(start: &str, end: &str, ids: &str) -> Result<Value> {
     );
 
     dotenvy::dotenv().ok();
-    let key = env::var("WINDSOR_API_KEY")
-        .ok()
-        .filter(|key| !key.trim().is_empty())
-        .context("Isi WINDSOR_API_KEY di lingkungan atau .env lokal.")?;
+    let key = api_key().context("Isi WINDSOR_API_KEY di lingkungan atau .env lokal.")?;
     let selected = accounts.iter().copied().collect::<Vec<_>>().join(",");
-    let payload = fetch(key.trim(), &selected, start, end)?;
-    summarize(&payload, &accounts, start, end, days)
+    let payload = fetch(&key, &selected, start, end)?;
+    let mut summary = summarize(&payload, &accounts, start, end, days)?;
+    let names = account_names(&payload)?;
+    for account in summary["accounts"].as_array_mut().into_iter().flatten() {
+        if let Some(name) = account["account_id"].as_str().and_then(|id| names.get(id)) {
+            account["account_name"] = json!(name);
+        }
+    }
+    Ok(summary)
+}
+
+pub fn api_key() -> Option<String> {
+    env::var("WINDSOR_API_KEY")
+        .ok()
+        .map(|key| key.trim().to_owned())
+        .filter(|key| !key.is_empty())
+}
+
+/// Nama akun menurut Windsor untuk tiap ID. Halaman merek harus bernama sesuai mereknya.
+fn account_names(payload: &Value) -> Result<BTreeMap<String, String>> {
+    let mut names = BTreeMap::new();
+    for row in payload["data"].as_array().into_iter().flatten() {
+        let id = &row["account_id"];
+        let id = id.as_str().map_or_else(|| id.to_string(), str::to_owned);
+        let name = row["account_name"]
+            .as_str()
+            .context("Nama akun LinkedIn tidak tersedia dari Windsor.")?;
+        if let Some((_, brand, _)) = crate::linkedin_report::PAGES
+            .iter()
+            .find(|page| page.0 == id)
+        {
+            let plain = |text: &str| text.trim().to_lowercase().replace('ü', "u");
+            ensure!(
+                plain(name) == plain(brand),
+                "Nama akun LinkedIn {id} tidak cocok dengan {brand}."
+            );
+        }
+        names.insert(id, name.trim().to_owned());
+    }
+    Ok(names)
+}
+
+/// Akun yang terhubung ke satu konektor Windsor. `Ok(vec![])` berarti belum ada akun yang dipilih.
+pub fn connected_accounts(connector: &str, day: NaiveDate) -> Result<Vec<String>> {
+    let key = api_key().context("Kunci Windsor belum dikonfigurasi.")?;
+    let day = day.to_string();
+    let (body, code) = get(
+        &key,
+        connector,
+        &[
+            ("date_from", &day),
+            ("date_to", &day),
+            ("fields", "account_id,account_name"),
+            ("_max_rows", "50"),
+        ],
+    )?;
+    if code == "400" && body.contains("\"no_accounts_configured\"") {
+        return Ok(Vec::new());
+    }
+    let payload = decode(&body, &code)?;
+    let mut names: Vec<_> = payload["data"]
+        .as_array()
+        .context("Respons Windsor tidak memuat daftar akun.")?
+        .iter()
+        .filter_map(|row| row["account_name"].as_str().map(str::to_owned))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    ensure!(
+        !names.is_empty(),
+        "Windsor tidak mengembalikan akun pada tanggal pemeriksaan."
+    );
+    Ok(names)
 }
 
 pub(crate) fn date(text: &str) -> Result<NaiveDate> {
@@ -52,16 +120,26 @@ pub(crate) fn date(text: &str) -> Result<NaiveDate> {
 }
 
 fn fetch(key: &str, accounts: &str, start: NaiveDate, end: NaiveDate) -> Result<Value> {
-    let mut url = Url::parse("https://connectors.windsor.ai/linkedin_organic")?;
-    url.query_pairs_mut().extend_pairs([
-        ("api_key", key),
-        ("select_accounts", accounts),
-        ("date_from", &start.to_string()),
-        ("date_to", &end.to_string()),
-        ("fields", FIELDS),
-        ("_max_rows", &(ROW_LIMIT + 1).to_string()),
-        ("_renderer", "json"),
-    ]);
+    let (body, code) = get(
+        key,
+        "linkedin_organic",
+        &[
+            ("select_accounts", accounts),
+            ("date_from", &start.to_string()),
+            ("date_to", &end.to_string()),
+            ("fields", FIELDS),
+            ("_max_rows", &(ROW_LIMIT + 1).to_string()),
+        ],
+    )?;
+    decode(&body, &code)
+}
+
+fn get(key: &str, connector: &str, params: &[(&str, &str)]) -> Result<(String, String)> {
+    let mut url = Url::parse("https://connectors.windsor.ai/")?.join(connector)?;
+    url.query_pairs_mut()
+        .append_pair("api_key", key)
+        .extend_pairs(params)
+        .append_pair("_renderer", "json");
 
     // URL berisi API key. Kirim melalui stdin curl agar tidak muncul di argumen proses.
     let mut child = Command::new("curl")
@@ -101,15 +179,19 @@ fn fetch(key: &str, accounts: &str, start: NaiveDate, end: NaiveDate) -> Result<
         output.status.success(),
         "Permintaan Windsor gagal di jaringan atau melebihi batas uji."
     );
-    parse_response(&output.stdout)
+    split_response(&output.stdout)
 }
 
-fn parse_response(stdout: &[u8]) -> Result<Value> {
+fn split_response(stdout: &[u8]) -> Result<(String, String)> {
     let response = std::str::from_utf8(stdout)
         .map_err(|_| anyhow::anyhow!("Windsor tidak mengembalikan UTF-8."))?;
     let (body, code) = response
         .rsplit_once('\n')
         .context("Kode HTTP Windsor tidak tersedia.")?;
+    Ok((body.to_owned(), code.to_owned()))
+}
+
+fn decode(body: &str, code: &str) -> Result<Value> {
     match code {
         "200" => serde_json::from_str(body)
             .map_err(|_| anyhow::anyhow!("Respons Windsor bukan JSON yang valid.")),
@@ -229,6 +311,19 @@ pub(crate) fn summarize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_response(stdout: &[u8]) -> Result<Value> {
+        let (body, code) = split_response(stdout)?;
+        decode(&body, &code)
+    }
+
+    #[test]
+    fn brand_pages_must_carry_the_brand_name() {
+        let payload = |name: &str| json!({"data": [{"account_id": "89683553", "account_name": name}]});
+        assert_eq!(account_names(&payload("Grün Resorts")).unwrap()["89683553"], "Grün Resorts");
+        assert!(account_names(&payload("Akun lain")).is_err());
+        assert!(account_names(&json!({"data": [{"account_id": "89683553"}]})).is_err());
+    }
 
     #[test]
     fn summarizes_windsor_response() {

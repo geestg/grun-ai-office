@@ -377,6 +377,29 @@ fn channel_change(
     }
 }
 
+pub(crate) fn pick_up_section(
+    out: &mut String,
+    data: Option<&Brief>,
+    now: DateTime<FixedOffset>,
+    daily: Option<&DailySales>,
+) {
+    out.push_str("\n### Pick Up Report\n\n");
+    if let Some(section) = data.and_then(|brief| brief.pick_up_pilot.as_ref()) {
+        if section.daily(now) {
+            show_pilot_pick_up(out, section, daily);
+        } else {
+            writeln!(out, "{UNAVAILABLE}").unwrap();
+        }
+    } else if let Some(section) = data
+        .and_then(|b| b.pick_up_report.as_ref())
+        .filter(|s| s.valid(now) && s.period_end == PILOT_DATE && !s.data.is_empty())
+    {
+        channels(out, section, false);
+    } else {
+        writeln!(out, "{UNAVAILABLE}").unwrap();
+    }
+}
+
 pub(crate) fn render(
     out: &mut String,
     data: Option<&Brief>,
@@ -493,21 +516,7 @@ pub(crate) fn render(
         writeln!(out, "{UNAVAILABLE}").unwrap();
     }
 
-    out.push_str("\n### Pick Up Report\n\n");
-    if let Some(section) = data.and_then(|brief| brief.pick_up_pilot.as_ref()) {
-        if section.daily(now) {
-            show_pilot_pick_up(out, section, daily);
-        } else {
-            writeln!(out, "{UNAVAILABLE}").unwrap();
-        }
-    } else if let Some(section) = data
-        .and_then(|b| b.pick_up_report.as_ref())
-        .filter(|s| s.valid(now) && s.period_end == PILOT_DATE && !s.data.is_empty())
-    {
-        channels(out, section, false);
-    } else {
-        writeln!(out, "{UNAVAILABLE}").unwrap();
-    }
+    pick_up_section(out, data, now, daily);
 
     out.push_str("\n### Sales by Channels\n\n");
     let mut periods = BTreeSet::new();

@@ -99,8 +99,12 @@ fn browser_navigation(headers: &HeaderMap) -> bool {
     }
 }
 
-async fn pilot_linkedin(Path(brand): Path<String>, headers: HeaderMap) -> Response {
-    use grun_ai_office::{linkedin_export, linkedin_report};
+async fn pilot_linkedin(
+    State(state): State<App>,
+    Path(brand): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    use grun_ai_office::{linkedin, linkedin_export, linkedin_report};
 
     let Some(index) = linkedin_report::PAGES
         .iter()
@@ -117,18 +121,35 @@ async fn pilot_linkedin(Path(brand): Path<String>, headers: HeaderMap) -> Respon
             .insert("cache-control", HeaderValue::from_static("no-store"));
         return response;
     }
-    let reports = linkedin_export::demo()
-        .and_then(|snapshot| Ok(serde_json::from_value(snapshot)?))
-        .and_then(|snapshot| linkedin_report::render_reports(&snapshot));
-    match reports {
-        Ok(reports) => {
-            Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
-        }
-        Err(_) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Fixture laporan pilot tidak valid.",
-        ),
+    let render = |snapshot: Value| linkedin_report::render_reports(&serde_json::from_value(snapshot)?);
+    let html = |reports: Vec<(String, String)>| {
+        Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
+    };
+    // Fixture hanya untuk mode fixture. Data nyata yang gagal dibaca tidak diganti angka contoh.
+    if crate::hermes::fixture_enabled() {
+        return match linkedin_export::demo().and_then(render) {
+            Ok(reports) => html(reports),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Fixture laporan pilot tidak valid."),
+        };
     }
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    if linkedin::api_key().is_none() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Sumber LinkedIn belum terhubung.");
+    }
+    let read = tokio::task::spawn_blocking(|| {
+        crate::sources::linkedin_snapshot(crate::sources::linkedin_week())
+    });
+    let mut response = match read.await.map_err(anyhow::Error::from).and_then(|read| read).and_then(render) {
+        Ok(reports) => html(reports),
+        Err(cause) => {
+            eprintln!("LinkedIn: {cause}");
+            error(StatusCode::SERVICE_UNAVAILABLE, "Data LinkedIn belum dapat dibaca dari Windsor.ai.")
+        }
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -261,7 +282,7 @@ impl App {
 
 async fn config_endpoint(State(state): State<App>) -> Json<Value> {
     Json(
-        json!({"needsCode": !state.config.access_code.is_empty(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
+        json!({"needsCode": !state.config.access_code.is_empty(), "provider": if state.config.local_model { "ollama" } else { "openai" }, "model": state.config.model, "configured": state.config.luna_configured()}),
     )
 }
 
@@ -285,7 +306,10 @@ async fn office_report(
         Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
     };
     if !crate::hermes::fixture_enabled() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "Mode fixture sintetis belum aktif.");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            if room.id() == Room::Operations.id() { crate::hermes::OPERATIONS_UNAVAILABLE } else { "Laporan ruang belum tersedia." },
+        );
     }
     let mut response = match tokio::task::spawn_blocking(move || room.chat_fixture()).await {
         Ok(Ok(report)) => Json(report).into_response(),
@@ -451,8 +475,15 @@ async fn chat(
     } else {
         None
     };
-    if agent.id == "coordinator" && body.get("taskId").is_none() && (price_check || question.is_some()) {
-        if let Some(response) = state.office_pin_error(&headers).or_else(|| state.daily_error()) {
+    let asks_report = agent.id == "coordinator" && body.get("taskId").is_none() && (price_check || question.is_some());
+    // Runtime dengan sumber membaca data perusahaan untuk setiap agen, jadi PIN kantor selalu wajib.
+    if (asks_report || state.runtime.reads_sources())
+        && let Some(response) = state.office_pin_error(&headers)
+    {
+        return response;
+    }
+    if asks_report && !state.runtime.reads_sources() {
+        if let Some(response) = state.daily_error() {
             return response;
         }
         let config = state.config.clone();
@@ -461,7 +492,7 @@ async fn chat(
         tokio::spawn(async move {
             let events = Some(tx);
             match tokio::task::spawn_blocking(move || match question {
-                Some(question) => question.answer(config.sales_source.as_ref()),
+                Some(question) => question.answer(config.sales_source.as_deref()),
                 None => crate::google_hotels::coordinator(
                     &content,
                     config.google_hotels_snapshots.as_deref(),
@@ -544,10 +575,12 @@ async fn rpc(
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    if let Some(response) = state
-        .authorization_error(&headers)
-        .or_else(|| state.rate_error(peer.ip()))
-    {
+    let denied = if state.runtime.reads_sources() {
+        state.office_pin_error(&headers)
+    } else {
+        state.authorization_error(&headers)
+    };
+    if let Some(response) = denied.or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
     let Some(agent) = roster::find(&agent) else {

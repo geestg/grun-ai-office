@@ -160,6 +160,14 @@ Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Di 
 - Jika pembacaan gagal, stream mengirim `roomReport` dengan status `unavailable` tanpa event `reportEvidence`. Permintaan dengan token ruang lain menerima HTTP 401 sebelum SSE.
 - Potongan narasi tetap dikirim lewat `t`, dengan `done` atau `error` sebagai event terminal. Bukti dikirim sebelum narasi dan berasal dari satu pembacaan backend. Chat umum tetap memakai event yang sudah ada.
 
+### Model lokal dan sumber nyata
+
+Isi `GRUN_RUST_LOCAL_MODEL_URL=http://127.0.0.1:11434/v1/chat/completions` dan `GRUN_RUST_LOCAL_MODEL=<model Ollama yang terpasang>` untuk memakai Ollama. Opsi ini tidak dapat digabung dengan key OpenAI atau mock. `/api/config` menyebut model yang aktif, dan log backend mencatat ID respons serta nama model dari provider tanpa isi pesan. Kegagalan provider tampil di chat.
+
+Dengan model lokal, agen membaca sumbernya sendiri: Reporting Desk dan Revenue & Yield membaca pilot VHP di Supabase, Paritas Tarif membaca snapshot Google Hotels, dan Social Media membaca tayangan organik LinkedIn lewat `WINDSOR_API_KEY`. Pertanyaan data ke Koordinator diteruskan ke pemilik sumbernya. Backend merender angka, model merangkum, dan ringkasan yang angkanya tidak cocok ditahan. Hasil sumber tidak dikirim ke model cloud.
+
+Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan tujuh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan bahwa datanya belum tersedia. Fixture tidak dipakai sebagai pengganti.
+
 ## Pengujian dan pengembangan
 
 `npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
@@ -194,7 +202,7 @@ Buka dasbor di **http://127.0.0.1:5173/**. Backend ada di **http://127.0.0.1:300
 /handoff mail-triage Kirim rekap booking pukul 15.00 WITA. Data booking belum dilampirkan. Ringkas dan beri tepat satu tindak lanjut.
 ```
 
-Laporan sintetis LinkedIn untuk kedua merek dibaca di Tim → Social Media → LinkedIn. Alamat `/api/pilot/linkedin/<merek>` yang dibuka di browser dialihkan ke panel itu; pemanggil API tetap menerima HTML. Untuk menyimpan salinan HTML secara lokal:
+Dengan `GRUN_HERMES_FIXTURE=1`, laporan sintetis LinkedIn untuk kedua merek dibaca di Tim → Social Media → LinkedIn. Alamat `/api/pilot/linkedin/<merek>` yang dibuka di browser dialihkan ke panel itu; pemanggil API tetap menerima HTML. Untuk menyimpan salinan HTML secara lokal:
 
 ```sh
 mkdir -p data/pilot-demo

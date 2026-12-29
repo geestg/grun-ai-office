@@ -100,6 +100,9 @@ impl Room {
     }
 }
 
+/// Data resmi Operations belum boleh dibaca sebelum pemilik proses menjawab Issue #10.
+pub(crate) const OPERATIONS_UNAVAILABLE: &str = "Data Operations belum tersedia. Persetujuan membaca sumber resmi masih menunggu pemilik proses.";
+
 pub(crate) fn fixture_enabled() -> bool {
     env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1")
 }

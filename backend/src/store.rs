@@ -102,6 +102,9 @@ pub struct Metadata {
     pub from_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
+    /// Angka dalam hasil berasal dari sumber yang benar-benar dibaca untuk tugas ini.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_read: Option<bool>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

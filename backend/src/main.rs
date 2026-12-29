@@ -14,6 +14,7 @@ mod runtime;
 mod sales_production;
 mod sales_scope;
 mod sales_v3;
+mod sources;
 mod store;
 mod supabase_sales;
 
@@ -90,7 +91,11 @@ async fn main() -> Result<()> {
         .context("Port GRÜN AI Office tidak dapat digunakan")?;
     let luna = luna::Luna::new(&config)?;
     let store = store::Store::open(config.task_dir.clone())?;
-    let runtime = runtime::Runtime::new(store, luna, config.max_tokens);
+    let sources = config.local_model.then(|| sources::Sources {
+        sales: config.sales_source.clone(),
+        hotels: config.google_hotels_snapshots.clone(),
+    });
+    let runtime = runtime::Runtime::new(store, luna, config.max_tokens, sources);
     let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");
     axum::serve(

@@ -13,7 +13,7 @@ use std::{
 
 mod period;
 mod session;
-pub(crate) use period::answer_period;
+pub(crate) use period::{answer_period, pilot_coverage};
 use session::Profile;
 
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
@@ -391,6 +391,7 @@ pub(crate) fn append_v3(
     source: Option<&SalesSource>,
     now: DateTime<FixedOffset>,
     daily: Option<&DailySales>,
+    channels_only: bool,
 ) {
     let data = source
         .and_then(|source| {
@@ -406,7 +407,11 @@ pub(crate) fn append_v3(
                 None
             }
         });
-    crate::sales_v3::render(out, data.as_ref(), now, daily);
+    if channels_only {
+        crate::sales_v3::pick_up_section(out, data.as_ref(), now, daily);
+    } else {
+        crate::sales_v3::render(out, data.as_ref(), now, daily);
+    }
 }
 
 fn count(value: Option<u64>) -> String {
@@ -445,7 +450,7 @@ pub(crate) fn answer(
         )
         .unwrap();
         if synthetic.is_empty() {
-            period::pilot_coverage(out);
+            pilot_coverage(out);
         }
         return None;
     };

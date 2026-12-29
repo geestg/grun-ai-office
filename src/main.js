@@ -210,7 +210,7 @@ let needsOfficePin = false;
 
 function renderReport(room, state) {
   const summary = state.report ? summarize(state.report) : null;
-  stage?.office.setBoard(room.board, summary ? boardLines(summary, room.name) : [state.error || 'Memuat laporan…']);
+  stage?.office.setBoard(room.board, summary ? boardLines(summary, room.name) : [room.name, state.error ? 'Laporan belum tersedia' : 'Memuat laporan…']);
   if (room === OPS_ROOM && open === 'ops') fillOps(state);
 }
 
@@ -228,7 +228,7 @@ async function loadReport(room) {
       return;
     }
     const payload = await response.json();
-    state = response.ok && payload.room === room.id ? { report: payload } : { error: 'Laporan ruang tidak tersedia.' };
+    state = response.ok && payload.room === room.id ? { report: payload } : { error: payload.error || 'Laporan ruang tidak tersedia.' };
   } catch {
     state = { error: 'Backend tidak dapat dihubungi.' };
   }
