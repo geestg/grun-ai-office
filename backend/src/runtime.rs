@@ -589,6 +589,9 @@ impl Runtime {
         let (command, detail) = request.split_once(char::is_whitespace).unwrap_or((request, ""));
         let handed_off = command.eq_ignore_ascii_case("/handoff");
         let question = if command.eq_ignore_ascii_case("/tim") { detail } else { request };
+        // Model lokal membaca riwayat dengan lambat, dan laporan lama tidak dipakai untuk membagi tugas.
+        let shortened = self.sources.is_some().then(|| brief_history(messages));
+        let messages = shortened.as_deref().unwrap_or(messages);
         match planner::plan(&self.luna, agent, messages, cancel).await? {
             Plan::Reply if self.sources.is_some() => Ok(Output::answer(
                 self.advise(
@@ -866,6 +869,20 @@ impl Output {
     }
 }
 
+/// Pesan terakhir utuh, dengan awal dari dua pesan sebelumnya sebagai konteks.
+fn brief_history(messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    let last = messages.len().saturating_sub(1);
+    let mut brief = messages[last.saturating_sub(2)..].to_vec();
+    let earlier = brief.len().saturating_sub(1);
+    for message in &mut brief[..earlier] {
+        if let Some((end, _)) = message.content.char_indices().nth(400) {
+            message.content.truncate(end);
+            message.content.push('…');
+        }
+    }
+    brief
+}
+
 fn tail(text: &str, size: usize) -> &str {
     text.char_indices()
         .rev()
@@ -892,4 +909,28 @@ async fn emit_status(events: &Events, task: &Task) {
         info["partial"] = json!(value);
     }
     emit(events, json!({ "task": info })).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn planner_history_keeps_the_request_and_shortens_old_reports() {
+        let message = |role: &str, content: String| ChatMessage { role: role.into(), content };
+        let request = "ü".repeat(900);
+        let history = [
+            message("user", "pertama".into()),
+            message("assistant", "lama".into()),
+            message("user", "kedua".into()),
+            message("assistant", "ü".repeat(900)),
+            message("user", request.clone()),
+        ];
+        let brief = brief_history(&history);
+        assert_eq!(brief.len(), 3);
+        assert_eq!(brief[0].content, "kedua");
+        assert_eq!(brief[1].content.chars().count(), 401);
+        assert_eq!(brief[2].content, request);
+        assert_eq!(brief_history(&history[..1]).len(), 1);
+    }
 }
