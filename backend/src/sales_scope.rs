@@ -149,6 +149,13 @@ impl Selection {
         })
     }
 
+    pub(crate) fn today(property: Property) -> Self {
+        Self {
+            property,
+            period: Period::Today,
+        }
+    }
+
     pub(crate) fn range(self, now: DateTime<FixedOffset>) -> Option<DateRange> {
         self.period.resolve(now.with_timezone(&WITA).date_naive())
     }

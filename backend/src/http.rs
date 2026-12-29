@@ -61,6 +61,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .route("/config", get(config_endpoint))
         .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
         .route("/office/rooms/{room}/report", get(office_report))
+        .route("/office/sales-production", get(sales_production))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
@@ -317,6 +318,44 @@ async fn office_report(
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"roomReport": {"room": room.id(), "status": "unavailable"}})),
         ).into_response(),
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Blok Sales Production untuk panel Reporting Desk, dengan cakupan dan perhitungan yang sama dengan chat.
+async fn sales_production(
+    State(state): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    use crate::sales_blocks::{self, Blocks};
+
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    let value = |name| query.get(name).map_or("", String::as_str);
+    let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+    let (property, range) = match sales_blocks::panel_selection(value("property"), value("period"))
+        .and_then(|selection| {
+            selection.range(now).map(|range| (selection.property, range)).ok_or("Periode Sales Production tidak valid.")
+        }) {
+        Ok(selected) => selected,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    let source = state.config.sales_source.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        sales_blocks::read(source.as_deref(), property, range, now, Blocks::ALL)
+    });
+    let mut response = match report.await {
+        Ok(report) => {
+            if let Some(text) = report.shown() {
+                state.runtime.remember_panel(text, crate::consent::Source::Vhp);
+            }
+            Json(report).into_response()
+        }
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Laporan Sales Production tidak dapat dibuat."),
     };
     response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
     response

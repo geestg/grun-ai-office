@@ -1,0 +1,157 @@
+import { getCode } from './chat.js';
+
+// Laporan Sales Production di panel Reporting Desk. Backend menghitung semua angka; di sini hanya ditampilkan.
+export const SALES_AGENT = 'reporting-desk';
+export const SALES_VIEW = 'sales-production';
+
+const $ = (id) => document.getElementById(id);
+const EMPTY = 'data belum tersedia';
+const number = (value) => value.toLocaleString('id-ID');
+const rupiah = (value) => (value === null ? '—' : `Rp${number(Math.round(Number(value)))}`);
+const day = (iso, options = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', ...options });
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  const { data, style, ...rest } = props;
+  Object.assign(node, rest);
+  Object.assign(node.dataset, data);
+  Object.assign(node.style, style);
+  node.append(...children);
+  return node;
+}
+const note = (text) => el('p', { className: 'note', textContent: text });
+
+function summary(r) {
+  const period = r.period_start === r.period_end ? day(r.period_end) : `${day(r.period_start)} sampai ${day(r.period_end)}`;
+  const rows = r.totals && [
+    ['Booking', number(r.totals.bookings)], ['Room nights', number(r.totals.room_nights)],
+    ['Revenue booked', rupiah(r.totals.revenue_idr)], ['ADR', rupiah(r.totals.adr_idr)],
+  ];
+  return [
+    el('p', { textContent: `${r.property} · tanggal booking ${period} (WITA)` }),
+    note(`${r.source} · pemuatan ${r.loaded_at || EMPTY} · status ${r.status}`),
+    rows
+      ? el('dl', { className: 'totals' }, ...rows.flatMap(([label, value]) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))
+      : el('p', { textContent: r.status === 'gagal dibaca' ? 'Supabase gagal dibaca. Coba muat ulang.' : `Produksi: ${EMPTY}.` }),
+    ...(r.coverage ? [note(r.coverage)] : []),
+    note('Booking batal dan complimentary tidak dihitung.'),
+  ];
+}
+
+function fillUp(r) {
+  return [
+    ...r.fill.map((row) => {
+      const scale = Math.max(row.need, row.sold || 0) * 1.1;
+      return el('div', { className: 'fill-row' },
+        el('span', { textContent: row.property }),
+        el('strong', { textContent: row.percent === null ? '—' : `${row.percent}%` }),
+        el('div', { className: 'track', title: row.sold === null ? EMPTY : `${number(row.sold)} dari ${number(row.need)} room nights per hari` },
+          ...(row.sold === null ? [] : [el('i', { style: { width: `${(row.sold / scale) * 100}%` } })]),
+          el('s', { style: { left: `${(row.need / scale) * 100}%` } })),
+        note(`${row.sold === null ? EMPTY : `${number(row.sold)} terjual per hari`} · target ${number(row.need)} (80% dari ${row.rooms} kamar)`));
+    }),
+    note(r.capacity_note),
+  ];
+}
+
+function channels(r) {
+  if (r.channels_failed) return [el('p', { textContent: 'Rincian kanal gagal dibaca dari Supabase. Coba muat ulang.' })];
+  if (!r.channels) return [el('p', { textContent: `Data belum tersedia. Kanal tampil bila totalnya cocok dengan view harian pada pemuatan yang sama.` })];
+  const mix = new Map();
+  for (const row of r.channels) mix.set(row.group, (mix.get(row.group) || 0) + (row.share || 0));
+  const cell = (main, sub) => el('td', {}, main, el('small', { textContent: sub }));
+  return [
+    el('div', { className: 'mix', role: 'img', ariaLabel: `Porsi revenue: ${[...mix].map(([group, share]) => `${group} ${number(Math.round(share * 10) / 10)}%`).join(', ')}` },
+      ...[...mix].map(([group, share]) => el('i', { data: { group }, title: `${group}: ${number(Math.round(share * 10) / 10)}% revenue`, style: { flexGrow: share } }))),
+    el('table', {},
+      el('thead', {}, el('tr', {}, ...['Kanal VHP', 'Room nights', 'Revenue booked'].map((textContent) => el('th', { scope: 'col', textContent })))),
+      el('tbody', {}, ...r.channels.map((row) => el('tr', {},
+        el('th', { scope: 'row' }, el('span', { className: 'group', data: { group: row.group } }), row.label, el('small', { textContent: `${row.group} · ${number(row.bookings)} booking` })),
+        cell(number(row.room_nights), `ADR ${rupiah(row.adr_idr)}`),
+        cell(rupiah(row.revenue_idr), row.share === null ? '—' : `${number(row.share)}%`)))),
+      el('tfoot', {}, el('tr', {}, el('th', { scope: 'row', textContent: 'Total' }), el('td', { textContent: number(r.totals.room_nights) }), el('td', { textContent: rupiah(r.totals.revenue_idr) })))),
+    note('Total kanal cocok dengan view harian pada pemuatan yang sama.'),
+  ];
+}
+
+function dayByDay(r) {
+  const target = r.fill.find((row) => row.property === r.property).need;
+  const top = Math.max(target, ...r.days.map((item) => item.room_nights || 0)) * 1.25;
+  const known = r.days.filter((item) => item.room_nights !== null);
+  const every = Math.ceil(r.days.length / 14);
+  return [
+    el('div', { className: 'days', role: 'img', ariaLabel: `Room nights per tanggal booking. ${known.map((item) => `${day(item.date)}: ${item.room_nights}`).join('; ') || EMPTY}.` },
+      ...r.days.map(({ date, room_nights: nights }) => (nights === null
+        ? el('div', { className: 'empty', title: `${day(date)}: ${EMPTY}` }, el('i'))
+        : el('div', { title: `${day(date)}: ${number(nights)} room nights` }, ...(r.days.length <= 14 ? [number(nights)] : []), el('i', { style: { height: `${(nights / top) * 100}%` } })))),
+      el('s', { style: { bottom: `${(target / top) * 100}%` } })),
+    el('div', { className: 'day-labels', ariaHidden: 'true' }, ...r.days.map(({ date }, i) => el('span', { textContent: (r.days.length - 1 - i) % every ? '' : Number(date.slice(8)) }))),
+    note(`Garis putus-putus: target ${number(target)} per hari.${known.length < r.days.length ? ` Arsir: ${r.days.length - known.length} dari ${r.days.length} tanggal, ${EMPTY}.` : ''}`),
+  ];
+}
+
+export function createSales({ onNeedCode, onAsk }) {
+  const form = $('sales-form');
+  const status = $('sales-status');
+  const report = $('sales-report');
+  const retry = $('sales-retry');
+  let request = null;
+  const selection = () => Object.fromEntries(new FormData(form));
+
+  function fill(r) {
+    const block = (title, ...content) => [el('h3', { textContent: title }), ...content];
+    report.replaceChildren(
+      ...(r.synthetic ? [el('span', { className: 'fixture', textContent: 'Fixture sintetis' })] : []),
+      ...summary(r),
+      ...block('Fill-up target', ...fillUp(r)),
+      ...block('Channels', ...channels(r)),
+      ...block('Day by day', ...dayByDay(r)),
+      ...r.gaps.flatMap((gap) => block(gap.block, el('p', { textContent: `Data belum tersedia. ${gap.needs}` }))),
+    );
+  }
+
+  async function load() {
+    request?.abort();
+    const current = request = new AbortController();
+    const key = JSON.stringify(selection());
+    // Angka pilihan lama tidak boleh terbaca di bawah pilihan baru.
+    if (report.dataset.key !== key) report.classList.add('waiting');
+    retry.hidden = true;
+    status.textContent = report.hidden ? 'Memuat laporan…' : '';
+    try {
+      const response = await fetch(`/api/office/sales-production?${new URLSearchParams(selection())}`, { headers: { 'x-access-code': getCode() }, signal: current.signal });
+      if (response.status === 401) { onNeedCode(); return; }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (request !== current) return;
+      fill(data);
+      report.dataset.key = key;
+      report.hidden = false;
+      report.classList.remove('waiting');
+      status.textContent = '';
+      retry.hidden = data.status !== 'gagal dibaca' && !data.channels_failed;
+    } catch {
+      if (request !== current) return;
+      report.hidden = true;
+      report.dataset.key = '';
+      status.textContent = 'Laporan Sales Production tidak dapat dimuat.';
+      retry.hidden = false;
+    }
+  }
+
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('change', load);
+  retry.addEventListener('click', load);
+  $('sales-ask').addEventListener('click', () => {
+    const { property, period } = selection();
+    onAsk(`Tampilkan Sales Production lengkap ${property} ${period}.`);
+  });
+  return {
+    load,
+    stop() {
+      request?.abort();
+      request = null;
+    },
+    setBusy(busy) { $('sales-ask').disabled = busy; },
+  };
+}

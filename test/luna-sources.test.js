@@ -195,7 +195,12 @@ test('Tanpa persetujuan, hasil VHP tampil dari backend dan tidak pernah sampai k
   assert.equal(calls.at(-1).messages[2].content, 'Siapkan daftar pertanyaan untuk tim.');
 
   // Salinan hasil di pesan langsung ditolak sebelum Luna dipanggil, juga lewat A2A.
+  // Angka yang hanya pernah tampil di panel juga dikenali, termasuk ADR yang dibulatkan.
+  assert.equal((await fetch(`${base}/api/office/sales-production?property=Uluwatu&period=${DATE}`, { headers })).status, 200);
   const before = calls.length;
+  assert.match((await ask('grun-mail', 'Buat email: ADR Rp175.228')).last.error, /belum disetujui/);
+  const outside = await ask('coordinator', 'Tampilkan Sales Production lengkap Canggu 22 Desember 2026.');
+  assert.doesNotMatch(outside.text, /Ringkasan Luna tidak dibuat/, 'tanpa data tidak ada yang ditahan');
   for (const agent of ['coordinator', 'grun-mail']) {
     const pasted = await ask(agent, 'Buat email dari angka ini: Rp2.510.455');
     assert.match(pasted.last.error, /memuat hasil VHP via Supabase yang belum disetujui/);

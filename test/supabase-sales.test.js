@@ -70,7 +70,8 @@ async function coordinatorFixture(t, mock, dailyView, v3View) {
     assert.deepEqual(events.at(-1), { done: true });
     return events.map((event) => event.t ?? '').join('');
   };
-  return { base, ask, answer };
+  const panel = (property, period, auth = true) => fetch(`${base}/api/office/sales-production?${new URLSearchParams({ property, period })}`, { headers: auth ? { 'X-Access-Code': pin } : {} });
+  return { base, ask, answer, panel };
 }
 
 test('Koordinator membaca satu agregat Sales Production dari mock Supabase RO', async (t) => {
@@ -220,7 +221,7 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
     }
     res.end(JSON.stringify(mutate(rows)));
   });
-  const { answer, ask } = await coordinatorFixture(t, mock, contract.title);
+  const { answer, ask, panel } = await coordinatorFixture(t, mock, contract.title);
   const prompt = (property, period) => `Tampilkan Sales Production v3 ${property} ${period}.`;
   assert.equal((await ask(prompt('Uluwatu', 'hari ini'), false)).status, 401);
   assert.match(await answer(prompt('Uluwatu dan Canggu', 'hari ini')), /Pilih satu properti/);
@@ -265,6 +266,14 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   const canggu = await answer(prompt('Canggu', 'hari ini'));
   assert.match(canggu, /\| TRAVEL AGENT \| B2B \| 1 \| 5 \| 1200 \|/);
   assert.doesNotMatch(canggu, /RSV BY WHATSAPP|\| OTA \|/);
+
+  // Blok acuan pada beberapa tanggal: pembatalan, complimentary, dan duplikat tidak ikut dihitung.
+  const blocks = await (await panel('Uluwatu', '7 hari')).json();
+  assert.deepEqual(blocks.totals, { bookings: 3, room_nights: 7, revenue_idr: 1600, adr_idr: '228.57' });
+  assert.deepEqual(blocks.channels.map((row) => [row.label, row.group, row.room_nights, row.share]), [['OTA', 'OTA', 4, 68.8], ['RSV BY WHATSAPP', 'Direct', 3, 31.3]]);
+  assert.deepEqual([blocks.days.length, blocks.days.at(-1), blocks.days.at(-2)], [14, { date: today, room_nights: 4 }, { date: yesterday, room_nights: 3 }]);
+  assert.deepEqual([blocks.fill[0].sold, blocks.fill[0].percent, blocks.status], [1, 2, 'parsial']);
+  assert.match(await answer('Tampilkan Sales Production lengkap Uluwatu 7 hari.'), /\| GRÜN Uluwatu \| 1 \| 53\.6 \| 2% \|[\s\S]*\| Total \| \| 3 \| 7 \| 1600 \| 228\.57 \|/);
 
   const zero = await answer(prompt('Canggu', 'kemarin'));
   assert.match(zero, /0 \| 0 \| 0 \| data belum tersedia .*nol terkonfirmasi/);
@@ -323,7 +332,7 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
       { property, business_date: date, pick_up_pilot: pickup };
     res.end(JSON.stringify([value]));
   });
-  const { ask, answer } = await coordinatorFixture(t, mock, dailyView, pickUpView);
+  const { ask, answer, panel } = await coordinatorFixture(t, mock, dailyView, pickUpView);
   const prompt = 'Tampilkan Pick Up Report per kanal GRÜN Uluwatu pada 22 Desember 2026 WITA.';
   assert.equal((await ask(prompt, false)).status, 401);
   assert.equal(calls.length, 0);
@@ -362,6 +371,36 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
     select: 'property,business_date,pick_up_pilot', property: `eq.${property}`,
     business_date: `eq.${date}`, limit: '2',
   });
+
+  // Blok Sales Production: panel dan chat memakai angka yang sama, dan cakupan lain tidak memicu kueri.
+  const complete = 'Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026.';
+  assert.equal((await panel('Uluwatu', date, false)).status, 401);
+  const before = calls.length;
+  for (const [name, period] of [['Uluwatu', 'kemarin'], ['Uluwatu', '7 hari'], ['Canggu', date], ['Uluwatu', '23 Desember 2026']]) {
+    const outside = await (await panel(name, period)).json();
+    assert.deepEqual([outside.totals, outside.channels, outside.status], [null, null, 'belum tersedia'], `${name} ${period}`);
+    assert.match(outside.coverage, /GRÜN Uluwatu · 2026-12-22 WITA/);
+    assert.match(await answer(`Tampilkan Sales Production lengkap ${name} ${period}.`), /Produksi: data belum tersedia/);
+  }
+  assert.equal((await panel('Uluwatu', '20 sampai 22 Desember 2026')).status, 400);
+  assert.match(await answer('Tampilkan Sales Production lengkap Uluwatu 20 sampai 22 Desember 2026.'), /data belum tersedia/);
+  assert.match(await answer('Tampilkan on the books dan hour by hour Uluwatu.'), /### On the books\n\ndata belum tersedia[\s\S]*### Today, hour by hour\n\ndata belum tersedia/);
+  assert.equal(calls.length, before);
+
+  const blocks = await (await panel('Uluwatu', date)).json();
+  const sample = JSON.parse(await readFile(new URL('./fixtures/sales-production-report.json', import.meta.url)));
+  for (const pick of [(r) => r, (r) => r.totals, (r) => r.channels[0], (r) => r.fill[0], (r) => r.days[0], (r) => r.gaps[0]]) {
+    assert.deepEqual(Object.keys(pick(sample)).sort(), Object.keys(pick(blocks)).sort(), 'fixture tampilan mengikuti respons Rust');
+  }
+  assert.deepEqual(blocks.totals, { bookings: 5, room_nights: 17, revenue_idr: 2510000, adr_idr: '147647.06' });
+  const chat = await answer(complete);
+  assert.ok(chat.includes(`pemuatan ${blocks.loaded_at} · status ${blocks.status}`));
+  assert.ok(chat.includes(`- Booking: 5\n- Room nights: 17\n- Revenue booked: IDR 2510000\n- ADR: IDR 147647.06`));
+  for (const row of blocks.channels) {
+    assert.ok(chat.includes(`| ${row.label.replace('|', '\\|')} | ${row.group} | ${row.bookings} | ${row.room_nights} | ${row.revenue_idr} | ${row.adr_idr} | ${row.share}% |`), row.label);
+  }
+  assert.ok(chat.includes(`| GRÜN Uluwatu | ${blocks.fill[0].sold} | ${blocks.fill[0].need} | ${blocks.fill[0].percent}% |`));
+  assert.ok(chat.includes(`| ${date} | ${blocks.days.at(-1).room_nights} |`));
 
   pickup.data = channels.map((row, index) => ({
     ...row, source_of_business: ['RSV BY WHATSAPP', 'TRAVEL AGENT', 'OTA'][index] ?? row.source_of_business,

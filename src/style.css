@@ -148,7 +148,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .ops-note:hover { background: var(--accent); }
 
 /* satu gaya untuk kontrol buka-tutup di kedua panel */
-.ops-body summary, .sales-production summary { display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; font-size: 14px; font-weight: 600; }
+.ops-body summary { display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; font-size: 14px; font-weight: 600; }
 summary::-webkit-details-marker { display: none; }
 summary .ico { width: 16px; height: 16px; color: var(--ink-soft); transition: transform .16s var(--ease); }
 details[open] > summary .ico { transform: rotate(180deg); }
@@ -216,8 +216,8 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 .linkedin { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; font-size: 14px; line-height: 1.45; }
 .linkedin p, .linkedin dl, .linkedin dd { margin: 0; }
 .linkedin label { margin-bottom: 12px; }
-#linkedin-report { transition: opacity .16s var(--ease); }
-#linkedin-report.waiting { opacity: 0; transition: none; }
+#panel .report { transition: opacity .16s var(--ease); }
+#panel .report.waiting { opacity: 0; transition: none; }
 .linkedin table { width: 100%; margin-top: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .linkedin th, .linkedin td { padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: left; }
 .linkedin th:last-child, .linkedin td { text-align: right; }
@@ -226,16 +226,37 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 .linkedin dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 12px; font-size: 12px; }
 .linkedin dt { color: var(--ink-soft); }
 .linkedin dd { overflow-wrap: anywhere; }
-#linkedin-retry { height: 40px; margin-top: 12px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+.retry { height: 40px; margin-top: 12px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
 
-.sales-production { padding: 0 16px; border-bottom: 1px solid var(--line); }
-.sales-production summary { padding: 12px 0; }
-.sales-production form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-bottom: 16px; }
-.sales-production label, .linkedin label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
-.sales-production select, .linkedin select { width: 100%; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 14px; }
-.sales-production button { grid-column: 1 / -1; height: 40px; border: 0; border-radius: 10px; background: var(--deep); color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
-.sales-production button:hover { background: var(--accent); }
-.sales-production button:disabled { opacity: .52; cursor: default; }
+.sales form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sales h3 { margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
+.sales .note { color: var(--ink-soft); font-size: 12px; }
+.sales .totals { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sales .totals dd { font-weight: 600; text-align: right; }
+.fill-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin-bottom: 12px; }
+.fill-row .note { grid-column: 1 / -1; }
+.track { grid-column: 1 / -1; position: relative; height: 12px; border-radius: 4px; background: #e6ebe2; }
+.track i { position: absolute; inset: 0 auto 0 0; border-radius: 0 4px 4px 0; background: var(--accent); }
+.track s { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.mix { display: flex; gap: 2px; height: 16px; margin-bottom: 8px; }
+.mix i { flex-basis: 0; min-width: 2px; border-radius: 2px; background: var(--group); }
+.group { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--group); }
+[data-group='Direct'] { --group: #1c7d50; } /* urutan divalidasi untuk buta warna pada latar panel */
+[data-group='OTA'] { --group: #3a72c4; }
+[data-group='B2B'] { --group: #b9661a; }
+[data-group='Belum terpetakan'] { --group: repeating-linear-gradient(45deg, #87938c 0 2px, #dfe5dc 2px 4px); }
+.sales :is(td, th) + * { padding-left: 12px; }
+.sales tfoot :is(th, td) { font-size: 14px; }
+.sales td small, .sales th small { display: block; color: var(--ink-soft); font-size: 12px; }
+.days { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--line); }
+.days > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 12px; }
+.days i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.days .empty i { height: 24px; border-radius: 4px; background: repeating-linear-gradient(45deg, #cbd4c9 0 2px, transparent 2px 5px); }
+.days s { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink-soft); pointer-events: none; }
+.day-labels { display: flex; gap: 2px; font-size: 12px; color: var(--ink-soft); }
+.day-labels span { flex: 1; text-align: center; }
+.linkedin label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+.linkedin select { width: 100%; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 14px; }
 
 #dock { position: fixed; z-index: 4; bottom: calc(20px + var(--safe-b)); left: 50%; transform: translateX(-50%);
   width: min(520px, calc(100% - 32px)); transition: width .3s var(--ease), opacity var(--enter) var(--ease), translate var(--enter) var(--ease); }

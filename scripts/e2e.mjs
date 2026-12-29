@@ -581,7 +581,7 @@ try {
     assert.equal(v.chatOpen, true);
     assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
   });
-  await step('Chat kosong, formulir Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
+  await step('Chat kosong, laporan Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const steps = [];
     for (const [w, h] of [[1366, 768], [390, 844]]) {
@@ -601,9 +601,13 @@ try {
         ...clickOn('#btn-reset'),
         { as: `empty${w}`, eval: `({ text: document.getElementById('panel').innerText.trim(), messages: document.getElementById('messages').children.length, ready: !document.getElementById('input').disabled })` },
         ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="reporting-desk"]'),
-        { as: `form${w}`, eval: `({ label: document.querySelector('#sales-production summary').textContent.trim(), open: document.getElementById('sales-production').open, properties: document.getElementById('sales-property').length, periods: document.getElementById('sales-period').length })` },
-        { eval: `(() => { window.sent.length = 0; document.getElementById('sales-property').value = 'Canggu'; document.getElementById('sales-period').value = 'minggu lalu'; return true; })()` },
-        ...clickOn('#sales-production-submit'),
+        ...clickOn('#view-report'),
+        { as: `sales${w}`, waitFor: `!document.getElementById('sales-report').hidden && location.hash === '#reporting-desk/sales-production'`, timeout: 20000 },
+        { as: `blocks${w}`, eval: `({ tab: document.getElementById('view-report').textContent, properties: document.getElementById('sales-property').length, periods: document.getElementById('sales-period').length, titles: [...document.querySelectorAll('#sales-report h3')].map((h) => h.textContent).join('|'), totals: [...document.querySelectorAll('#sales-report .totals dd')].map((d) => d.textContent).join('|'), empty: document.querySelectorAll('#sales-report .days .empty').length, wide: document.getElementById('sales').scrollWidth > document.getElementById('sales').clientWidth })` },
+        { eval: `(() => { window.sent.length = 0; document.getElementById('sales-property').value = 'Canggu'; document.getElementById('sales-period').value = 'minggu lalu'; document.getElementById('sales-form').dispatchEvent(new Event('change')); return true; })()` },
+        { as: `changed${w}`, waitFor: `document.getElementById('sales-report').textContent.includes('GRÜN Canggu ·')`, timeout: 20000 },
+        { eval: `(document.getElementById('sales-ask').scrollIntoView(), true)` },
+        ...clickOn('#sales-ask'),
         { waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
         { as: `report${w}`, eval: `({ count: window.sent.length, agent: window.sent[0]?.agentId, text: window.sent[0]?.messages.at(-1).content })` },
         { as: `overflow${w}`, eval: `document.documentElement.scrollWidth > innerWidth` },
@@ -618,8 +622,9 @@ try {
       assert.equal(v[`reply${w}`], true);
       assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
       assert.deepEqual(v[`empty${w}`], { text: 'Koordinator', messages: 0, ready: true }, `${w}: chat kosong`);
-      assert.deepEqual(v[`form${w}`], { label: 'Sales Production', open: true, properties: 3, periods: 6 });
-      assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production Canggu minggu lalu beserta funnel.' });
+      assert.equal(v[`sales${w}`] && v[`changed${w}`], true, `${w}: laporan Sales Production termuat`);
+      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Fill-up target|Channels|Day by day|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
+      assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production lengkap Canggu minggu lalu.' });
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
     }
   });
@@ -648,7 +653,7 @@ try {
         { as: `back${w}`, eval: view },
         ...clickOn('#view-chat'),
         ...clickOn('#input'), { type: 'draf saya' },
-        ...clickOn('#view-linkedin'), shown('grun-resorts'),
+        ...clickOn('#view-report'), shown('grun-resorts'),
         { eval: 'history.back()' },
         { as: `draft${w}`, waitFor: `document.getElementById('linkedin').hidden && document.getElementById('input').value === 'draf saya' && location.hash === '#social-media'` },
         ...clickOn('#input'), { key: 'Enter' }, { key: 'Enter' },

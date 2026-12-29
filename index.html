@@ -23,11 +23,11 @@
  <div id="banner" hidden role="status"></div>
  <aside id="panel" tabindex="-1" aria-label="Chat" aria-hidden="true" inert>
   <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
-  <nav id="views" class="views" aria-label="Tampilan Social Media" hidden><button id="view-chat" type="button">Percakapan</button><button id="view-linkedin" type="button">LinkedIn</button></nav>
+  <nav id="views" class="views" aria-label="Tampilan panel" hidden><button id="view-chat" type="button">Percakapan</button><button id="view-report" type="button"></button></nav>
   <section id="linkedin" class="linkedin" aria-label="Laporan LinkedIn" hidden>
     <label>Akun<select id="linkedin-account"></select></label>
-    <p id="linkedin-status" role="status"></p><button id="linkedin-retry" type="button" hidden>Coba lagi</button>
-    <div id="linkedin-report" hidden>
+    <p id="linkedin-status" role="status"></p><button id="linkedin-retry" class="retry" type="button" hidden>Coba lagi</button>
+    <div id="linkedin-report" class="report" hidden>
       <div class="ops-meta"><span id="linkedin-period"></span><span id="linkedin-fixture" class="fixture">Fixture sintetis</span></div>
       <table>
         <thead><tr><th scope="col">Tanggal</th><th scope="col">Tayangan organik</th></tr></thead>
@@ -37,15 +37,16 @@
       <dl id="linkedin-about"></dl>
     </div>
   </section>
-  <div id="thread" class="thread">
-  <details id="sales-production" class="sales-production" hidden>
-    <summary>Sales Production<i data-icon="chevron-down"></i></summary>
-    <form id="sales-production-form">
+  <section id="sales" class="linkedin sales" aria-label="Laporan Sales Production" hidden>
+    <form id="sales-form">
       <label>Properti<select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
-      <label>Periode (WITA)<select id="sales-period" name="period"><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
-      <button id="sales-production-submit" type="submit">Tampilkan laporan</button>
+      <label>Tanggal booking (WITA)<select id="sales-period" name="period"><option value="22 Desember 2026">22 Desember 2026</option><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
     </form>
-  </details>
+    <p id="sales-status" role="status"></p><button id="sales-retry" class="retry" type="button" hidden>Coba lagi</button>
+    <div id="sales-report" class="report" hidden></div>
+    <button id="sales-ask" class="retry" type="button">Bahas di percakapan</button>
+  </section>
+  <div id="thread" class="thread">
   <div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div>
   </div>
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>

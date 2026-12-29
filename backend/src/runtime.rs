@@ -41,6 +41,8 @@ pub struct Runtime {
     /// Kosong bila PIN kantor belum dipasang.
     sources: Option<Arc<Sources>>,
     consent: Consent,
+    /// Hasil sumber yang tampil di panel tanpa tugas chat, untuk mengenali salinannya.
+    panels: Mutex<Vec<(String, Source)>>,
     active: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -63,13 +65,23 @@ impl Runtime {
             max_tokens,
             sources: sources.map(Arc::new),
             consent,
+            panels: Mutex::default(),
             active: Mutex::new(HashMap::new()),
         }
     }
 
     /// Percakapan tanpa data yang belum disetujui. Wajib sebelum pesan apa pun dikirim ke Luna.
     fn for_luna(&self, messages: &[ChatMessage]) -> Result<Vec<ChatMessage>> {
-        self.consent.clean(messages, self.store.iter()?)
+        let panels = self.panels.lock().expect("mutex panel").clone();
+        self.consent.clean(messages, self.store.iter()?, &panels)
+    }
+
+    pub fn remember_panel(&self, text: String, source: Source) {
+        let mut panels = self.panels.lock().expect("mutex panel");
+        panels.retain(|(known, _)| *known != text);
+        panels.push((text, source));
+        let old = panels.len().saturating_sub(50);
+        panels.drain(..old);
     }
 
     pub fn get(&self, agent: &str, id: &str) -> ApiResult<Task> {

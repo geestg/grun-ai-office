@@ -12,6 +12,7 @@ mod planner;
 mod reporting;
 mod roster;
 mod runtime;
+mod sales_blocks;
 mod sales_production;
 mod sales_scope;
 mod sales_v3;

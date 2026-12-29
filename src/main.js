@@ -7,6 +7,7 @@ import { createPanel } from './panel.js';
 import { applyIcons } from './icons.js';
 import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
 import { LINKEDIN_ACCOUNTS, LINKEDIN_AGENT } from './linkedin.js';
+import { SALES_AGENT, SALES_VIEW } from './sales.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
@@ -132,8 +133,9 @@ function fitStage() {
 addEventListener('resize', fitStage);
 
 // ---------- alamat: refresh, Back, dan masuk dengan PIN kembali ke konteks yang sama ----------
-// '' kantor, '#<agen>' percakapan atau briefing, '#social-media/linkedin/<akun>' laporan LinkedIn.
-const hashFor = (id, account) => `#${id}${account ? `/linkedin/${account}` : ''}`;
+// '' kantor, '#<agen>' percakapan atau briefing, '#social-media/linkedin/<akun>' laporan LinkedIn,
+// '#reporting-desk/sales-production' laporan Sales Production.
+const hashFor = (id, account) => `#${id}${account ? (id === SALES_AGENT ? `/${account}` : `/linkedin/${account}`) : ''}`;
 const setHash = (method, hash) => history[method](null, '', hash || location.pathname + location.search);
 function go(hash, origin) {
   if (origin) returnFocus = origin;
@@ -150,7 +152,8 @@ function applyHash() {
     hash = hashFor(id);
     showOps();
   } else if (agentById(id)) {
-    if (id !== LINKEDIN_AGENT || view !== 'linkedin') account = '';
+    if (id === SALES_AGENT) account = view === SALES_VIEW ? SALES_VIEW : '';
+    else if (id !== LINKEDIN_AGENT || view !== 'linkedin') account = '';
     else if (!LINKEDIN_ACCOUNTS.some(([slug]) => slug === account)) account = LINKEDIN_ACCOUNTS[0][0];
     hash = hashFor(id, account);
     showAgent(id, account);

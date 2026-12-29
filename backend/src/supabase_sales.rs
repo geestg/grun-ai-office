@@ -13,7 +13,7 @@ use std::{
 
 mod period;
 mod session;
-pub(crate) use period::{answer_period, pilot_coverage};
+pub(crate) use period::{Produced, answer_period, coverage, pilot_coverage};
 use session::Profile;
 
 pub(crate) const PILOT_DATE: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();

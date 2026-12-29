@@ -1,0 +1,129 @@
+{
+  "property": "GRÜN Uluwatu",
+  "period_start": "2026-12-22",
+  "period_end": "2026-12-22",
+  "synthetic": true,
+  "source": "Fixture sintetis",
+  "loaded_at": "2026-12-22 09:00:00 WITA",
+  "status": "parsial",
+  "coverage": null,
+  "totals": {
+    "bookings": 5,
+    "room_nights": 17,
+    "revenue_idr": 2510455,
+    "adr_idr": "147673.82"
+  },
+  "fill": [
+    {
+      "property": "GRÜN Uluwatu",
+      "rooms": 67,
+      "need": 53.6,
+      "sold": 17,
+      "percent": 32
+    },
+    {
+      "property": "GRÜN Canggu",
+      "rooms": 15,
+      "need": 12,
+      "sold": null,
+      "percent": null
+    },
+    {
+      "property": "GRÜN Ubud",
+      "rooms": 3,
+      "need": 2.4,
+      "sold": null,
+      "percent": null
+    }
+  ],
+  "capacity_note": "Target delapan puluh persen dari kamar yang dapat dijual menurut acuan.",
+  "channels": [
+    {
+      "label": "OTA",
+      "group": "OTA",
+      "bookings": 4,
+      "room_nights": 15,
+      "revenue_idr": 2160000,
+      "adr_idr": "144000.00",
+      "share": 86
+    },
+    {
+      "label": "RSV BY WHATSAPP",
+      "group": "Direct",
+      "bookings": 1,
+      "room_nights": 2,
+      "revenue_idr": 350455,
+      "adr_idr": "175227.50",
+      "share": 14
+    }
+  ],
+  "days": [
+    {
+      "date": "2026-12-09",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-10",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-11",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-12",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-13",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-14",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-15",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-16",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-17",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-18",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-19",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-20",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-21",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-22",
+      "room_nights": 17
+    }
+  ],
+  "gaps": [
+    {
+      "block": "On the books",
+      "needs": "Perlu kamar terisi per tanggal inap."
+    },
+    {
+      "block": "Today, hour by hour",
+      "needs": "VHP mencatat tanggal booking tanpa jam."
+    }
+  ],
+  "channels_failed": false
+}

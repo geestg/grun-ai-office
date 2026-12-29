@@ -1,6 +1,7 @@
 use crate::{
     consent::Source,
     hermes::{Room, SalesFixture},
+    sales_blocks::{self, Blocks},
     sales_production::WITA,
     sales_scope::{DateRange, Property, Selection},
     supabase_sales::{self, PILOT_DATE, SalesSource},
@@ -22,6 +23,8 @@ pub(crate) struct ReportQuestion {
     today: bool,
     selection: Option<Result<Selection, &'static str>>,
     v3: bool,
+    /// Blok acuan Sales Production yang diminta untuk satu properti.
+    blocks: Option<Blocks>,
     yesterday: bool,
     last_year: bool,
 }
@@ -59,7 +62,16 @@ impl ReportQuestion {
         let compares_history = mentions(&["bandingkan", "dibanding", "pembanding", "perbandingan"])
             || question.contains("tahun lalu");
         let channels = pickup && mentions(&["uluwatu", "canggu", "ubud"]);
-        let selection = if production || adr || pick_up_report || channels {
+        let property = Property::mentioned(&words).next();
+        let blocks = Blocks::asked(&question)
+            .filter(|_| property.is_some() || question.contains("sales production"))
+            // "OTB" di samping metrik produksi tetap dijawab jalur produksi.
+            .filter(|blocks| blocks.reads() || !(production || adr || pickup));
+        let selection = if let Some(property) = property.filter(|_| blocks.is_some_and(|b| !b.reads())) {
+            Some(Ok(Selection::today(property)))
+        } else if blocks.is_some() {
+            Selection::parse(&words, true)
+        } else if production || adr || pick_up_report || channels {
             Selection::parse(
                 &words,
                 (production_report && !compares_history) || pick_up_report || channels,
@@ -132,6 +144,7 @@ impl ReportQuestion {
             today,
             selection,
             v3,
+            blocks,
             yesterday,
             last_year,
         })
@@ -146,7 +159,7 @@ impl ReportQuestion {
 
     /// Permintaan produksi dengan properti dan periode yang bisa dicocokkan ke view VHP.
     pub(crate) fn scoped(&self) -> bool {
-        self.selection.is_some()
+        self.selection.is_some() && self.blocks.is_none_or(Blocks::reads)
     }
 
     pub(crate) fn answer(self, source: Option<&SalesSource>) -> String {
@@ -157,7 +170,10 @@ impl ReportQuestion {
             match self.selection {
                 Some(Ok(selection)) => {
                     if let Some(range) = selection.range(now) {
-                        if selection.property == Property::Uluwatu
+                        if let Some(blocks) = self.blocks {
+                            answer = sales_blocks::read(source, selection.property, range, now, blocks)
+                                .markdown(blocks);
+                        } else if selection.property == Property::Uluwatu
                             && range == DateRange::day(PILOT_DATE)
                             && !source.is_some_and(SalesSource::has_period_fixture)
                         {

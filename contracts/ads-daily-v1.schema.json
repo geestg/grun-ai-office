@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ads_daily_v1",
+  "description": "Agregat iklan harian per akun untuk Google Ads dan Meta Ads. Belum terhubung ke akun mana pun. Nilai null berarti belum tersedia.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "platform",
+      "account_id",
+      "date",
+      "impressions",
+      "clicks",
+      "spend_idr"
+    ],
+    "properties": {
+      "platform": {
+        "enum": [
+          "google_ads",
+          "meta_ads"
+        ]
+      },
+      "account_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "date": {
+        "type": "string",
+        "format": "date",
+        "description": "Tanggal menurut zona waktu akun iklan"
+      },
+      "impressions": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "clicks": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "spend_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Belanja dalam rupiah penuh"
+      }
+    }
+  }
+}

@@ -206,12 +206,7 @@ fn show_pilot_pick_up(
     section: &Section<Vec<PickUpChannel>>,
     daily: Option<&DailySales>,
 ) {
-    let Some(totals) = pickup_totals(&section.data).filter(|totals| {
-        daily.is_some_and(|day| {
-            day.last_loaded_at == Some(section.updated_at)
-                && [day.bookings, day.room_nights, day.revenue_booked_idr] == totals.map(Some)
-        })
-    }) else {
+    let Some((channels, totals)) = matching(section, daily) else {
         writeln!(
             out,
             "{UNAVAILABLE} · total atau pemuatan belum cocok dengan view harian."
@@ -224,8 +219,7 @@ fn show_pilot_pick_up(
     write_pickup_table(
         out,
         totals,
-        section
-            .data
+        channels
             .iter()
             .filter_map(|row| Some((row.source_of_business.as_deref(), row.metrics()?))),
     );
@@ -256,6 +250,48 @@ pub(crate) fn pickup_totals(rows: &[PickUpChannel]) -> Option<[u64; 3]> {
     })
 }
 
+/// Grup kontrak v3 untuk label kanal VHP.
+pub(crate) fn vhp_group(source: Option<&str>) -> &'static str {
+    let channel = source.unwrap_or("").trim();
+    if channel.eq_ignore_ascii_case("RSV BY WHATSAPP") {
+        "Direct"
+    } else if channel.eq_ignore_ascii_case("OTA") {
+        "OTA"
+    } else {
+        group(channel, false).unwrap_or("Belum terpetakan")
+    }
+}
+
+pub(crate) fn channel_label(source: Option<&str>) -> String {
+    match source.filter(|source| !source.trim().is_empty()) {
+        Some(source) => source.replace(['\r', '\n'], " "),
+        None => "Belum tercatat".to_owned(),
+    }
+}
+
+/// Kanal pilot yang total dan pemuatannya sama dengan view harian.
+fn matching<'a>(
+    section: &'a Section<Vec<PickUpChannel>>,
+    daily: Option<&DailySales>,
+) -> Option<(&'a [PickUpChannel], [u64; 3])> {
+    let totals = pickup_totals(&section.data)?;
+    let day = daily?;
+    (day.last_loaded_at == Some(section.updated_at)
+        && [day.bookings, day.room_nights, day.revenue_booked_idr] == totals.map(Some))
+    .then_some((&section.data, totals))
+}
+
+impl Brief {
+    pub(crate) fn pilot_channels(
+        &self,
+        now: DateTime<FixedOffset>,
+        daily: &DailySales,
+    ) -> Option<&[PickUpChannel]> {
+        let section = self.pick_up_pilot.as_ref().filter(|section| section.daily(now))?;
+        matching(section, Some(daily)).map(|(channels, _)| channels)
+    }
+}
+
 pub(crate) fn write_pickup_table<'a>(
     out: &mut String,
     [bookings, room_nights, revenue]: [u64; 3],
@@ -263,20 +299,8 @@ pub(crate) fn write_pickup_table<'a>(
 ) {
     out.push_str("| Kanal VHP | Grup v3 | Booking | Room nights | Revenue booked IDR |\n| --- | --- | --- | --- | --- |\n");
     for (source, [bookings, nights, idr]) in rows {
-        let source = source.unwrap_or("");
-        let channel = source.trim();
-        let category = if channel.eq_ignore_ascii_case("RSV BY WHATSAPP") {
-            "Direct"
-        } else if channel.eq_ignore_ascii_case("OTA") {
-            "OTA"
-        } else {
-            group(channel, false).unwrap_or("Belum terpetakan")
-        };
-        let label = if channel.is_empty() {
-            "Belum tercatat".to_owned()
-        } else {
-            source.replace(['\r', '\n'], " ").replace('|', "\\|")
-        };
+        let category = vhp_group(source);
+        let label = channel_label(source).replace('|', "\\|");
         writeln!(
             out,
             "| {label} | {category} | {bookings} | {nights} | {idr} |"

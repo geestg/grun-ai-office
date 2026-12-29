@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use chrono::{DateTime, Days, Utc};
-use grun_ai_office::{linkedin, linkedin_report::PAGES};
+use grun_ai_office::{ads::Platform, linkedin, linkedin_report::PAGES};
 use serde_json::Value;
 use std::{
     fmt::Write,
@@ -135,8 +135,8 @@ impl Sources {
                     None
                 }
             }
-            "google-ads" => Some(ads("Google Ads", "google_ads")),
-            "meta-ads" => Some(ads("Meta Ads", "facebook")),
+            "google-ads" => Some(ads(Platform::Google)),
+            "meta-ads" => Some(ads(Platform::Meta)),
             "ota-rank" => Some(Lookup::Unconnected(
                 "Belum ada sumber pengamatan peringkat OTA. Snapshot Google Hotels berisi harga penjual, bukan posisi hasil pencarian.".into(),
             )),
@@ -195,9 +195,10 @@ fn classify(text: String, sources: Vec<Source>) -> Lookup {
     }
 }
 
-fn ads(name: &str, connector: &str) -> Lookup {
+fn ads(platform: Platform) -> Lookup {
+    let name = platform.name();
     let yesterday = Utc::now().date_naive() - Days::new(1);
-    Lookup::Unconnected(match linkedin::connected_accounts(connector, yesterday) {
+    Lookup::Unconnected(match linkedin::connected_accounts(platform.connector(), yesterday) {
         Ok(accounts) if accounts.is_empty() => format!(
             "Akun {name} belum dipilih di Windsor.ai, jadi angka kampanye belum dapat dibaca."
         ),
@@ -480,12 +481,13 @@ impl Facts {
                     continue;
                 }
                 parts.push(format!("{label} {value}"));
-                for (number, start, _) in numbers(value) {
+                for (number, start, end) in numbers(value) {
+                    let percent = if value[end..].starts_with('%') { "%" } else { "" };
                     // "ID 123" adalah identitas, bukan metrik.
                     let metric = !value.starts_with("ID ") && value[..start].trim().len() <= 4;
                     facts.cells.push(Cell {
                         row: row.clone(),
-                        label: format!("{label} {}", &value[..start]).to_lowercase(),
+                        label: format!("{label} {}{percent}", &value[..start]).to_lowercase(),
                         value: number,
                         metric,
                     });
@@ -647,6 +649,15 @@ mod tests {
             "OTA menyumbang 86% revenue.",
             "Ada 6 booking.",
         ] {
+            assert!(!facts.supports(wrong), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn percentages_in_tables_must_match_their_row() {
+        let facts = Facts::parse("Target delapan puluh persen.\n\n| Properti | Terjual | Capaian |\n| --- | --- | --- |\n| GRÜN Uluwatu | 31 | 58% |\n\n| Kanal | Porsi revenue |\n| --- | --- |\n| OTA | 64.3% |\n");
+        assert!(facts.supports("Uluwatu mencapai 58%, OTA menyumbang 64.3% revenue."));
+        for wrong in ["Uluwatu mencapai 80%.", "OTA menyumbang 80% revenue.", "Uluwatu mencapai 31%.", "OTA menyumbang 58% revenue."] {
             assert!(!facts.supports(wrong), "{wrong}");
         }
     }

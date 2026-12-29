@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::{
     sales_production::{WITA, adr},
     sales_scope::{DateRange, Property},
-    sales_v3::{PickUpChannel, add_metrics, pickup_totals, write_pickup_table},
+    sales_v3::{Brief, PickUpChannel, add_metrics, pickup_totals, write_pickup_table},
 };
 
 use super::{COLUMNS, DailySales, PILOT_DATE, SalesSource, UNAVAILABLE};
@@ -92,12 +92,108 @@ impl SalesSource {
     }
 }
 
-pub(crate) fn pilot_coverage(out: &mut String) {
-    writeln!(
-        out,
+pub(crate) fn coverage() -> String {
+    format!(
         "Cakupan sumber live VHP via Supabase: GRÜN Uluwatu · {PILOT_DATE} WITA (produksi harian dan Pick Up)."
     )
-    .unwrap();
+}
+
+pub(crate) fn pilot_coverage(out: &mut String) {
+    writeln!(out, "{}", coverage()).unwrap();
+}
+
+/// Produksi satu tanggal booking yang sudah lolos pemeriksaan pemuatan.
+pub(crate) struct Produced {
+    pub(crate) metrics: [u64; 3],
+    pub(crate) loaded: DateTime<FixedOffset>,
+    pub(crate) complete: bool,
+    /// Kosong bila total kanal tidak cocok dengan angka harian pada pemuatan yang sama.
+    pub(crate) channels: Option<Vec<ChannelMetrics>>,
+    pub(crate) channels_failed: bool,
+}
+
+type ChannelMetrics = (Option<String>, [u64; 3]);
+
+fn channel_metrics(rows: &[PickUpChannel]) -> Option<Vec<ChannelMetrics>> {
+    rows.iter()
+        .map(|row| Some((row.source_of_business.clone(), row.metrics()?)))
+        .collect()
+}
+
+impl SalesSource {
+    pub(crate) fn synthetic(&self) -> bool {
+        self.credentials.is_none()
+    }
+
+    /// `None` berarti permintaan di luar cakupan dan sumber tidak dipanggil.
+    pub(crate) fn produced(
+        &self,
+        property: Property,
+        range: DateRange,
+        window: DateRange,
+        now: DateTime<FixedOffset>,
+    ) -> Result<Option<BTreeMap<NaiveDate, Produced>>> {
+        let today = now.with_timezone(&WITA).date_naive();
+        if self.has_period_fixture() {
+            if range.end > today {
+                return Ok(None);
+            }
+            let days = self.read_period(property, window)?;
+            return Ok(Some(
+                days.into_iter()
+                    .filter_map(|(date, day)| {
+                        let (metrics, loaded) = day.available(date, now)?;
+                        let channels = day.pick_up.as_ref().filter(|pick_up| {
+                            pick_up.last_loaded_at == loaded
+                                && pickup_totals(&pick_up.channels) == Some(metrics)
+                        });
+                        Some((date, Produced {
+                            metrics,
+                            loaded,
+                            complete: day.daily.is_complete == Some(true),
+                            channels: channels.and_then(|pick_up| channel_metrics(&pick_up.channels)),
+                            channels_failed: false,
+                        }))
+                    })
+                    .collect(),
+            ));
+        }
+        if property != Property::Uluwatu || range != DateRange::day(PILOT_DATE) {
+            return Ok(None);
+        }
+        let mut days = BTreeMap::new();
+        let Some(daily) = self.read::<DailySales>(&self.endpoint)? else {
+            return Ok(Some(days));
+        };
+        let found = daily
+            .last_loaded_at
+            .filter(|at| *at <= now && at.with_timezone(&WITA).date_naive() >= PILOT_DATE)
+            .and_then(|loaded| {
+                Some((loaded, [daily.bookings?, daily.room_nights?, daily.revenue_booked_idr?]))
+            });
+        if let Some((loaded, metrics)) = found {
+            // Kanal adalah rincian; kegagalannya tidak menyembunyikan angka harian.
+            let (brief, channels_failed) = match self.v3_endpoint.as_ref().map(|endpoint| self.read::<Brief>(endpoint)).transpose() {
+                Ok(brief) => (brief.flatten(), false),
+                Err(error) => {
+                    eprintln!("{error}");
+                    (None, true)
+                }
+            };
+            let channels = brief
+                .as_ref()
+                .and_then(|brief| brief.pilot_channels(now, &daily))
+                .and_then(channel_metrics);
+            days.insert(PILOT_DATE, Produced {
+                metrics,
+                loaded,
+                complete: daily.is_complete == Some(true),
+                channels,
+                channels_failed,
+            });
+        }
+        Ok(Some(days))
+    }
 }
 
 pub(crate) fn answer_period(

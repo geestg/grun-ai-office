@@ -81,9 +81,16 @@ impl Consent {
         &self,
         messages: &[ChatMessage],
         tasks: impl Iterator<Item = Result<Task>>,
+        panels: &[(String, Source)],
     ) -> Result<Vec<ChatMessage>> {
         let mut known: Vec<(String, Vec<Source>)> = Vec::new();
         let mut closed = Closed::default();
+        for (text, source) in panels {
+            let blocked = self.blocked(&[*source]);
+            if !blocked.is_empty() {
+                closed.record(text, &blocked);
+            }
+        }
         for task in tasks {
             let task = task?;
             let blocked = self.blocked(&task.sources());
@@ -211,7 +218,7 @@ mod tests {
             .collect();
         let tasks = [task(TABLE, vec![Source::Vhp]), task("Halo dari Luna.", Vec::new())];
         Ok(Consent::parse(consent)?
-            .clean(&messages, tasks.into_iter().map(Ok))?
+            .clean(&messages, tasks.into_iter().map(Ok), &[("- ADR: IDR 147674".into(), Source::Vhp)])?
             .into_iter()
             .map(|message| message.content)
             .collect())
@@ -235,7 +242,7 @@ mod tests {
 
     #[test]
     fn copied_results_are_refused_in_the_request_and_dropped_from_history() {
-        for copied in ["Jelaskan:\nOTA\t4\t2160455", "Kenapa revenue Rp2.160.455?"] {
+        for copied in ["Jelaskan:\nOTA\t4\t2160455", "Kenapa revenue Rp2.160.455?", "ADR Rp147.674 bagus?"] {
             let error = clean("", &[("user", copied)]).unwrap_err().to_string();
             assert!(error.contains("VHP via Supabase"), "{error}");
             let sent = clean("", &[("user", copied), ("user", "Lanjut")]).unwrap();

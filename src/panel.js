@@ -3,11 +3,10 @@ import { renderMarkdown } from './md.js';
 import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, streamChat } from './chat.js';
 import { createLinkedin, LINKEDIN_ACCOUNTS, LINKEDIN_AGENT } from './linkedin.js';
+import { createSales, SALES_AGENT, SALES_VIEW } from './sales.js';
 
 const $ = (id) => document.getElementById(id);
 
-// Laporan Sales Production dijawab rute Koordinator di backend; formulirnya ada di panel Reporting.
-const REPORTING = 'reporting-desk';
 const renderReply = (text) => renderMarkdown(displayReply(text));
 const PROBLEMS = ['INPUT_REQUIRED', 'FAILED', 'CANCELED'];
 
@@ -33,11 +32,9 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     thread: $('thread'),
     views: $('views'),
     viewChat: $('view-chat'),
-    viewLinkedin: $('view-linkedin'),
-    report: $('linkedin'),
-    salesProduction: $('sales-production'),
-    salesProductionForm: $('sales-production-form'),
-    salesProductionSubmit: $('sales-production-submit'),
+    viewReport: $('view-report'),
+    linkedin: $('linkedin'),
+    sales: $('sales'),
     form: $('composer'),
     input: $('input'),
     send: $('btn-send'),
@@ -47,9 +44,23 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   };
 
   const linkedin = createLinkedin({ onAccount: onView, onNeedCode });
+  const sales = createSales({
+    onNeedCode,
+    // Pertanyaan data dijawab rute Koordinator, yang meneruskannya ke Reporting Desk.
+    onAsk: (message) => {
+      if (live.has(SALES_AGENT)) return;
+      onView('');
+      submit(message, { route: 'coordinator' });
+    },
+  });
+  // Laporan yang dibaca di samping percakapan, per agen.
+  const views = {
+    [LINKEDIN_AGENT]: { label: 'LinkedIn', el: els.linkedin, first: LINKEDIN_ACCOUNTS[0][0], load: (view) => linkedin.load(view), stop: linkedin.stop },
+    [SALES_AGENT]: { label: 'Sales Production', el: els.sales, first: SALES_VIEW, load: sales.load, stop: sales.stop },
+  };
 
   let currentId = null;
-  let account = ''; // akun LinkedIn yang dibaca; kosong berarti percakapan
+  let account = ''; // laporan yang dibaca (akun LinkedIn atau Sales Production); kosong berarti percakapan
   const drafts = new Map();
   function switchDraft(id) {
     drafts.set(currentId || 'coordinator', els.input.value);
@@ -122,9 +133,6 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   function render(agentId) {
     const agent = agentById(agentId);
     els.name.textContent = agent.name;
-    els.salesProduction.hidden = agentId !== REPORTING;
-    els.salesProduction.open = !getHistory(agentId).length && !live.has(agentId);
-
     renderActivity(agentId);
     els.messages.innerHTML = '';
     const history = getHistory(agentId);
@@ -144,18 +152,21 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
 
   function showView() {
     const report = Boolean(account);
-    els.views.hidden = currentId !== LINKEDIN_AGENT;
+    els.views.hidden = !views[currentId];
+    els.viewReport.textContent = views[currentId]?.label || '';
     els.viewChat.setAttribute('aria-current', String(!report));
-    els.viewLinkedin.setAttribute('aria-current', String(report));
-    els.report.hidden = !report;
-    if (!report) linkedin.stop();
+    els.viewReport.setAttribute('aria-current', String(report));
+    for (const [id, view] of Object.entries(views)) {
+      view.el.hidden = !report || id !== currentId;
+      if (view.el.hidden) view.stop();
+    }
     for (const el of [els.thread, els.form, els.export, els.reset]) el.hidden = report;
   }
 
   function syncSend() {
     const busy = live.has(currentId || 'coordinator');
     els.send.disabled = busy || !els.input.value.trim() || agentById(currentId)?.active === false;
-    els.salesProductionSubmit.disabled = busy;
+    sales.setBusy(live.has(SALES_AGENT));
     els.input.placeholder = busy ? `${agentById(currentId || 'coordinator').name.split(' ')[0]} sedang bekerja…` : currentId ? 'Tulis pesan…' : 'Tanya Koordinator…';
   }
 
@@ -229,8 +240,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
           e.querySelector('.bubble').textContent = err.message;
           e.querySelector('.tools')?.remove();
           arrive(e);
-          if (route) els.salesProduction.open = true;
-          else els.input.value = text;
+          if (!route) els.input.value = text;
           autosize();
           scrollDown(true);
         }
@@ -254,14 +264,6 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     if (!currentId) onSelect('coordinator');
     submit(message);
   });
-  els.salesProductionForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (currentId !== REPORTING || live.has(currentId)) return;
-    const selection = new FormData(e.currentTarget);
-    els.salesProduction.open = false;
-    // "funnel" meminta rincian kanal dan funnel selain ringkasan produksi.
-    submit(`Tampilkan Sales Production ${selection.get('property')} ${selection.get('period')} beserta funnel.`, { route: 'coordinator' });
-  });
   els.input.addEventListener('input', () => {
     autosize();
     syncSend();
@@ -274,7 +276,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   });
   els.close.addEventListener('click', () => onClose());
   els.viewChat.addEventListener('click', () => onView(''));
-  els.viewLinkedin.addEventListener('click', () => onView(LINKEDIN_ACCOUNTS[0][0]));
+  els.viewReport.addEventListener('click', () => onView(views[currentId].first));
   els.reset.addEventListener('click', () => {
     if (!currentId) return;
     live.get(currentId)?.abort.abort();
@@ -322,14 +324,14 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       if (reload) this.load();
       if (opening) return;
       if (swapped) settle(els.name);
-      if (swapped || viewed) settle(account ? els.report : els.thread);
+      if (swapped || viewed) settle(account ? views[currentId].el : els.thread);
     },
     load() {
-      if (account && canLoad()) linkedin.load(account);
+      if (account && canLoad()) views[currentId].load(account);
     },
     focus() {
       if (account) {
-        if (!els.views.contains(document.activeElement) && !els.report.contains(document.activeElement)) $('panel').focus({ preventScroll: true });
+        if (!els.views.contains(document.activeElement) && !views[currentId].el.contains(document.activeElement)) $('panel').focus({ preventScroll: true });
       } else if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
       else $('panel').focus({ preventScroll: true });
     },

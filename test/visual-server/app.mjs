@@ -260,6 +260,10 @@ export function createBackend(o) {
     if (pathname === '/api/config' && get) return send(res, 200, { needsCode: Boolean(accessCode), provider: 'openai', model: MODEL, configured: o.luna.configured });
     if (pathname === '/api/verify' && get) return authorized(req) ? send(res, 200, { ok: true }) : deny(res);
     if ((m = /^\/api\/office\/rooms\/([^/]+)\/report$/.exec(pathname)) && get) return report(req, res, decodeURIComponent(m[1]));
+    if (pathname === '/api/office/sales-production' && get) {
+      if (accessCode && req.headers['x-access-code'] !== accessCode) return fail(res, 401, 'Kode akses salah atau belum diisi.');
+      return send(res, 200, { ...readFixture('sales-production-report'), property: `GRÜN ${searchParams.get('property')}` });
+    }
     // Laporan pilot LinkedIn sintetis dengan struktur HTML backend Rust (backend/src/linkedin_report.rs).
     if ((m = /^\/api\/pilot\/linkedin\/(grun-resorts|stilt-studios)$/.exec(pathname)) && get) {
       if (req.headers['sec-fetch-mode'] === 'navigate') return void res.writeHead(307, { location: `/#social-media/linkedin/${m[1]}` }).end();

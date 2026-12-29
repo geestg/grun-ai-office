@@ -16,6 +16,21 @@
 - `last_loaded_at` berasal dari pemuatan VHP yang berhasil untuk cakupan baris. Breakdown kanal membawa timestamp pemuatan yang sama. Jumlah booking, room nights, dan revenue IDR tiap kanal harus sama dengan total harian. Gunakan satu baris per label VHP asli, termasuk paling banyak satu label `null` bila kanal belum tercatat. Kirim nilai IDR sebagai teks desimal bulat untuk menjaga presisi pada konsumen JSON.
 - Baris tanpa bukti pemuatan atau metrik `null` berarti data belum tersedia. Nol produksi yang dikonfirmasi memiliki pemuatan sah, `is_complete: true`, tiga metrik bernilai nol, dan breakdown kanal kosong. Breakdown `null` berarti kanal belum tersedia. Status hari ini masih bisa parsial karena hari berjalan. Jika ada tanggal atau metrik hilang, jangan terbitkan total periode seolah lengkap.
 
+## Blok acuan
+
+Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memakai tanggal booking. Booking batal dan complimentary dikecualikan. Laporan ada di Reporting Desk dan di chat lewat `Tampilkan Sales Production lengkap <properti> <tanggal>`.
+
+| Blok | Definisi | Sumber dan status |
+| --- | --- | --- |
+| Fill-up target | Room nights terjual per hari dibagi 80% kamar yang dapat dijual (67, 15, 3) | Pilot harian. Kapasitas berasal dari acuan dan belum ada view-nya |
+| Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
+| Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
+| On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | Belum ada view. Perlu `property`, `stay_date`, `rooms`, `last_loaded_at`, `is_complete` |
+| Today, hour by hour | Chat dan permintaan kamar WhatsApp per jam. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya | Izin WhatsApp belum ada |
+| Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
+
+Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event sebagai grup sendiri.
+
 ## Izin yang masih diperlukan
 
 1. Persetujuan tertulis pemilik VHP untuk daftar properti dan tanggal minimum–maksimum yang boleh dibaca. Persetujuan baru diperlukan untuk tanggal Uluwatu selain 22 Desember 2026 serta seluruh tanggal Canggu dan Ubud. Periode bergulir juga memerlukan batas maju yang disetujui secara eksplisit.
