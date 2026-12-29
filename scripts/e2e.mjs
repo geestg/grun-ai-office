@@ -1,18 +1,22 @@
 // E2E layout dan interaksi dengan backend Node pembanding dan fixture sintetis.
+// Semua keluaran ada di satu direktori sementara di luar repo, yang dihapus saat selesai, gagal, atau dihentikan.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS, DIVISIONS } from '../shared/roster.js';
 import { MOCK_REPLY } from '../test/visual-server/mock-luna.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = await mkdtemp(path.join(root, '.e2e-visual-'));
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = await mkdtemp(path.join(tmpdir(), 'grun-e2e-'));
+// Salinan sumber: Vite menolak checkout di bawah .local-work, dan cache-nya tidak boleh masuk node_modules repo.
+const root = path.join(out, 'app');
 const AGENT_COUNT = AGENTS.length;
 const children = [];
 const results = [];
@@ -28,6 +32,17 @@ const step = async (name, fn) => {
 };
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+async function copySource() {
+  const files = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')
+    .filter((file) => file && file !== 'node_modules' && existsSync(path.join(repo, file)));
+  for (const directory of new Set(files.map((file) => path.dirname(file)))) await mkdir(path.join(root, directory), { recursive: true });
+  await Promise.all(files.map((file) => copyFile(path.join(repo, file), path.join(root, file))));
+  await mkdir(path.join(root, 'node_modules'));
+  const modules = path.join(repo, 'node_modules');
+  for (const name of await readdir(modules)) {
+    if (!name.startsWith('.vite')) await symlink(path.join(modules, name), path.join(root, 'node_modules', name));
+  }
+}
 const freePort = async () => {
   const server = http.createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -35,8 +50,9 @@ const freePort = async () => {
   await new Promise((resolve) => server.close(resolve));
   return port;
 };
-const waitFor = async (url, label) => {
-  for (let i = 0; i < 200; i++) {
+const waitFor = async (url, label, child) => {
+  for (let i = 0; i < 300; i++) {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`${label} berhenti: ${child.stderrText.slice(-300)}`);
     if (await fetch(url).then((r) => r.ok, () => false)) return;
     await sleep(100);
   }
@@ -54,7 +70,9 @@ async function stop(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const closed = new Promise((resolve) => child.once('close', resolve));
   child.kill();
+  const force = setTimeout(() => child.kill('SIGKILL'), 5000);
   await closed;
+  clearTimeout(force);
 }
 
 async function startBackend({ accessCode, vitePort }) {
@@ -70,7 +88,7 @@ async function startBackend({ accessCode, vitePort }) {
   const entry = path.join(root, 'test/visual-server/index.mjs');
   const child = run(process.execPath, [entry], { cwd: root, env });
   child.url = `http://127.0.0.1:${port}`;
-  await waitFor(`${child.url}/api/config`, 'Backend Node uji');
+  await waitFor(`${child.url}/api/config`, 'Backend Node uji', child);
   return child;
 }
 
@@ -79,7 +97,7 @@ async function startVite(port, backendUrl) {
     cwd: root, env: { ...process.env, GRUN_BACKEND_URL: backendUrl },
   });
   child.url = `http://127.0.0.1:${port}`;
-  await waitFor(child.url, 'Vite');
+  await waitFor(child.url, 'Vite', child);
   return child;
 }
 
@@ -126,20 +144,35 @@ const bodyAttr = (html, attr) => new RegExp(`<body[^>]*${attr}="([^"]*)"`).exec(
 const powershell = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 const canInteract = (bin) => bin?.endsWith('.exe') && existsSync(powershell);
 let runCount = 0;
+const profiles = new Set(); // profil Chrome Windows yang runner-nya belum selesai
+// Hanya menghentikan Chrome yang memakai profil sementara bernama acak ini.
+function dropProfile(name) {
+  spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', `
+    Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${name}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    $dir = Join-Path $env:TEMP '${name}'
+    for ($i = 0; $i -lt 20 -and (Test-Path $dir); $i++) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 250 }`],
+  { cwd: '/mnt/c', timeout: 30_000 });
+  profiles.delete(name);
+}
 async function interact(steps) {
   runCount += 1;
   const stepsFile = path.join(out, `cdp-steps-${runCount}.json`);
   const outFile = path.join(out, `cdp-result-${runCount}.json`);
   await writeFile(stepsFile, JSON.stringify(steps));
+  const profile = `grun-e2e-cdp-${randomUUID()}`;
+  profiles.add(profile);
   const runner = spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
-    windowsPath(path.join(root, 'scripts/cdp-runner.ps1')), '-Steps', windowsPath(stepsFile), '-Out', windowsPath(outFile)],
+    windowsPath(path.join(root, 'scripts/cdp-runner.ps1')), '-Steps', windowsPath(stepsFile), '-Out', windowsPath(outFile), '-ProfileName', profile],
   { cwd: '/mnt/c', stdio: ['ignore', 'pipe', 'pipe'] });
+  children.push(runner);
   let log = '';
   runner.stdout.on('data', (chunk) => { log = (log + chunk).slice(-2000); });
   runner.stderr.on('data', (chunk) => { log = (log + chunk).slice(-2000); });
   const timer = setTimeout(() => runner.kill(), 420_000);
   await new Promise((resolve) => runner.once('close', resolve));
   clearTimeout(timer);
+  if (existsSync(outFile)) profiles.delete(profile);
+  else dropProfile(profile);
   if (!existsSync(outFile)) throw new Error(`runner CDP tidak menulis hasil: ${log.slice(-400)}`);
   const results = JSON.parse((await readFile(outFile, 'utf8')).replace(/^\uFEFF/, ''));
   const broken = results.find((r) => r.error);
@@ -157,12 +190,22 @@ const $text = (id) => `document.getElementById(${JSON.stringify(id)}).textConten
 
 // ---------- jalankan ----------
 const info = {
-  visual: { sha: git(root, 'rev-parse', 'HEAD'), dirty: git(root, 'status', '--porcelain') !== '' },
-  backend: { mode: 'local', server: 'test/visual-server (Node)', contract: '220b58e7aa1e4ae4d7f18c554b42c0a6d044fe1a', luna: 'mock lokal' },
+  visual: { sha: git(repo, 'rev-parse', 'HEAD'), dirty: git(repo, 'status', '--porcelain', '--untracked-files=no') !== '' },
   node: process.version,
 };
 
+let cleaning;
+const cleanup = () => (cleaning ??= (async () => {
+  await Promise.all(children.map(stop));
+  for (const profile of profiles) dropProfile(profile);
+  await rm(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+})());
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  process.once(signal, () => cleanup().finally(() => process.exit(code)));
+}
+
 try {
+  await copySource();
   const code = String(randomInt(1000)).padStart(4, '0');
   const vitePort = await freePort();
 
@@ -338,7 +381,6 @@ try {
       { as: 'reply', waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
       { as: 'chatState', eval: `({ user: document.getElementById('messages').textContent.includes('Ringkas laporan demo Sales.'), panel: document.body.dataset.panel })` },
       { as: 'chatText', eval: `document.getElementById('messages').textContent.slice(-300)` },
-      { screenshot: windowsPath(path.join(out, 'sesudah-chat.png')) },
       ...clickOn('#btn-close'),
       { as: 'chatClosed', waitFor: `document.body.dataset.panel === '' && document.getElementById('panel').getAttribute('aria-hidden') === 'true'` },
       // Karakter sesekali berjalan ke coffee bar atau meja rapat lalu kembali.
@@ -392,7 +434,6 @@ try {
     assert.equal(v.chatClosed, true);
     assert.equal(v.walking, true, 'tidak ada karakter yang berjalan dalam 60 detik');
     assert.ok(v.awayMax <= 2, `terlalu banyak karakter meninggalkan meja: ${v.awayMax}`);
-    return path.join(out, 'sesudah-chat.png');
   });
   await step('Satu layar 1366/1440/1920: ruang utuh, tidak bertumpuk, tab tidak terpotong, panel tidak menutupi area kerja', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
@@ -456,7 +497,6 @@ try {
         { wait: 2500 },
         { waitFor: settled },
         { as: `layout${w}`, eval: layout },
-        { screenshot: windowsPath(path.join(out, `sesudah-${w}x${h}.png`)) },
         // Chat Koordinator di slot kanan menyisakan area kerja pada kanvas.
         ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
         { waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
@@ -464,7 +504,6 @@ try {
         { waitFor: settled },
         { as: `chatAt${w}`, eval: panelBox('#panel') },
         { as: `chatLayout${w}`, eval: layout },
-        ...(w === 1440 ? [{ screenshot: windowsPath(path.join(out, 'sesudah-koordinator.png')) }] : []),
         ...clickOn('#btn-close'),
         { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'chips-more'` },
       );
@@ -478,7 +517,6 @@ try {
       ...clickOn('#chips-more'),
       { as: 'opsInMenu', eval: `Boolean(document.querySelector('#more-menu [data-key="operations-desk"]'))` },
       { as: 'menuOpen', waitFor: `!document.getElementById('more-menu').hidden` },
-      { screenshot: windowsPath(path.join(out, 'sesudah-lainnya-1024x768.png')) },
       { as: 'menuBox', eval: `(() => { const m = document.getElementById('more-menu'); return [...m.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth) && m.getBoundingClientRect().right <= innerWidth; })()` },
       ...clickOn('#more-menu button[data-key="operations-desk"]'),
       { as: 'opsOpen', waitFor: `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing') && document.getElementById('more-menu').hidden`, timeout: 8000 },
@@ -490,7 +528,6 @@ try {
       { wait: 600 },
       { waitFor: settled },
       { as: 'opsBox1440', eval: panelBox('#ops-panel') },
-      { screenshot: windowsPath(path.join(out, 'sesudah-panel-operations.png')) },
       // Membuka chat menutup briefing: hanya satu panel di slot kanan.
       ...clickOn('#ops-report'),
       { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator' && document.getElementById('ops-panel').hidden && document.getElementById('input').value.includes('Operations')` },
@@ -543,7 +580,6 @@ try {
     for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.chatAt1440[k] - v.chatBox[k]) <= 2, `panel chat bergeser (${k})`);
     assert.equal(v.chatOpen, true);
     assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
-    return path.join(out, 'sesudah-*.png');
   });
   await step('Chat kosong, formulir Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
@@ -659,7 +695,6 @@ try {
       { waitFor: `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`, timeout: 20000 },
       { wait: 500 },
       { as: 'home', eval: tags },
-      { screenshot: windowsPath(path.join(out, 'sesudah-390x844.png')) },
       ...ids.flatMap((id) => [
         ...clickOn('#chips-more'), ...clickOn(`#more-menu [data-key="${id}"]`),
         { as: id, eval: `({ panel: document.body.dataset.panel, name: document.querySelector(document.body.dataset.panel === 'ops' ? '#ops-title' : '#who-name').textContent, pressed: document.querySelector('#more-menu [data-key="${id}"]').getAttribute('aria-pressed') })` },
@@ -682,10 +717,9 @@ try {
   results.push({ name: 'Persiapan', status: 'gagal', note: error.message });
   console.log(`✖ Persiapan — ${error.message}`);
 } finally {
-  for (const child of children) await stop(child);
+  await cleanup();
 }
 
-await writeFile(path.join(out, 'result.json'), JSON.stringify({ ...info, results }, null, 2) + '\n');
 const failed = results.filter((r) => r.status === 'gagal').length;
-console.log(`\n${results.length - failed} dari ${results.length} langkah tidak gagal; hasil di ${path.join(out, 'result.json')}`);
+console.log(`\n${results.length - failed} dari ${results.length} langkah tidak gagal · ${info.visual.sha.slice(0, 7)}${info.visual.dirty ? ' + perubahan lokal' : ''} · Node ${info.node}`);
 process.exit(failed ? 1 : 0);

@@ -16,10 +16,11 @@
 param(
   [Parameter(Mandatory = $true)][string]$Steps,
   [Parameter(Mandatory = $true)][string]$Out,
+  [string]$ProfileName = ("grun-visual-cdp-" + [guid]::NewGuid().ToString('N')),
   [string]$Chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 )
 $ErrorActionPreference = 'Stop'
-$profileDir = Join-Path $env:TEMP ("grun-visual-cdp-" + [guid]::NewGuid().ToString('N'))
+$profileDir = Join-Path $env:TEMP $ProfileName
 New-Item -ItemType Directory -Path $profileDir | Out-Null
 $chromeArgs = @('--headless=new', '--remote-debugging-port=0', "--user-data-dir=$profileDir", '--window-size=1440,900',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check', 'about:blank')
@@ -145,7 +146,10 @@ try {
 } finally {
   if ($ws) { try { $ws.Dispose() } catch { } }
   if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
-  Start-Sleep -Milliseconds 500
-  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  # Proses anak Chrome melepas berkas profil beberapa saat setelah induknya berhenti.
+  for ($i = 0; $i -lt 40 -and (Test-Path $profileDir); $i++) {
+    Start-Sleep -Milliseconds 250
+    Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  }
   [IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject @($results) -Depth 10), $utf8)
 }
