@@ -16,7 +16,16 @@ const safe = {
 };
 
 let histories = {};
-try { histories = JSON.parse(safe.get(KEY_HISTORY) || '{}') || {}; } catch { histories = {}; }
+const read = () => { try { histories = JSON.parse(safe.get(KEY_HISTORY) || '{}') || {}; } catch { histories = {}; } };
+read();
+// Tab lain memakai riwayat yang sama; tanpa ini, tulisan berikutnya dari tab ini menghapus pesannya.
+export function onHistoryChange(changed) {
+  addEventListener('storage', (event) => {
+    if (event.key !== KEY_HISTORY && event.key !== null) return;
+    read();
+    changed();
+  });
+}
 
 const persist = () => safe.set(KEY_HISTORY, JSON.stringify(histories));
 
@@ -46,10 +55,11 @@ export async function fetchConfig() {
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room,
+  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room, briefing,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
-  const body = room ? { agentId, messages, room } : { agentId, messages, taskId };
+  const sent = messages.map(({ role, content }) => ({ role, content }));
+  const body = room ? { agentId, messages: sent, room } : { agentId, messages: sent, taskId, briefing };
   let res;
   try {
     res = await fetch('/api/chat', {

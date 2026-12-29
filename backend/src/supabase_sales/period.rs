@@ -125,6 +125,15 @@ impl SalesSource {
         self.credentials.is_none()
     }
 
+    /// Tanggal booking terbaru yang boleh dibaca untuk briefing pada `date`.
+    pub(crate) fn latest_booking_date(&self, date: NaiveDate) -> NaiveDate {
+        if self.has_period_fixture() {
+            date.pred_opt().unwrap_or(date)
+        } else {
+            PILOT_DATE.min(date)
+        }
+    }
+
     /// `None` berarti permintaan di luar cakupan dan sumber tidak dipanggil.
     pub(crate) fn produced(
         &self,

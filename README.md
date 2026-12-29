@@ -170,6 +170,12 @@ Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yan
 
 Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
+### Briefing pembuka
+
+Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, pesan percakapan, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di Morning Board membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian. `--briefing-daily` menjalankan jalur yang sama dari terminal. Tidak ada penjadwal yang dipasang.
+
+Urutan prioritas mengikuti dampak: penjualan di bawah target, penawaran di bawah Situs Resmi, tamu yang perlu dipulihkan, lalu LinkedIn bila berubah sedikitnya 20% dari pekan sebelumnya. Data usang turun peringkat dan diberi umur. Dalam mode fixture, seluruh briefing berlabel simulasi. Guest Happiness, pace, dan prioritas B2B tampil sebagai data yang belum tersedia sampai sumbernya diizinkan.
+
 Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan tujuh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan bahwa datanya belum tersedia. Fixture tidak dipakai sebagai pengganti.
 
 ## Pengujian dan pengembangan

@@ -1,5 +1,6 @@
 use crate::{
-    consent::{self, Consent, Source},
+    briefing::Briefings,
+    consent::{self, Consent, Shown, Source},
     luna::{Call, ChatMessage, Luna},
     parity,
     planner::{self, Plan},
@@ -18,6 +19,8 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+/// Jawaban backend yang sudah tersedia beserta sumbernya, misalnya dari briefing yang sedang dibahas.
+pub type Prepared = (String, Vec<Source>);
 pub type Events = Option<mpsc::Sender<Value>>;
 const MAX_QUEUED_JOBS: usize = 12;
 const CANCELED: &str = "Tugas dibatalkan.";
@@ -42,7 +45,8 @@ pub struct Runtime {
     sources: Option<Arc<Sources>>,
     consent: Consent,
     /// Hasil sumber yang tampil di panel tanpa tugas chat, untuk mengenali salinannya.
-    panels: Mutex<Vec<(String, Source)>>,
+    panels: Mutex<Vec<Shown>>,
+    pub briefings: Arc<Briefings>,
     active: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -58,6 +62,7 @@ impl Runtime {
         max_tokens: u32,
         sources: Option<Sources>,
         consent: Consent,
+        briefings: Briefings,
     ) -> Self {
         Self {
             store,
@@ -66,20 +71,32 @@ impl Runtime {
             sources: sources.map(Arc::new),
             consent,
             panels: Mutex::default(),
+            briefings: Arc::new(briefings),
             active: Mutex::new(HashMap::new()),
         }
     }
 
     /// Percakapan tanpa data yang belum disetujui. Wajib sebelum pesan apa pun dikirim ke Luna.
     fn for_luna(&self, messages: &[ChatMessage]) -> Result<Vec<ChatMessage>> {
-        let panels = self.panels.lock().expect("mutex panel").clone();
-        self.consent.clean(messages, self.store.iter()?, &panels)
+        let mut shown = self.panels.lock().expect("mutex panel").clone();
+        shown.extend(self.briefings.recent()?.into_iter().map(|stored| Shown {
+            figures: stored.guard(),
+            phrases: stored.phrases(),
+            sources: stored.briefing.sources(),
+            message: Some(stored.briefing.text),
+        }));
+        self.consent.clean(messages, self.store.iter()?, &shown)
     }
 
-    pub fn remember_panel(&self, text: String, source: Source) {
+    pub fn sources(&self) -> Option<Arc<Sources>> {
+        self.sources.clone()
+    }
+
+    pub fn remember_panel(&self, figures: String, source: Source) {
+        let shown = Shown { message: None, figures, phrases: Vec::new(), sources: vec![source] };
         let mut panels = self.panels.lock().expect("mutex panel");
-        panels.retain(|(known, _)| *known != text);
-        panels.push((text, source));
+        panels.retain(|known| *known != shown);
+        panels.push(shown);
         let old = panels.len().saturating_sub(50);
         panels.drain(..old);
     }
@@ -127,6 +144,7 @@ impl Runtime {
         agent: &'static Agent,
         mut message: Message,
         conversation: Option<Vec<ChatMessage>>,
+        prepared: Option<Prepared>,
         events: Events,
     ) -> ApiResult<Job> {
         let cancel = CancellationToken::new();
@@ -191,7 +209,7 @@ impl Runtime {
         let done = tokio::spawn(async move {
             let id = record.id.clone();
             let result = runtime
-                .process(record, agent, conversation, &events, &cancel)
+                .process(record, agent, conversation, prepared, &events, &cancel)
                 .await;
             runtime.active.lock().expect("mutex runtime").remove(&id);
             result
@@ -204,6 +222,7 @@ impl Runtime {
         mut task: Task,
         agent: &Agent,
         conversation: Option<Vec<ChatMessage>>,
+        prepared: Option<Prepared>,
         events: &Events,
         cancel: &CancellationToken,
     ) -> ApiResult<Task> {
@@ -228,7 +247,7 @@ impl Runtime {
             });
             let request = &messages.last().expect("tugas memiliki pesan").content;
             let output = if let Some(output) = self
-                .sourced(&mut task, agent, &messages, events, cancel)
+                .sourced(&mut task, agent, &messages, prepared, events, cancel)
                 .await
             {
                 output
@@ -321,12 +340,15 @@ impl Runtime {
         task: &mut Task,
         agent: &Agent,
         messages: &[ChatMessage],
+        prepared: Option<Prepared>,
         events: &Events,
         cancel: &CancellationToken,
     ) -> Option<Result<Output>> {
         self.sources.as_ref()?;
         let request = messages.last().expect("tugas memiliki pesan").content.as_str();
-        let (text, sources) = if agent.id == "coordinator" {
+        let (text, sources) = if let Some(prepared) = prepared {
+            prepared
+        } else if agent.id == "coordinator" {
             let desk = roster::find(sources::owner(request)?).expect("pemilik sumber aktif");
             let child = match self
                 .child(task, desk, request.to_owned(), request, events, cancel)

@@ -12,6 +12,7 @@
 #   {"type": teks}                  sisipkan teks ke elemen yang sedang fokus
 #   {"screenshot": path}         simpan PNG viewport (path Windows)
 #   {"wait": ms}
+#   {"media": "reduce"|"no-preference"}  prefers-reduced-motion
 #   {"viewport": {"w": 1366, "h": 768}}  ukuran viewport (CSS px, skala 1)
 param(
   [Parameter(Mandatory = $true)][string]$Steps,
@@ -135,6 +136,9 @@ try {
       elseif ($s.viewport) {
         Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = [int]$s.viewport.w; height = [int]$s.viewport.h; deviceScaleFactor = 1; mobile = $false } | Out-Null
         $entry.kind = 'viewport'; $entry.value = $s.viewport
+      }
+      elseif ($s.media) {
+        Send-Cdp 'Emulation.setEmulatedMedia' @{ features = @(@{ name = 'prefers-reduced-motion'; value = $s.media }) } | Out-Null; $entry.kind = 'media'
       }
       elseif ($s.wait) { Start-Sleep -Milliseconds ([int]$s.wait); $entry.kind = 'wait' }
       else { throw 'Langkah tidak dikenal' }

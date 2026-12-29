@@ -52,6 +52,8 @@ export function createBackend(o) {
   const opsFixture = o.opsFixture || 'operations-performance';
   if (!OPS_FIXTURES.includes(opsFixture)) throw new Error(`OPS_FIXTURE harus salah satu dari: ${OPS_FIXTURES.join(', ')}`);
   const fixtures = o.fixtures !== false;
+  // Dinyalakan oleh langkah E2E briefing, supaya langkah lain dimulai dari kantor yang diam.
+  let briefingRevision = 0;
   const rate = o.ratePerMinute ?? 15;
   const daily = o.dailyMax ?? 300;
   const tasks = new Map();
@@ -260,9 +262,20 @@ export function createBackend(o) {
     if (pathname === '/api/config' && get) return send(res, 200, { needsCode: Boolean(accessCode), provider: 'openai', model: MODEL, configured: o.luna.configured });
     if (pathname === '/api/verify' && get) return authorized(req) ? send(res, 200, { ok: true }) : deny(res);
     if ((m = /^\/api\/office\/rooms\/([^/]+)\/report$/.exec(pathname)) && get) return report(req, res, decodeURIComponent(m[1]));
+    // Briefing sintetis: tanggal mengikuti jam server, dan POST menerbitkan versi berikutnya.
+    if ((m = /^\/api\/office\/briefing(?:\/([^/]+))?$/.exec(pathname)) && (get || (req.method === 'POST' && !m[1]))) {
+      if (accessCode && req.headers['x-access-code'] !== accessCode) return fail(res, 401, 'Kode akses salah atau belum diisi.');
+      if (req.method === 'POST') briefingRevision += 1;
+      if (!briefingRevision) return fail(res, 503, 'Briefing belum tersedia.');
+      const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+      const id = m[1] ? decodeURIComponent(m[1]) : `${today}.${briefingRevision}`;
+      const [date, revision] = id.split('.');
+      const text = JSON.stringify(readFixture('briefing')).replaceAll('2026-12-30.1', id).replace('"date":"2026-12-30"', `"date":"${date}"`);
+      return send(res, 200, { ...JSON.parse(text), revision: Number(revision) });
+    }
     if (pathname === '/api/office/sales-production' && get) {
       if (accessCode && req.headers['x-access-code'] !== accessCode) return fail(res, 401, 'Kode akses salah atau belum diisi.');
-      return send(res, 200, { ...readFixture('sales-production-report'), property: `GRÜN ${searchParams.get('property')}` });
+      return send(res, 200, { ...readFixture('sales-production-report'), property: `GRÜN ${searchParams.get('property') || 'Uluwatu'}` });
     }
     // Laporan pilot LinkedIn sintetis dengan struktur HTML backend Rust (backend/src/linkedin_report.rs).
     if ((m = /^\/api\/pilot\/linkedin\/(grun-resorts|stilt-studios)$/.exec(pathname)) && get) {

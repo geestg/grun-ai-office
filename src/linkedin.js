@@ -5,6 +5,14 @@ export const LINKEDIN_AGENT = 'social-media';
 export const LINKEDIN_ACCOUNTS = [['grun-resorts', 'GRÜN Resorts'], ['stilt-studios', 'Stilt Studios']];
 
 const $ = (id) => document.getElementById(id);
+// Keterangan bahwa panel menampilkan versi briefing, dengan jalan ke data terbaru.
+export function versionNote(root, onLatest) {
+  root.querySelector('button').addEventListener('click', onLatest);
+  return (version) => {
+    root.hidden = !version;
+    root.querySelector('span').textContent = version ? `Versi briefing ${version}` : '';
+  };
+}
 const count = (text) => (/^\d+$/.test(text) ? Number(text).toLocaleString('id-ID') : text);
 const day = (iso, options) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', ...options });
 const period = (start, end) => {
@@ -39,9 +47,12 @@ export function createLinkedin({ onAccount, onNeedCode }) {
   const status = $('linkedin-status');
   const report = $('linkedin-report');
   select.append(...LINKEDIN_ACCOUNTS.map(([value, name]) => new Option(name, value)));
-  select.addEventListener('change', () => onAccount(select.value));
-  $('linkedin-retry').addEventListener('click', () => load(select.value));
+  // Ganti akun tetap di versi briefing yang sedang dibaca.
+  select.addEventListener('change', () => onAccount([select.value, view.split('/')[1]].filter(Boolean).join('/')));
+  $('linkedin-retry').addEventListener('click', () => load(...view.split('/')));
   let request = null;
+  let view = '';
+  const versionBar = versionNote($('linkedin-version'), () => onAccount(select.value));
 
   function fill(r) {
     $('linkedin-period').textContent = `${period(r.start, r.end)} (UTC)`;
@@ -68,21 +79,22 @@ export function createLinkedin({ onAccount, onNeedCode }) {
     }));
   }
 
-  async function load(account) {
+  async function load(account, version) {
     request?.abort();
     const current = request = new AbortController();
     // Angka akun lama tidak boleh terbaca di bawah nama akun baru; ruangnya dipertahankan supaya isi tidak melompat.
-    if (report.dataset.account !== account) report.classList.add('waiting');
+    if (report.dataset.account !== account || report.dataset.version !== (version || '')) report.classList.add('waiting');
     $('linkedin-retry').hidden = true;
     status.textContent = report.hidden ? 'Memuat laporan…' : '';
     try {
-      const response = await fetch(`/api/pilot/linkedin/${account}`, { headers: { 'x-access-code': getCode() }, signal: current.signal });
+      const response = await fetch(`/api/pilot/linkedin/${account}${version ? `?briefing=${encodeURIComponent(version)}` : ''}`, { headers: { 'x-access-code': getCode() }, signal: current.signal });
       if (response.status === 401) { onNeedCode(); return; }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = parse(await response.text());
       if (request !== current) return;
       fill(data);
       report.dataset.account = account;
+      report.dataset.version = version || '';
       report.hidden = false;
       report.classList.remove('waiting');
       status.textContent = '';
@@ -96,9 +108,13 @@ export function createLinkedin({ onAccount, onNeedCode }) {
   }
 
   return {
-    load(account) {
+    // Dari briefing: 'akun/versi' membaca salinan yang tersimpan bersama briefing itu.
+    load(next) {
+      view = next;
+      const [account, version] = view.split('/');
       select.value = account;
-      return load(account);
+      versionBar(version);
+      return load(account, version);
     },
     stop() {
       request?.abort();

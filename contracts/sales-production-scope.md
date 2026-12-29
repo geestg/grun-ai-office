@@ -31,6 +31,13 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 
 Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event sebagai grup sendiri.
 
+### Perbedaan antaracuan
+
+- **Kapasitas Uluwatu:** Sales Production memakai 67 kamar di semua versi, Yielding dan Morning Board 66, Guest Happiness 65. Canggu 15 atau 16. Laporan memakai 67, 15, dan 3 sampai view kapasitas tersedia.
+- **Target:** Sales Production mengukur room nights terjual per hari terhadap 80% kapasitas. Yielding mengukur kamar per malam inap terhadap laju tahun lalu dan anggaran. Keduanya tidak saling menggantikan.
+- **Penjualan langsung:** Morning Board menghitung booking dari catatan WhatsApp, sedangkan Sales Production menghitung kanal VHP. Angkanya tidak dijumlahkan.
+- **Versi Sales Production:** berkas (1) dan (2) identik. Versi (3) menambah funnel dan Meta Ads dengan definisi produksi yang sama.
+
 ## Izin yang masih diperlukan
 
 1. Persetujuan tertulis pemilik VHP untuk daftar properti dan tanggal minimum–maksimum yang boleh dibaca. Persetujuan baru diperlukan untuk tanggal Uluwatu selain 22 Desember 2026 serta seluruh tanggal Canggu dan Ubud. Periode bergulir juga memerlukan batas maju yang disetujui secara eksplisit.

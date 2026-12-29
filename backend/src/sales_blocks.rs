@@ -138,6 +138,8 @@ pub(crate) struct SalesReport {
     synthetic: bool,
     source: &'static str,
     loaded_at: Option<String>,
+    #[serde(skip)]
+    loaded: Option<DateTime<FixedOffset>>,
     /// "lengkap", "parsial", "belum tersedia", atau "gagal dibaca".
     status: &'static str,
     coverage: Option<String>,
@@ -237,6 +239,8 @@ fn build(
         rows.sort_by_key(|row| std::cmp::Reverse(row.metrics.revenue_idr));
         Some(rows)
     });
+    // Pemuatan paling lama membatasi kesegaran seluruh periode.
+    let loaded = selected.as_ref().and_then(|days| days.iter().map(|day| day.loaded).min());
     let sold = totals.map(|total| total[1] as f64 / range.dates().count() as f64);
     let today = now.with_timezone(&WITA).date_naive();
     let complete = range.end < today
@@ -247,11 +251,8 @@ fn build(
         period_end: range.end,
         synthetic,
         source: if synthetic { "Fixture sintetis" } else { "VHP via Supabase" },
-        // Pemuatan paling lama membatasi kesegaran seluruh periode.
-        loaded_at: selected
-            .as_ref()
-            .and_then(|days| days.iter().map(|day| day.loaded).min())
-            .map(|at| at.with_timezone(&WITA).format("%Y-%m-%d %H:%M:%S WITA").to_string()),
+        loaded,
+        loaded_at: loaded.map(|at| at.with_timezone(&WITA).format("%Y-%m-%d %H:%M:%S WITA").to_string()),
         status: match (failed, totals.is_some(), complete) {
             (true, ..) => "gagal dibaca",
             (_, false, _) => "belum tersedia",
@@ -290,6 +291,44 @@ fn build(
 }
 
 impl SalesReport {
+    pub(crate) fn failed(&self) -> bool {
+        self.status == "gagal dibaca" || self.channels_failed
+    }
+
+    pub(crate) fn status(&self) -> &'static str {
+        self.status
+    }
+
+    pub(crate) fn source(&self) -> &'static str {
+        self.source
+    }
+
+    pub(crate) fn loaded(&self) -> Option<DateTime<FixedOffset>> {
+        self.loaded
+    }
+
+    /// Booking, room nights, revenue, dan ADR.
+    pub(crate) fn figures(&self) -> Option<(u64, u64, u64, Option<f64>)> {
+        let total = self.totals.as_ref()?;
+        let adr = total.adr_idr.as_deref().and_then(|adr| adr.parse().ok());
+        Some((total.bookings, total.room_nights, total.revenue_idr, adr))
+    }
+
+    /// Target room nights per hari dan capaiannya dalam persen.
+    pub(crate) fn target(&self) -> (f64, u64) {
+        self.fill
+            .iter()
+            .find(|row| row.property == self.property)
+            .map_or((0.0, 0), |row| (row.need, row.percent.unwrap_or_default()))
+    }
+
+    pub(crate) fn shares(&self) -> impl Iterator<Item = (&str, f64)> {
+        self.channels
+            .iter()
+            .flatten()
+            .filter_map(|row| Some((row.label.as_str(), row.share?)))
+    }
+
     /// Angka yang tampil di panel, termasuk ADR yang dibulatkan, untuk penjaga pesan ke Luna.
     pub(crate) fn shown(&self) -> Option<String> {
         self.totals.as_ref()?;

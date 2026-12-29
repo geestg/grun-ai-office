@@ -1,0 +1,1160 @@
+//! Briefing harian Koordinator. Satu versi tersimpan per tanggal bisnis WITA menjadi sumber untuk
+//! bubble, pesan percakapan, Morning Board, dan panel rincian. Tidak ada penjadwal: versi dibuat saat
+//! kantor pertama dibuka pada tanggal itu, atau lewat `--briefing-daily` yang memakai jalur yang sama.
+
+use crate::{
+    consent::Source,
+    google_hotels,
+    hermes::{self, Room},
+    sales_blocks::{self, Blocks},
+    sales_production::WITA,
+    sales_scope::{DateRange, Property},
+    sources::{self, Sources},
+};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate, Utc};
+use fs2::FileExt;
+use grun_ai_office::linkedin_report::PAGES;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fmt::Write as _,
+    fs::{self, File, OpenOptions},
+    io::Write as _,
+    path::PathBuf,
+    sync::Mutex,
+    time::Instant,
+};
+
+/// Perubahan mingguan di bawah batas ini tidak dianggap sinyal media sosial.
+const SOCIAL_SIGNAL: f64 = 20.0;
+/// Pembacaan yang gagal dicoba lagi saat kantor dibuka setelah jeda ini.
+const RETRY_MINUTES: i64 = 2;
+const KEEP_DAYS: u64 = 14;
+const MONTHS: [&str; 12] = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
+    "Oktober", "November", "Desember",
+];
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Topic {
+    Penjualan,
+    Yielding,
+    Tamu,
+    Sosial,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Figure {
+    label: String,
+    value: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Item {
+    topic: Topic,
+    title: String,
+    /// Kalimat pendek untuk bubble.
+    headline: String,
+    finding: String,
+    action: Option<String>,
+    /// Hanya terisi bila sumbernya mencatat pemilik tindakan.
+    owner: Option<String>,
+    property: String,
+    /// Dasar tanggal, misalnya "tanggal booking" atau "tanggal inap".
+    basis: String,
+    period_start: NaiveDate,
+    period_end: NaiveDate,
+    source: String,
+    /// "dimuat" untuk waktu pemuatan sumber, "diambil" untuk waktu kita membacanya.
+    time_label: String,
+    source_time: Option<String>,
+    completeness: String,
+    /// Umur data dalam hari bila sudah usang untuk tanggal bisnis ini.
+    stale_days: Option<i64>,
+    figures: Vec<Figure>,
+    note: Option<String>,
+    link: String,
+    sources: Vec<Source>,
+    /// Nol berarti dipantau saja dan tidak masuk prioritas.
+    weight: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Gap {
+    title: String,
+    reason: String,
+    /// Terisi bila sumbernya ada tetapi gagal dibaca, dengan temuan yang terpengaruh.
+    failed: Option<Topic>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Briefing {
+    pub id: String,
+    pub date: NaiveDate,
+    pub revision: u32,
+    pub created_at: DateTime<FixedOffset>,
+    pub synthetic: bool,
+    pub headline: String,
+    /// Pesan percakapan dalam Markdown.
+    pub text: String,
+    pub items: Vec<Item>,
+    pub gaps: Vec<Gap>,
+}
+
+/// Briefing beserta laporan lengkap yang menjadi dasarnya, supaya panel membaca versi yang sama.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Stored {
+    pub briefing: Briefing,
+    pub sales: Option<Value>,
+    pub linkedin: Option<Value>,
+    pub checked_at: DateTime<FixedOffset>,
+    /// Pemeriksaan terakhir tidak berhasil membaca semua sumber.
+    pub refresh_failed: bool,
+}
+
+#[derive(Default)]
+pub struct Collected {
+    items: Vec<Item>,
+    gaps: Vec<Gap>,
+    synthetic: bool,
+    sales: Option<Value>,
+    linkedin: Option<Value>,
+}
+
+fn day(date: NaiveDate) -> String {
+    format!("{} {} {}", date.day(), MONTHS[date.month0() as usize], date.year())
+}
+
+fn span(start: NaiveDate, end: NaiveDate) -> String {
+    if start == end { day(end) } else { format!("{} sampai {}", day(start), day(end)) }
+}
+
+fn moment(at: DateTime<FixedOffset>) -> String {
+    let at = at.with_timezone(&WITA);
+    format!("{} {} WITA", day(at.date_naive()), at.format("%H:%M"))
+}
+
+/// Pemisah ribuan titik dan desimal koma, sama dengan tampilan panel.
+fn number(value: f64) -> String {
+    let (whole, fraction) = (value.trunc() as u64, ((value.fract() * 10.0).round() as u64) % 10);
+    let digits = whole.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(digit);
+    }
+    if fraction > 0 {
+        write!(out, ",{fraction}").unwrap();
+    }
+    out
+}
+
+fn rupiah(value: f64) -> String {
+    format!("Rp{}", number(value.round()))
+}
+
+fn figure(label: &str, value: impl Into<String>) -> Figure {
+    Figure { label: label.into(), value: value.into() }
+}
+
+fn gap(title: &str, reason: &str) -> Gap {
+    Gap { title: title.into(), reason: reason.into(), failed: None }
+}
+
+fn failure(title: &str, source: &str, topic: Topic) -> Gap {
+    Gap { title: title.into(), reason: format!("{source} gagal dibaca."), failed: Some(topic) }
+}
+
+impl Item {
+    fn status(&self) -> String {
+        match self.stale_days {
+            Some(days) => format!("{}, usang {days} hari", self.completeness),
+            None => self.completeness.clone(),
+        }
+    }
+
+    fn evidence(&self) -> String {
+        let time = self.source_time.as_deref().unwrap_or("waktu belum tersedia");
+        format!(
+            "{} · {} {} · {}, {} {time} · {}",
+            self.property,
+            self.basis,
+            span(self.period_start, self.period_end),
+            self.source,
+            self.time_label,
+            self.status()
+        )
+    }
+
+    /// Bukti ringkas untuk pesan. Tahun dan rinciannya ada di Morning Board.
+    fn brief_evidence(&self) -> String {
+        let short = |text: String| {
+            MONTHS.iter().fold(text, |text, month| text.replace(month, &month[..3]))
+        };
+        let period = span(self.period_start, self.period_end);
+        let time = self.source_time.clone().unwrap_or_else(|| "waktu belum tersedia".into());
+        short(format!(
+            "{} {period} · {}, {} {time} · {}",
+            self.basis, self.source, self.time_label, self.status()
+        ))
+        .replace(&format!(" {}", self.period_end.year()), "")
+    }
+
+    /// Isi yang menentukan apakah sebuah versi benar-benar baru. Waktu pengambilan kita tidak ikut.
+    fn content(&self) -> Self {
+        let mut item = self.clone();
+        if item.time_label == "diambil" {
+            item.source_time = None;
+        }
+        item
+    }
+}
+
+impl Collected {
+    /// Membaca sumber yang diizinkan. Panggil dari thread blocking.
+    pub fn read(sources: &Sources, date: NaiveDate, now: DateTime<FixedOffset>) -> Self {
+        let mut found = Self { synthetic: hermes::fixture_enabled(), ..Self::default() };
+        // Penjualan dan LinkedIn sama-sama menunggu jaringan, jadi dibaca bersamaan.
+        let mut social = Self { synthetic: found.synthetic, ..Self::default() };
+        std::thread::scope(|scope| {
+            scope.spawn(|| social.social(now));
+            found.sales(sources, date, now);
+        });
+        found.prices(sources, date);
+        found.guests(date);
+        found.gaps.push(gap("Prioritas B2B", "Sales CRM belum terhubung dan belum punya izin baca."));
+        found.items.append(&mut social.items);
+        found.gaps.append(&mut social.gaps);
+        found.linkedin = social.linkedin;
+        found.items.sort_by_key(|item| std::cmp::Reverse(item.weight));
+        found
+    }
+
+    fn sales(&mut self, sources: &Sources, date: NaiveDate, now: DateTime<FixedOffset>) {
+        const TITLE: &str = "Pick Up dan penjualan";
+        let Some(source) = sources.sales.as_deref() else {
+            self.gaps.push(gap(TITLE, "Sumber VHP belum dikonfigurasi."));
+            return;
+        };
+        let property = Property::Uluwatu;
+        let booked = source.latest_booking_date(date);
+        let report = sales_blocks::read(Some(source), property, DateRange::day(booked), now, Blocks::ALL);
+        self.sales = serde_json::to_value(&report).ok();
+        let Some((bookings, nights, revenue, adr)) = report.figures() else {
+            self.gaps.push(if report.failed() {
+                failure(TITLE, "Supabase", Topic::Penjualan)
+            } else {
+                gap(TITLE, "Produksi belum tersedia pada cakupan yang diizinkan.")
+            });
+            return;
+        };
+        if report.failed() {
+            self.gaps.push(failure("Rincian kanal penjualan", "Supabase", Topic::Penjualan));
+        }
+        let (need, percent) = report.target();
+        let short = (need - nights as f64).max(0.0);
+        let age = (date - booked).num_days();
+        let stale_days = (age > 1).then_some(age);
+        let mut figures = vec![
+            figure("Booking", number(bookings as f64)),
+            figure("Room nights", number(nights as f64)),
+            figure("Revenue booked", rupiah(revenue as f64)),
+            figure("ADR", adr.map_or_else(|| "tidak ada".into(), rupiah)),
+            figure("Target room nights per hari", number(need)),
+            figure("Capaian target", format!("{percent}%")),
+        ];
+        figures.extend(report.shares().map(|(label, share)| {
+            figure(&format!("Porsi revenue {label}"), format!("{}%", number(share)))
+        }));
+        let zero = if nights == 0 && bookings == 0 { " Angka nol ini terkonfirmasi sumber." } else { "" };
+        self.items.push(Item {
+            topic: Topic::Penjualan,
+            title: "Penjualan Uluwatu".into(),
+            headline: format!(
+                "Uluwatu menjual {} room nights pada {}, {percent}% dari target harian.",
+                number(nights as f64),
+                day(booked)
+            ),
+            finding: format!(
+                "Uluwatu menjual {} room nights dari {} booking pada {}, {percent}% dari target harian {}.{zero}",
+                number(nights as f64),
+                number(bookings as f64),
+                day(booked),
+                number(need)
+            ),
+            action: if stale_days.is_some() {
+                Some("Pastikan dulu produksi tanggal terbaru; izin baca VHP berhenti di tanggal itu.".into())
+            } else {
+                (percent < 100).then(|| format!("Tutup selisih {} room nights per hari.", number(short)))
+            },
+            owner: None,
+            property: property.label().into(),
+            basis: "tanggal booking".into(),
+            period_start: booked,
+            period_end: booked,
+            source: report.source().into(),
+            time_label: "dimuat".into(),
+            source_time: report.loaded().map(moment),
+            completeness: report.status().into(),
+            stale_days,
+            figures,
+            note: Some("Target memakai 67 kamar dari acuan Sales Production. Acuan Yielding memakai 66 dan Guest Happiness 65, jadi capaian dapat bergeser sekitar dua poin.".into()),
+            link: "reporting-desk/sales-production".into(),
+            sources: vec![Source::Vhp],
+            weight: if percent < 100 { 100 } else { 10 } - if stale_days.is_some() { 15 } else { 0 },
+        });
+    }
+
+    fn prices(&mut self, sources: &Sources, date: NaiveDate) {
+        const TITLE: &str = "Yielding";
+        let points = sources
+            .hotels
+            .as_deref()
+            .and_then(|directory| google_hotels::captured(directory, "Uluwatu", date).ok())
+            .and_then(|report| price_item(&report, date));
+        match points {
+            Some(item) => self.items.push(item),
+            None => self.gaps.push(gap(TITLE, "Belum ada harga tampil untuk inap malam ini.")),
+        }
+        self.gaps.push(gap(
+            "Pace dan on the books",
+            "View tanggal inap belum tersedia, jadi pace dan pickup yang dibutuhkan belum dapat dihitung.",
+        ));
+    }
+
+    fn guests(&mut self, date: NaiveDate) {
+        const TITLE: &str = "Guest Happiness";
+        let item = hermes::fixture_enabled()
+            .then(|| Room::Operations.chat_fixture().ok())
+            .flatten()
+            .and_then(|report| guest_item(&report, date));
+        match item {
+            Some(item) => self.items.push(item),
+            None => self.gaps.push(gap(TITLE, hermes::OPERATIONS_UNAVAILABLE)),
+        }
+    }
+
+    fn social(&mut self, now: DateTime<FixedOffset>) {
+        const TITLE: &str = "Social Media";
+        if self.synthetic || grun_ai_office::linkedin::api_key().is_none() {
+            self.gaps.push(gap(TITLE, "Sumber LinkedIn belum terhubung."));
+            return;
+        }
+        let week = sources::linkedin_week(now.with_timezone(&Utc));
+        let before = DateRange { start: week.start - Days::new(7), end: week.start - Days::new(1) };
+        let read = |range| sources::linkedin_snapshot(range).or_else(|_| sources::linkedin_snapshot(range));
+        // Pekan ini dibaca terakhir supaya panel memakai salinan yang sama.
+        let previous = read(before);
+        if previous.is_err() {
+            self.gaps.push(failure("Pembanding LinkedIn", "Windsor.ai", Topic::Sosial));
+        }
+        match read(week) {
+            Ok(snapshot) => {
+                match social_item(&snapshot, previous.as_ref().ok(), week) {
+                    Some(item) => self.items.push(item),
+                    None => self.gaps.push(gap(TITLE, "Data LinkedIn pekan ini tidak lengkap.")),
+                }
+                self.linkedin = Some(snapshot);
+            }
+            Err(error) => {
+                eprintln!("LinkedIn: {error}");
+                self.gaps.retain(|gap| gap.failed.is_none());
+                self.gaps.push(failure(TITLE, "Windsor.ai", Topic::Sosial));
+            }
+        }
+    }
+
+    fn failed(&self) -> bool {
+        self.gaps.iter().any(|gap| gap.failed.is_some())
+    }
+
+    /// Temuan yang kali ini gagal dibaca memakai hasil versi hari ini yang sudah ada.
+    fn carry(&mut self, current: &Stored) {
+        for topic in [Topic::Penjualan, Topic::Sosial] {
+            let broken = self.gaps.iter().any(|gap| gap.failed == Some(topic));
+            let known = current.briefing.gaps.iter().any(|gap| gap.failed == Some(topic));
+            let Some(item) = current.briefing.items.iter().find(|item| item.topic == topic) else {
+                continue;
+            };
+            if !broken || (known && self.items.iter().any(|item| item.topic == topic)) {
+                continue;
+            }
+            self.items.retain(|item| item.topic != topic);
+            self.items.push(item.clone());
+            self.gaps.retain(|gap| gap.failed != Some(topic));
+            self.gaps.extend(current.briefing.gaps.iter().filter(|gap| gap.failed == Some(topic)).cloned());
+            match topic {
+                Topic::Penjualan => self.sales.clone_from(&current.sales),
+                _ => self.linkedin.clone_from(&current.linkedin),
+            }
+        }
+        self.items.sort_by_key(|item| std::cmp::Reverse(item.weight));
+    }
+
+    fn content(&self) -> (Vec<Item>, &[Gap]) {
+        (self.items.iter().map(Item::content).collect(), &self.gaps)
+    }
+
+    fn into_stored(self, date: NaiveDate, revision: u32, now: DateTime<FixedOffset>) -> Stored {
+        let id = format!("{date}.{revision}");
+        let headline = self
+            .items
+            .iter()
+            .find(|item| item.weight > 0)
+            .map_or_else(|| "Belum ada data yang dapat dijadikan prioritas hari ini.".into(), |item| item.headline.clone());
+        let mut briefing = Briefing {
+            id,
+            date,
+            revision,
+            created_at: now,
+            synthetic: self.synthetic,
+            headline,
+            text: String::new(),
+            items: self.items,
+            gaps: self.gaps,
+        };
+        briefing.text = briefing.message();
+        Stored {
+            briefing,
+            sales: self.sales,
+            linkedin: self.linkedin,
+            checked_at: now,
+            refresh_failed: false,
+        }
+    }
+}
+
+fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
+    let offers = report["offers"].as_array()?;
+    let official = offers.iter().find(|offer| offer["official"] == true)?["amount"].as_f64()?;
+    let compared: Vec<_> = offers
+        .iter()
+        .filter_map(|offer| {
+            let status = offer["comparison"]["status"].as_str()?;
+            Some((offer["seller"].as_str()?, offer["amount"].as_f64()?, status))
+        })
+        .collect();
+    let lowest = compared.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let under = compared.iter().filter(|offer| offer.2 == "Undercut").count();
+    let checked = DateTime::parse_from_rfc3339(report["checked_at_wita"].as_str()?).ok()?;
+    let age = (date - checked.with_timezone(&WITA).date_naive()).num_days();
+    let stale_days = (age > 0).then_some(age);
+    Some(Item {
+        topic: Topic::Yielding,
+        title: "Harga tampil Uluwatu".into(),
+        headline: format!("{under} dari {} penawaran Uluwatu malam ini tampil di bawah Situs Resmi.", compared.len()),
+        finding: format!(
+            "{under} dari {} penawaran untuk inap {} tampil lebih dari 2% di bawah Situs Resmi. Terendah {} {}, Situs Resmi {}.",
+            compared.len(),
+            day(date),
+            lowest.0,
+            rupiah(lowest.1),
+            rupiah(official)
+        ),
+        action: if stale_days.is_some() {
+            Some("Ambil ulang harga sebelum mengubah rate.".into())
+        } else {
+            (under > 0).then(|| format!("Cocokkan harga {} dengan booking engine.", lowest.0))
+        },
+        owner: None,
+        property: Property::Uluwatu.label().into(),
+        basis: "tanggal inap".into(),
+        period_start: date,
+        period_end: date,
+        source: "Google Hotels".into(),
+        time_label: "diambil".into(),
+        source_time: Some(moment(checked)),
+        completeness: "lengkap".into(),
+        stale_days,
+        figures: vec![
+            figure("Penawaran dibandingkan", compared.len().to_string()),
+            figure("Di bawah Situs Resmi lebih dari 2%", under.to_string()),
+            figure(&format!("Terendah, {}", lowest.0), rupiah(lowest.1)),
+            figure("Situs Resmi", rupiah(official)),
+        ],
+        note: None,
+        link: "rate-parity".into(),
+        sources: vec![Source::GoogleHotels],
+        weight: if under == 0 { 0 } else if stale_days.is_some() { 75 } else { 90 },
+    })
+}
+
+fn guest_item(report: &Value, date: NaiveDate) -> Option<Item> {
+    let business: NaiveDate = report["business_date"].as_str()?.parse().ok()?;
+    let cases = report["cases"].as_array()?;
+    let unhappy = cases
+        .iter()
+        .filter(|case| case["in_house"] == true && case["derived"]["band"] == "unhappy")
+        .count();
+    let first = report["derived"]["priority"].get(0)?;
+    let case = cases.iter().find(|case| case["id"] == *first)?;
+    let (id, room, category) =
+        (case["id"].as_str()?, case["room_code"].as_str()?, case["category"].as_str()?);
+    let age = (date - business).num_days();
+    let stale_days = (age > 0).then_some(age);
+    let action = case["derived"]["escalation"].get(0).and_then(Value::as_str);
+    Some(Item {
+        topic: Topic::Tamu,
+        title: "Guest Happiness Uluwatu".into(),
+        headline: format!("{unhappy} tamu in-house perlu dipulihkan, mulai dari kamar {room}."),
+        finding: format!("{unhappy} tamu in-house berstatus unhappy. Urutan pertama {id}, kamar {room}: {category}."),
+        action: action.map(|step| format!("Eskalasi [USULAN]: {step}.")),
+        owner: case["senior_owner"].as_str().map(str::to_owned),
+        property: report["property"].as_str().unwrap_or("GRÜN Uluwatu").into(),
+        basis: "tanggal bisnis".into(),
+        period_start: business,
+        period_end: business,
+        source: report["source"].as_str().unwrap_or("Operations").into(),
+        time_label: "dibaca".into(),
+        source_time: report["read_at"]
+            .as_str()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+            .map(moment),
+        completeness: "aturan masih usulan".into(),
+        stale_days,
+        figures: vec![
+            figure("Tamu in-house unhappy", unhappy.to_string()),
+            figure("Kasus dalam prioritas", report["derived"]["priority"].as_array()?.len().to_string()),
+        ],
+        note: None,
+        link: "operations-desk".into(),
+        sources: vec![Source::Operations],
+        weight: if unhappy == 0 { 0 } else if stale_days.is_some() { 65 } else { 80 },
+    })
+}
+
+fn social_item(snapshot: &Value, previous: Option<&Value>, week: DateRange) -> Option<Item> {
+    let total = |snapshot: &Value, id: &str| {
+        snapshot["accounts"].as_array()?.iter().find(|account| account["account_id"] == *id)?
+            ["total_impressions"]
+            .as_u64()
+    };
+    let mut figures = Vec::new();
+    let mut changes = Vec::new();
+    for (id, name, slug) in PAGES {
+        let now = total(snapshot, id)?;
+        figures.push(figure(&format!("Tayangan {name}, 7 hari"), number(now as f64)));
+        if let Some(before) = previous.and_then(|snapshot| total(snapshot, id)).filter(|n| *n > 0) {
+            figures.push(figure(&format!("Tayangan {name}, 7 hari sebelumnya"), number(before as f64)));
+            changes.push((name, slug, now, before, (now as f64 / before as f64 - 1.0) * 100.0));
+        }
+    }
+    let largest = changes.iter().max_by(|a, b| a.4.abs().total_cmp(&b.4.abs()));
+    let retrieved = DateTime::parse_from_rfc3339(snapshot["retrieved_at_utc"].as_str()?).ok()?;
+    let (finding, slug, signal) = match largest {
+        Some((name, slug, now, before, change)) => {
+            let direction = if *change < 0.0 { "turun" } else { "naik" };
+            (
+                format!(
+                    "Tayangan organik LinkedIn {name} {direction} {:.0}% menjadi {}, dari {} pada 7 hari sebelumnya.",
+                    change.abs(), number(*now as f64), number(*before as f64)
+                ),
+                *slug,
+                change.abs() >= SOCIAL_SIGNAL,
+            )
+        }
+        None => ("Pembanding pekan sebelumnya belum tersedia untuk LinkedIn.".into(), PAGES[0].2, false),
+    };
+    Some(Item {
+        topic: Topic::Sosial,
+        title: "LinkedIn organik".into(),
+        headline: finding.clone(),
+        finding,
+        action: signal.then(|| "Bandingkan jumlah dan jenis post kedua pekan sebelum menyimpulkan penyebabnya.".into()),
+        owner: None,
+        property: PAGES.map(|page| page.1).join(" dan "),
+        basis: "tanggal UTC".into(),
+        period_start: week.start,
+        period_end: week.end,
+        source: "Windsor.ai".into(),
+        time_label: "diambil".into(),
+        source_time: Some(moment(retrieved)),
+        completeness: "lengkap".into(),
+        stale_days: None,
+        figures,
+        note: None,
+        link: format!("social-media/linkedin/{slug}"),
+        sources: vec![Source::Linkedin],
+        weight: if signal { 40 } else { 0 },
+    })
+}
+
+impl Briefing {
+    fn message(&self) -> String {
+        let mut out = String::new();
+        let label = if self.synthetic { " (simulasi, data contoh)" } else { "" };
+        writeln!(out, "**Briefing {}{label}**\n", day(self.date)).unwrap();
+        let priorities: Vec<_> = self.items.iter().filter(|item| item.weight > 0).collect();
+        if priorities.is_empty() {
+            writeln!(out, "{}\n", self.headline).unwrap();
+        } else {
+            for (index, item) in priorities.iter().enumerate() {
+                let action = item.action.as_ref().map_or(String::new(), |action| format!(" {action}"));
+                let owner = item.owner.as_ref().map_or(String::new(), |owner| format!(" Pemilik: {owner}."));
+                writeln!(out, "**{}. {}**\n\n{}{action}{owner}\n\n*{}*\n", index + 1, item.title, item.finding, item.brief_evidence())
+                    .unwrap();
+            }
+        }
+        let (broken, missing): (Vec<_>, Vec<_>) =
+            self.gaps.iter().partition(|gap| gap.failed.is_some());
+        for (label, gaps) in [("Gagal dibaca, akan dicoba lagi", broken), ("Data belum tersedia", missing)] {
+            if !gaps.is_empty() {
+                let titles: Vec<_> = gaps.iter().map(|gap| gap.title.as_str()).collect();
+                writeln!(out, "{label}: {}.\n", titles.join(", ")).unwrap();
+            }
+        }
+        let updated = if self.revision > 1 { "diperbarui" } else { "dibuat" };
+        write!(out, "Versi {} · {updated} {}", self.id, moment(self.created_at)).unwrap();
+        out
+    }
+
+    pub fn sources(&self) -> Vec<Source> {
+        let mut sources = Vec::new();
+        for item in &self.items {
+            crate::consent::add(&mut sources, &item.sources);
+        }
+        sources
+    }
+
+    fn has_failure(&self) -> bool {
+        self.gaps.iter().any(|gap| gap.failed.is_some())
+    }
+
+    /// Jawaban untuk pertanyaan tentang angka briefing, dengan konteks versi yang sedang dibahas.
+    /// `None` berarti permintaan itu bukan tentang briefing dan mengikuti jalur biasa.
+    pub fn answer(&self, latest: &Self, request: &str) -> Option<(String, Vec<Source>)> {
+        /// Permintaan membuat sesuatu atau meminta nasihat.
+        const TASKS: [&str; 24] = [
+            "buat", "buatkan", "membuat", "susun", "menyusun", "tulis", "tuliskan", "kirim", "kirimkan",
+            "delegasikan", "tugaskan", "terbitkan", "jadwalkan", "terjemahkan", "caption", "draf",
+            "strategi", "cara", "saran", "ide", "idenya", "tips", "bandingkan", "rencana",
+        ];
+        /// Metrik dan cakupan yang tidak ada di briefing.
+        const OTHER: [&str; 20] = [
+            "engagement", "instagram", "tiktok", "facebook", "pinterest", "followers", "pengikut",
+            "iklan", "ads", "okupansi", "occupancy", "otb", "pace", "village", "bukit", "retreat",
+            "kompetitor", "peringkat", "rank", "ulasan",
+        ];
+        const DATA: [&str; 10] = [
+            "berapa", "sumber", "sumbernya", "kenapa", "mengapa", "penyebab", "penyebabnya", "rincian",
+            "rinci", "jelaskan",
+        ];
+        let lower = request.to_lowercase();
+        let words: Vec<_> =
+            lower.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+        let has = |terms: &[&str]| words.iter().any(|word| terms.contains(word));
+        if lower.starts_with('/') || has(&TASKS) || has(&OTHER) {
+            return None;
+        }
+        let named = has(&["briefing"]);
+        let figures = sources::figures(request);
+        // Angka satu digit terlalu umum untuk menunjuk satu temuan.
+        let quoted = |item: &Item| {
+            item.figures
+                .iter()
+                .flat_map(|figure| sources::figures(&figure.value))
+                .any(|value| value.len() > 1 && figures.contains(&value))
+        };
+        let topical = |item: &Item| {
+            has(match item.topic {
+                Topic::Penjualan => &["penjualan", "pickup", "booking", "nights", "revenue", "adr", "target", "capaian", "kanal", "terjual"],
+                Topic::Yielding => &["harga", "undercut", "paritas", "parity", "penawaran"],
+                Topic::Tamu => &["tamu", "guest", "happiness", "unhappy", "insiden"],
+                Topic::Sosial => &["linkedin", "tayangan"],
+            })
+        };
+        let asks = lower.trim_end().ends_with('?') || has(&DATA);
+        let scoped = |item: &Item| {
+            Property::mentioned(&words).all(|property| item.property.contains(property.label()))
+                && same_period(&words, named, item, self.date)
+        };
+        let mut items: Vec<_> = self
+            .items
+            .iter()
+            .filter(|item| scoped(item) && ((asks && quoted(item)) || (has(&DATA) && topical(item))))
+            .collect();
+        // "Apa isi briefing hari ini?" tanpa topik membaca seluruh prioritas.
+        if items.is_empty() && named && asks && !self.items.iter().any(|item| topical(item)) {
+            items = self.items.iter().filter(|item| item.weight > 0 && scoped(item)).collect();
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let label = if self.synthetic { " Data contoh, bukan hasil live." } else { "" };
+        let mut out = format!("Mengacu briefing {}, versi {}.{label}\n", day(self.date), self.id);
+        let mut used = Vec::new();
+        for item in &items {
+            crate::consent::add(&mut used, &item.sources);
+            writeln!(out, "\n### {}\n\n{}\n\n{}.\n", item.title, item.finding, item.evidence()).unwrap();
+            for figure in &item.figures {
+                writeln!(out, "- {}: {}", figure.label, figure.value).unwrap();
+            }
+            if let Some(note) = &item.note {
+                writeln!(out, "\n{note}").unwrap();
+            }
+            let newer = latest.items.iter().find(|other| other.topic == item.topic);
+            if let Some(newer) = newer.filter(|other| latest.id != self.id && other.content() != item.content()) {
+                writeln!(out, "\nVersi {} sudah lebih baru: {} ({})", latest.id, newer.finding, newer.evidence()).unwrap();
+            }
+        }
+        if has(&["kenapa", "mengapa", "penyebab", "penyebabnya"]) {
+            out.push_str("\nSumber ini tidak mencatat penyebabnya.\n");
+        }
+        Some((out.trim_end().to_owned(), used))
+    }
+}
+
+/// Periode yang disebut harus sama dengan periode temuan. Kata waktu yang tidak dikenali ditolak,
+/// supaya pertanyaan tentang hari lain dijawab dari sumbernya.
+fn same_period(words: &[&str], named: bool, item: &Item, today: NaiveDate) -> bool {
+    let today_named = words.windows(2).any(|pair| pair == ["hari", "ini"]);
+    if named && today_named {
+        return true;
+    }
+    match DateRange::mentioned(words, today) {
+        Some(Ok(range)) => (range.start, range.end) == (item.period_start, item.period_end),
+        Some(Err(_)) => false,
+        None => {
+            let month = words.iter().position(|word| MONTHS.iter().any(|month| month.eq_ignore_ascii_case(word)));
+            match month {
+                Some(at) => {
+                    let day = at.checked_sub(1).and_then(|before| words[before].parse::<u32>().ok());
+                    let name = MONTHS[item.period_end.month0() as usize];
+                    day == Some(item.period_end.day())
+                        && item.period_start == item.period_end
+                        && name.eq_ignore_ascii_case(words[at])
+                }
+                None => !words.iter().any(|word| {
+                    matches!(*word, "hari" | "besok" | "lusa" | "kemarin" | "minggu" | "pekan" | "bulan" | "tahun" | "malam" | "nanti")
+                }),
+            }
+        }
+    }
+}
+
+pub struct Briefings {
+    directory: PathBuf,
+    /// Versi tersimpan tidak berubah, jadi cukup dibaca sekali dari disk.
+    kept: Mutex<HashMap<(NaiveDate, u32), Stored>>,
+    finished: Mutex<Option<Instant>>,
+}
+
+impl Briefings {
+    pub fn new(tasks: &std::path::Path) -> Self {
+        Self {
+            directory: tasks.join("briefings"),
+            kept: Mutex::default(),
+            finished: Mutex::default(),
+        }
+    }
+
+    /// Kunci berkas juga menahan `--briefing-daily` yang berjalan bersamaan dengan server.
+    fn lock(&self) -> Result<File> {
+        fs::create_dir_all(&self.directory)?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(self.directory.join(".lock"))?;
+        FileExt::lock_exclusive(&lock)?;
+        Ok(lock)
+    }
+
+    fn versions(&self) -> Result<Vec<(NaiveDate, u32)>> {
+        let mut found = Vec::new();
+        let files = match fs::read_dir(&self.directory) {
+            Ok(files) => files,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in files {
+            let name = entry?.file_name();
+            if let Some(version) = name.to_str().and_then(|name| parse_id(name.strip_suffix(".json")?)) {
+                found.push(version);
+            }
+        }
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    fn load(&self, version: (NaiveDate, u32)) -> Result<Stored> {
+        let mut kept = self.kept.lock().expect("mutex briefing");
+        if let Some(stored) = kept.get(&version) {
+            return Ok(stored.clone());
+        }
+        let path = self.directory.join(format!("{}.{}.json", version.0, version.1));
+        let stored: Stored =
+            serde_json::from_reader(File::open(path)?).context("Briefing tersimpan tidak valid.")?;
+        kept.insert(version, stored.clone());
+        Ok(stored)
+    }
+
+    pub fn get(&self, id: &str) -> Result<Option<Stored>> {
+        let Some(version) = parse_id(id).filter(|version| {
+            self.versions().is_ok_and(|versions| versions.contains(version))
+        }) else {
+            return Ok(None);
+        };
+        self.load(version).map(Some)
+    }
+
+    /// Semua versi yang masih mungkin ada di riwayat browser, dari yang terbaru. Berkas yang rusak
+    /// dilewati; teksnya tetap tidak dikenali, jadi tidak ikut dikirim ke Luna.
+    pub fn recent(&self) -> Result<Vec<Stored>> {
+        Ok(self.versions()?.into_iter().rev().filter_map(|version| self.readable(version)).collect())
+    }
+
+    fn readable(&self, version: (NaiveDate, u32)) -> Option<Stored> {
+        self.load(version)
+            .inspect_err(|error| eprintln!("Briefing {}.{}: {error:#}", version.0, version.1))
+            .ok()
+    }
+
+    fn save(&self, stored: &Stored) -> Result<()> {
+        let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
+        serde_json::to_writer(temporary.as_file_mut(), stored)?;
+        temporary.as_file_mut().flush()?;
+        temporary.as_file().sync_all()?;
+        temporary.persist(self.directory.join(format!("{}.json", stored.briefing.id)))?;
+        let mut kept = self.kept.lock().expect("mutex briefing");
+        kept.insert((stored.briefing.date, stored.briefing.revision), stored.clone());
+        for (date, revision) in self.versions()? {
+            if date + Days::new(KEEP_DAYS) < stored.briefing.date {
+                fs::remove_file(self.directory.join(format!("{date}.{revision}.json")))?;
+                kept.remove(&(date, revision));
+            }
+        }
+        Ok(())
+    }
+
+    /// Briefing tanggal bisnis ini. Sumber hanya dibaca bila briefingnya belum ada, atau saat
+    /// pembacaan sebelumnya gagal dan jedanya sudah lewat.
+    pub fn open(
+        &self,
+        now: DateTime<FixedOffset>,
+        collect: impl FnOnce(NaiveDate) -> Collected,
+    ) -> Result<Stored> {
+        self.produce(now, collect, |stored| {
+            stored.briefing.has_failure() && (now - stored.checked_at).num_minutes() >= RETRY_MINUTES
+        })
+    }
+
+    /// Membaca ulang sumber. Versi baru hanya terbit bila isinya berubah.
+    pub fn refresh(
+        &self,
+        now: DateTime<FixedOffset>,
+        collect: impl FnOnce(NaiveDate) -> Collected,
+    ) -> Result<Stored> {
+        self.produce(now, collect, |_| true)
+    }
+
+    fn produce(
+        &self,
+        now: DateTime<FixedOffset>,
+        collect: impl FnOnce(NaiveDate) -> Collected,
+        renew: impl FnOnce(&Stored) -> bool,
+    ) -> Result<Stored> {
+        let asked = Instant::now();
+        let _lock = self.lock()?;
+        let now = now.with_timezone(&WITA);
+        let date = now.date_naive();
+        let last = self.versions()?.into_iter().rev().find(|version| version.0 == date);
+        // Berkas hari ini yang rusak diperlakukan seperti belum ada, dengan nomor versi berikutnya.
+        let current = last.and_then(|version| self.readable(version));
+        // Permintaan lain mungkin sudah membaca sumber selama yang ini menunggu giliran.
+        let just_read = self.finished.lock().expect("mutex briefing").is_some_and(|at| at > asked);
+        if let Some(current) = &current
+            && (just_read || !renew(current))
+        {
+            return Ok(current.clone());
+        }
+        let mut found = collect(date);
+        let refresh_failed = found.failed();
+        if let Some(mut current) = current {
+            found.carry(&current);
+            let kept = &current.briefing;
+            if found.content() == (kept.items.iter().map(Item::content).collect(), kept.gaps.as_slice()) {
+                // Identitas dan teksnya tetap; hanya waktu pemeriksaan yang maju.
+                current.checked_at = now;
+                current.refresh_failed = refresh_failed;
+                self.save(&current)?;
+                *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
+                return Ok(current);
+            }
+        }
+        let mut stored = found.into_stored(date, last.map_or(1, |version| version.1 + 1), now);
+        stored.refresh_failed = refresh_failed;
+        self.save(&stored)?;
+        *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
+        Ok(stored)
+    }
+}
+
+fn parse_id(id: &str) -> Option<(NaiveDate, u32)> {
+    let (date, revision) = id.split_once('.')?;
+    let version = (date.parse().ok()?, revision.parse().ok().filter(|n| *n > 0)?);
+    (format!("{}.{}", version.0, version.1) == id).then_some(version)
+}
+
+pub fn ensure_id(id: &str) -> Result<()> {
+    ensure!(parse_id(id).is_some(), "ID briefing tidak valid.");
+    Ok(())
+}
+
+impl Stored {
+    pub fn public(&self) -> Value {
+        let mut public = json!(self.briefing);
+        public["refresh_failed"] = json!(self.refresh_failed);
+        public
+    }
+
+    /// Kalimat briefing. Potongannya di pesan pengguna diperlakukan sebagai data sumber.
+    pub fn phrases(&self) -> Vec<String> {
+        let mut phrases = Vec::new();
+        for item in &self.briefing.items {
+            phrases.push(item.headline.clone());
+            phrases.extend(item.finding.split(". ").map(str::to_owned));
+            for figure in &item.figures {
+                match figure.label.as_str() {
+                    "Room nights" => phrases.push(format!("{} room nights", figure.value)),
+                    "Booking" => phrases.push(format!("{} booking", figure.value)),
+                    _ if figure.value.starts_with("Rp") => phrases.push(figure.value.clone()),
+                    _ => {}
+                }
+            }
+        }
+        phrases
+    }
+
+    /// Angka di pesan dan panel sebagai butir, supaya salinannya dikenali penjaga pesan ke Luna.
+    pub fn guard(&self) -> String {
+        let mut out = String::new();
+        for figure in self.briefing.items.iter().flat_map(|item| &item.figures) {
+            writeln!(out, "- {}: {}", figure.label, figure.value).unwrap();
+        }
+        let sales = self.sales.iter().flat_map(|report| {
+            report["channels"].as_array().into_iter().flatten().chain([&report["totals"]])
+        });
+        for row in sales {
+            let revenue = row["revenue_idr"].as_u64().unwrap_or_default();
+            let adr = row["adr_idr"].as_str().and_then(|adr| adr.parse::<f64>().ok()).unwrap_or_default();
+            writeln!(out, "- Revenue: {revenue}\n- ADR: {adr:.2}\n- ADR: {:.0}", adr.round()).unwrap();
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn at(text: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(text).unwrap()
+    }
+
+    fn item(topic: Topic, nights: &str, weight: i32) -> Item {
+        let date = "2026-12-22".parse().unwrap();
+        Item {
+            topic,
+            title: "Penjualan Uluwatu".into(),
+            headline: format!("Uluwatu menjual {nights} room nights."),
+            finding: format!("Uluwatu menjual {nights} room nights, 58% dari target harian."),
+            action: Some("Tutup selisih.".into()),
+            owner: None,
+            property: "GRÜN Uluwatu".into(),
+            basis: "tanggal booking".into(),
+            period_start: date,
+            period_end: date,
+            source: "VHP via Supabase".into(),
+            time_label: "dimuat".into(),
+            source_time: Some("29 Desember 2026 18:57 WITA".into()),
+            completeness: "parsial".into(),
+            stale_days: Some(8),
+            figures: vec![figure("Room nights", nights), figure("Capaian target", "58%")],
+            note: None,
+            link: "reporting-desk/sales-production".into(),
+            sources: vec![Source::Vhp],
+            weight,
+        }
+    }
+
+    fn found(nights: &str) -> Collected {
+        Collected { items: vec![item(Topic::Penjualan, nights, 85)], ..Collected::default() }
+    }
+
+    fn broken() -> Collected {
+        Collected { gaps: vec![failure("Pick Up dan penjualan", "Supabase", Topic::Penjualan)], ..Collected::default() }
+    }
+
+    #[test]
+    fn one_version_per_wita_date_and_no_repeated_reads() {
+        let directory = tempfile::tempdir().unwrap();
+        let briefings = Briefings::new(directory.path());
+        let reads = Cell::new(0);
+        let collect = |nights: &'static str| {
+            let reads = &reads;
+            move |_: NaiveDate| {
+                reads.set(reads.get() + 1);
+                found(nights)
+            }
+        };
+        let first = briefings.open(at("2026-12-29T16:00:00Z"), collect("31")).unwrap().briefing;
+        assert_eq!((first.id.as_str(), first.date.to_string().as_str()), ("2026-12-30.1", "2026-12-30"));
+        for time in ["2026-12-29T16:01:00Z", "2026-12-30T15:59:59Z"] {
+            assert_eq!(briefings.open(at(time), collect("40")).unwrap().briefing.id, "2026-12-30.1");
+        }
+        assert_eq!(reads.get(), 1, "membuka ulang tidak membaca sumber lagi");
+
+        // Pembaruan tanpa perubahan isi tetap versi yang sama; perubahan isi menerbitkan versi baru.
+        assert_eq!(briefings.refresh(at("2026-12-30T01:00:00Z"), collect("31")).unwrap().briefing.id, "2026-12-30.1");
+        let second = briefings.refresh(at("2026-12-30T02:00:00Z"), collect("35")).unwrap().briefing;
+        assert_eq!(second.id, "2026-12-30.2");
+        assert!(second.text.contains("diperbarui 30 Desember 2026 10:00 WITA"), "{}", second.text);
+        // Sumber yang gagal sesaat tidak menghapus isi yang sudah ada, dan kegagalannya dilaporkan.
+        let kept = briefings.refresh(at("2026-12-30T03:00:00Z"), |_| broken()).unwrap();
+        assert_eq!((kept.briefing.id.as_str(), kept.refresh_failed), ("2026-12-30.2", true));
+        assert_eq!(kept.briefing.text, second.text, "teks satu versi tidak pernah berubah");
+
+        let next = briefings.open(at("2026-12-30T16:00:00Z"), collect("31")).unwrap().briefing;
+        assert_eq!(next.id, "2026-12-31.1");
+        assert!(briefings.get("2026-12-30.1").unwrap().is_some());
+        assert!(briefings.get("../rahasia").unwrap().is_none());
+        briefings.open(at("2027-02-01T00:00:00Z"), collect("31")).unwrap();
+        assert_eq!(briefings.versions().unwrap().len(), 1, "versi lama dibersihkan");
+    }
+
+    #[test]
+    fn a_failed_source_is_retried_after_a_pause() {
+        let directory = tempfile::tempdir().unwrap();
+        let briefings = Briefings::new(directory.path());
+        let first = briefings.open(at("2026-12-30T00:00:00Z"), |_| broken()).unwrap().briefing;
+        assert!(first.headline.contains("Belum ada data") && first.text.contains("Gagal dibaca, akan dicoba lagi: Pick Up dan penjualan."));
+        let soon = briefings.open(at("2026-12-30T00:01:00Z"), |_| panic!("belum waktunya")).unwrap();
+        assert_eq!(soon.briefing.id, first.id);
+        assert_eq!(briefings.open(at("2026-12-30T00:02:00Z"), |_| broken()).unwrap().briefing.id, first.id);
+        briefings.open(at("2026-12-30T00:03:00Z"), |_| panic!("jeda dihitung ulang")).unwrap();
+        assert_eq!(briefings.open(at("2026-12-30T00:05:00Z"), |_| found("34")).unwrap().briefing.id, "2026-12-30.2");
+    }
+
+    #[test]
+    fn a_later_failure_keeps_each_topic_that_was_already_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let briefings = Briefings::new(directory.path());
+        let social = |failed: bool| {
+            let mut found = found("34");
+            if failed {
+                found.gaps.push(failure("Social Media", "Windsor.ai", Topic::Sosial));
+            } else {
+                found.items.push(item(Topic::Sosial, "458", 40));
+            }
+            found
+        };
+        briefings.open(at("2026-12-30T00:00:00Z"), |_| social(true)).unwrap();
+        let both = briefings.open(at("2026-12-30T00:03:00Z"), |_| {
+            let mut found = broken();
+            found.items.push(item(Topic::Sosial, "458", 40));
+            found
+        });
+        let both = both.unwrap().briefing;
+        assert_eq!(both.id, "2026-12-30.2");
+        assert_eq!(both.items.iter().map(|item| item.topic).collect::<Vec<_>>(), [Topic::Penjualan, Topic::Sosial]);
+        assert!(both.gaps.is_empty());
+
+        // Berkas yang rusak tidak menghentikan briefing atau penjaga pesan ke Luna.
+        fs::write(directory.path().join("briefings/2026-12-30.2.json"), "{").unwrap();
+        let fresh = Briefings::new(directory.path());
+        assert_eq!(fresh.recent().unwrap().len(), 1);
+        assert_eq!(fresh.open(at("2026-12-30T01:00:00Z"), |_| social(false)).unwrap().briefing.id, "2026-12-30.3");
+    }
+
+    #[test]
+    fn follow_up_questions_keep_the_version_property_and_period() {
+        let now = at("2026-12-30T00:00:00Z");
+        let old = found("34").into_stored(now.date_naive(), 1, now).briefing;
+        let new = found("35").into_stored(now.date_naive(), 2, now).briefing;
+        let (text, sources) = old.answer(&old, "Kenapa cuma 58%?").unwrap();
+        for part in [
+            "versi 2026-12-30.1", "GRÜN Uluwatu · tanggal booking 22 Desember 2026", "- Room nights: 34",
+            "dimuat 29 Desember 2026 18:57 WITA", "parsial, usang 8 hari", "tidak mencatat penyebabnya",
+        ] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
+        assert_eq!(sources, [Source::Vhp]);
+        assert!(!text.contains("lebih baru"));
+        let (text, _) = old.answer(&new, "Berapa room nights Uluwatu 22 Desember 2026?").unwrap();
+        assert!(text.contains("- Room nights: 34") && text.contains("Versi 2026-12-30.2 sudah lebih baru"));
+        assert!(old.answer(&old, "Apa isi briefing hari ini?").is_some());
+        for kept in ["Sumbernya apa untuk 34 room nights?", "Berapa revenue di briefing?", "Berapa booking 22 Desember?"] {
+            assert!(old.answer(&old, kept).is_some(), "{kept}");
+        }
+        for other in [
+            "Berapa booking 20 Desember?",
+            "Berapa booking bulan ini?",
+            "Berapa booking minggu ini di Uluwatu?",
+            "Berapa booking besok?",
+            "Bandingkan booking Uluwatu dan Canggu, berapa selisihnya?",
+            "Berapa booking Uluwatu dan Canggu?",
+            "Berapa booking Family Village?",
+            "Di briefing, berapa booking Canggu kemarin?",
+            "Bagaimana cara membuat briefing untuk tim housekeeping?",
+            "Bisa buatkan caption promo harga kamar?",
+            "Bagaimana strategi menaikkan ADR tahun depan?",
+            "Berapa engagement rate Instagram?",
+            "Apa target booking untuk tim?",
+            "Berapa booking Canggu?",
+            "Berapa room nights Uluwatu 20 Desember 2026?",
+            "Tampilkan Pick Up Uluwatu untuk 20 sampai 22 Desember 2026, berapa totalnya?",
+            "Buat caption tentang booking kamar, apa idenya?",
+            "/tim Berapa target booking?",
+            "Bagaimana cara rapat yang baik?",
+            "Terima kasih",
+        ] {
+            assert!(old.answer(&old, other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn priorities_need_a_signal_and_say_when_data_is_stale() {
+        let snapshot = |a: u64, b: u64| json!({"retrieved_at_utc": "2026-12-30T01:00:00Z", "accounts": [
+            {"account_id": PAGES[0].0, "total_impressions": a}, {"account_id": PAGES[1].0, "total_impressions": b}]});
+        let week = DateRange { start: "2026-12-23".parse().unwrap(), end: "2026-12-29".parse().unwrap() };
+        let steady = social_item(&snapshot(100, 460), Some(&snapshot(97, 458)), week).unwrap();
+        assert_eq!(steady.weight, 0);
+        let drop = social_item(&snapshot(100, 200), Some(&snapshot(97, 400)), week).unwrap();
+        assert_eq!(drop.weight, 40);
+        assert!(drop.finding.contains("GRÜN Resorts turun 50% menjadi 200, dari 400"), "{}", drop.finding);
+        assert!(social_item(&json!({"retrieved_at_utc": "x"}), None, week).is_none());
+
+        let offer = |seller: &str, amount: f64, status: Option<&str>| json!({"seller": seller, "amount": amount,
+            "official": status.is_none(), "comparison": status.map(|status| json!({"status": status}))});
+        let report = json!({"checked_at_wita": "2026-12-22T13:00:00+08:00", "offers": [
+            offer("Hotel", 1_000_000.0, None), offer("Agoda", 900_000.0, Some("Undercut")), offer("Trip", 1_000_000.0, Some("Parity"))]});
+        let price = price_item(&report, "2026-12-30".parse().unwrap()).unwrap();
+        assert_eq!((price.stale_days, price.weight), (Some(8), 75));
+        assert!(price.finding.contains("1 dari 2 penawaran") && price.finding.contains("Agoda Rp900.000"));
+        assert!(price.status().contains("usang 8 hari"));
+
+        let stored = Collected { items: vec![price, steady], ..Collected::default() }
+            .into_stored("2026-12-30".parse().unwrap(), 1, at("2026-12-30T00:00:00Z"));
+        assert!(!stored.briefing.text.contains("LinkedIn"), "tanpa sinyal hanya dipantau di panel");
+        assert_eq!((number(53.6), number(12_345_678.0), number(12.0)), ("53,6".into(), "12.345.678".into(), "12".into()));
+    }
+
+    #[test]
+    fn guest_fixture_reports_priority_without_inventing_an_owner() {
+        let report: Value = serde_json::from_str(include_str!(
+            "../../rooms/operations-performance/fixtures/derived/lengkap.json"
+        ))
+        .unwrap();
+        let item = guest_item(&report, "2026-12-30".parse().unwrap()).unwrap();
+        assert!(item.finding.contains("GH-UL-001, kamar K-03"), "{}", item.finding);
+        assert!(item.owner.is_none() && item.stale_days.is_some());
+        assert_eq!(item.sources, [Source::Operations]);
+    }
+}

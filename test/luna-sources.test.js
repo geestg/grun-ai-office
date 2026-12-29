@@ -246,6 +246,50 @@ test('Mode nyata tanpa sumber tidak memakai angka fixture', async (t) => {
   assert.match((await operations.json()).error, /Data Operations belum tersedia/);
 });
 
+test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sampai ke Luna', async (t) => {
+  const { base, headers, calls, reads, state, directory } = await mocks(t, '');
+  const open = (path = '', options = {}) => fetch(`${base}/api/office/briefing${path}`, { headers, ...options });
+  assert.equal((await fetch(`${base}/api/office/briefing`)).status, 401);
+  const [first, again] = await Promise.all([open(), open()].map(async (response) => (await response).json()));
+  assert.equal(reads.length, 2, 'dua tab yang dibuka bersamaan membaca sumber sekali');
+  assert.deepEqual(again, first);
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  assert.deepEqual([first.id, first.date, first.synthetic], [`${today}.1`, today, true]);
+  const sample = JSON.parse(await readFile(new URL('./fixtures/briefing.json', import.meta.url)));
+  assert.deepEqual(Object.keys(sample).sort(), Object.keys(first).sort());
+  assert.deepEqual(Object.keys(sample.items[0]).sort(), Object.keys(first.items[0]).sort(), 'fixture tampilan mengikuti Rust');
+
+  // Satu angka lintas bubble, pesan, dan panel rincian dari versi yang sama.
+  const sales = first.items.find((item) => item.topic === 'penjualan');
+  const report = await (await fetch(`${base}/api/office/sales-production?briefing=${first.id}`, { headers })).json();
+  assert.equal(report.totals.room_nights, 17);
+  for (const text of [sales.headline, first.text]) assert.match(text, /17 room nights/);
+  assert.equal(sales.figures.find((figure) => figure.label === 'Room nights').value, '17');
+  assert.match(first.text, /simulasi, data contoh/);
+  assert.equal((await open('/2020-01-01.1')).status, 404);
+  assert.equal((await open('/..%2Fbukan')).status, 400);
+  assert.equal((await (await open('', { method: 'POST' })).json()).id, first.id, 'isi sama tetap versi yang sama');
+  assert.equal(reads.length, 4);
+
+  const chat = async (content, extra = {}) => {
+    const response = await fetch(`${base}/api/chat`, { method: 'POST', headers, body: JSON.stringify({ agentId: 'coordinator', briefing: first.id,
+      messages: [{ role: 'assistant', content: 'x' }, { role: 'user', content: 'Halo' }, { role: 'assistant', content: first.text }, { role: 'user', content }], ...extra }) });
+    return (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+  };
+  const answer = (await chat('Kenapa cuma 32%?')).map((event) => event.t ?? '').join('');
+  assert.match(answer, new RegExp(`versi ${first.id}[\\s\\S]*GRÜN Uluwatu · tanggal booking 22 Desember 2026[\\s\\S]*- Room nights: 17[\\s\\S]*tidak mencatat penyebabnya`));
+  assert.match(answer, /belum disetujui\.$/);
+  assert.deepEqual([reads.length, calls.length], [4, 0], 'jawaban memakai versi tersimpan, bukan pembacaan baru');
+
+  state.replies = [JSON.stringify({ action: 'reply', question: '', tasks: [] }), 'Siap.'];
+  assert.deepEqual((await chat('Bantu siapkan agenda rapat.')).at(-1), { done: true });
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(calls), /17 room nights|2\.510\.455/, 'briefing tertutup dilepas dari riwayat');
+  assert.match((await chat('Buat email dari angka ini: Rp2.510.455')).at(-1).error, /belum disetujui/);
+  assert.equal(calls.length, 2);
+  assert.deepEqual((await readdir(resolve(directory, 'briefings'))).filter((name) => name.endsWith('.json')), [`${first.id}.json`]);
+});
+
 test('Tanpa key, chat menyebut Luna belum dikonfigurasi dan pengaturan model lain ditolak', async (t) => {
   const app = await office(t, { GRUN_RUST_LOCAL_MODEL_URL: 'http://127.0.0.1:9/v1/chat/completions', GRUN_RUST_LOCAL_MODEL: 'lama' });
   assert.deepEqual([app.config.provider, app.config.model, app.config.configured], ['openai', MODEL, false]);

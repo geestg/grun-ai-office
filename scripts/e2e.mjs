@@ -26,8 +26,9 @@ const step = async (name, fn) => {
     results.push({ name, status: note?.skipped ? 'dilewati' : 'lulus', note: note?.skipped || note || '' });
     console.log(`${note?.skipped ? '﹣' : '✔'} ${name}${note ? ` — ${note.skipped || note}` : ''}`);
   } catch (error) {
+    const actual = error.generatedMessage === false && 'actual' in error ? ` · hasil: ${JSON.stringify(error.actual)?.slice(0, 400)}` : '';
     results.push({ name, status: 'gagal', note: error.message });
-    console.log(`✖ ${name} — ${error.message}`);
+    console.log(`✖ ${name} — ${error.message}${actual}`);
   }
 };
 
@@ -599,7 +600,7 @@ try {
         { as: `reply${w}`, waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)}) && !document.querySelector('.typing')`, timeout: 30000 },
         { as: `single${w}`, eval: `({ sent: window.sent.map((b) => b.agentId), user: document.querySelectorAll('.msg.user').length, activity: document.getElementById('task-activity').hidden })` },
         ...clickOn('#btn-reset'),
-        { as: `empty${w}`, eval: `({ text: document.getElementById('panel').innerText.trim(), messages: document.getElementById('messages').children.length, ready: !document.getElementById('input').disabled })` },
+        { as: `empty${w}`, eval: `({ text: document.getElementById('panel').innerText.trim().replace(/\\s*\\n\\s*/g, '\\n'), messages: document.getElementById('messages').children.length, ready: !document.getElementById('input').disabled })` },
         ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="reporting-desk"]'),
         ...clickOn('#view-report'),
         { as: `sales${w}`, waitFor: `!document.getElementById('sales-report').hidden && location.hash === '#reporting-desk/sales-production'`, timeout: 20000 },
@@ -621,7 +622,7 @@ try {
       assert.equal(v[`morph${w}`], true, `${w}: bentuk composer berubah saat fokus`);
       assert.equal(v[`reply${w}`], true);
       assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
-      assert.deepEqual(v[`empty${w}`], { text: 'Koordinator', messages: 0, ready: true }, `${w}: chat kosong`);
+      assert.deepEqual(v[`empty${w}`], { text: 'Koordinator\nPercakapan\nMorning Board', messages: 0, ready: true }, `${w}: chat kosong`);
       assert.equal(v[`sales${w}`] && v[`changed${w}`], true, `${w}: laporan Sales Production termuat`);
       assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Fill-up target|Channels|Day by day|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
       assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production lengkap Canggu minggu lalu.' });
@@ -682,6 +683,73 @@ try {
       assert.equal(v[`draft${w}`], true, `${w}: Back kembali ke percakapan dengan draf utuh`);
       assert.deepEqual(v[`fast${w}`], { same: true, agent: 'Social Media', tag: 'social-media' }, `${w}: klik cepat berakhir pada agen terakhir`);
       assert.deepEqual(v[`motion${w}`], { sent: 1, arrived: 'msg user new|msg assistant new', bubbles: 2, sizes: 0 }, `${w}: satu permintaan, animasi sekali, kanvas tetap`);
+    }
+  });
+  await step('Briefing pembuka: bubble Koordinator, satu pesan, Morning Board, refresh, hari baru, dan fokus pada 1366×768 dan 390×844', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    assert.equal((await fetch(`${backend.url}/api/office/briefing`, { method: 'POST' })).status, 200);
+    const ready = `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`;
+    const messages = `JSON.parse(localStorage.getItem('grun-ai-office.history.v1') || '{}').coordinator?.filter((m) => m.briefing).map((m) => m.briefing) || []`;
+    const shown = `!document.getElementById('briefing-bubble').hidden`;
+    const requests = `performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('/api/office/briefing')).length`;
+    const steps = [];
+    for (const [w, h] of [[1366, 768], [390, 844]]) {
+      steps.push(
+        { viewport: { w, h } },
+        { media: w === 390 ? 'reduce' : 'no-preference' },
+        { nav: `${vite.url}/?b=${w}` },
+        { waitFor: ready, timeout: 20000 },
+        { eval: `(() => { localStorage.clear(); setTimeout(() => location.reload(), 30); return true; })()` }, { wait: 800 },
+        { as: `bubble${w}`, waitFor: shown, timeout: 20000 },
+        { wait: 500 },
+        { as: `place${w}`, eval: `(() => { const b = document.getElementById('briefing-card').getBoundingClientRect(); const t = document.querySelector('.tag[data-agent="coordinator"]').getBoundingClientRect(); const tail = b.left + parseFloat(getComputedStyle(document.getElementById('briefing-bubble')).getPropertyValue('--tail')); return { inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0, above: b.bottom <= t.top + 12, tail: Math.abs(tail - (t.left + t.width / 2)) <= 12, /* karakter bisa sedang berjalan */
+          text: document.getElementById('briefing-text').textContent, still: parseFloat(getComputedStyle(document.getElementById('briefing-card')).animationDuration) < 0.01 }; })()` },
+        { waitFor: `(${messages}).length === 1`, timeout: 8000 },
+        { as: `message${w}`, eval: `(${messages}).join()` }, // PowerShell membuka array berisi satu elemen
+        { as: `opened${w}`, waitFor: `document.body.dataset.panel === 'chat' && location.hash === '#coordinator' && !${shown}`, timeout: 8000 },
+        { as: `chat${w}`, eval: `({ briefings: document.querySelectorAll('.msg[data-briefing]').length, text: document.querySelector('.msg[data-briefing] .bubble').textContent, requests: ${requests}, overflow: document.documentElement.scrollWidth > innerWidth })` },
+        { eval: `(document.querySelector('.msg[data-briefing] .retry').scrollIntoView(), true)` },
+        ...clickOn('.msg[data-briefing] .retry'),
+        { as: `board${w}`, waitFor: `!document.getElementById('board-report').hidden && location.hash.startsWith('#coordinator/morning-board/')`, timeout: 8000 },
+        { as: `items${w}`, eval: `({ id: document.getElementById('board-report').dataset.id, hash: location.hash.split('/').at(-1), text: document.querySelector('[data-topic="penjualan"]').textContent, wide: document.getElementById('board').scrollWidth > document.getElementById('board').clientWidth })` },
+        { eval: `(document.querySelector('[data-topic="penjualan"] .retry').scrollIntoView(), true)` },
+        ...clickOn('[data-topic="penjualan"] .retry'),
+        { as: `detail${w}`, waitFor: `!document.getElementById('sales-report').hidden && !document.getElementById('sales-version').hidden && location.hash.startsWith('#reporting-desk/sales-production/')`, timeout: 8000 },
+        { as: `nights${w}`, eval: `document.querySelectorAll('#sales-report .totals dd')[1].textContent` },
+        // Refresh dan kembali ke kantor memakai pesan yang sudah ada.
+        { nav: `${vite.url}/?r=${w}` }, { waitFor: ready, timeout: 20000 }, { wait: 1500 },
+        { as: `again${w}`, eval: `({ shown: ${shown}, messages: (${messages}).join(), panel: document.body.dataset.panel, requests: ${requests} })` },
+        // Hari WITA berikutnya datang saat manager mengetik di panel lain.
+        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="grun-mail"]'), { wait: 400 },
+        ...clickOn('#input'), { type: 'draf manager' },
+        { eval: `(() => { const now = Date.now; Date.now = () => now() + 86400000; const send = window.fetch; window.fetch = async (url, init) => { const response = await send(url, init); if (!String(url).endsWith('/api/office/briefing')) return response; const body = await response.json(); const date = new Date(Date.now() + 28800000).toISOString().slice(0, 10); return new Response(JSON.stringify(body).replaceAll(body.date, date)); }; document.dispatchEvent(new Event('visibilitychange')); return true; })()` },
+        { as: `next${w}`, waitFor: shown, timeout: 8000 },
+        { wait: 4500 },
+        { as: `kept${w}`, eval: `({ shown: ${shown}, focus: document.activeElement.id, draft: document.getElementById('input').value, agent: ${$text('who-name')}, messages: (${messages}).length })` },
+        ...clickOn('#briefing-open'),
+        { as: `clicked${w}`, waitFor: `${$text('who-name')} === 'Koordinator' && !${shown} && document.querySelectorAll('.msg[data-briefing]').length === 2`, timeout: 8000 },
+        { eval: `(() => { localStorage.clear(); return true; })()` },
+      );
+    }
+    const v = (await interact(steps)).named;
+    for (const w of [1366, 390]) {
+      const fact = '17 room nights';
+      assert.equal(v[`bubble${w}`], true, `${w}: bubble muncul tanpa interaksi`);
+      const { text, still, ...place } = v[`place${w}`];
+      assert.equal(still, w === 390, `${w}: mengikuti prefers-reduced-motion`);
+      assert.deepEqual(place, { inside: true, above: true, tail: true }, `${w}: bubble keluar dari Koordinator`);
+      assert.match(v[`message${w}`], /^\d{4}-\d{2}-\d{2}\.1$/, `${w}: satu pesan setelah animasi`);
+      assert.equal(v[`opened${w}`], true, `${w}: percakapan terbuka sendiri`);
+      assert.deepEqual({ ...v[`chat${w}`], text: 0 }, { briefings: 1, text: 0, requests: 1, overflow: false }, `${w}: satu pesan dan satu permintaan`);
+      assert.equal(v[`board${w}`] && v[`detail${w}`], true, `${w}: Morning Board dan rincian terbuka`);
+      assert.equal(v[`items${w}`].id, v[`items${w}`].hash, `${w}: panel memakai versi pesan`);
+      assert.equal(v[`items${w}`].wide, false);
+      for (const seen of [text, v[`chat${w}`].text, v[`items${w}`].text]) assert.ok(seen.includes(fact), `${w}: ${seen}`);
+      assert.equal(v[`nights${w}`], '17', `${w}: rincian memakai angka yang sama`);
+      assert.deepEqual(v[`again${w}`], { shown: false, messages: v[`message${w}`], panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
+      assert.equal(v[`next${w}`], true, `${w}: briefing hari berikutnya`);
+      assert.deepEqual(v[`kept${w}`], { shown: true, focus: 'input', draft: 'draf manager', agent: 'GRÜN Mail', messages: 2 }, `${w}: fokus dan draf terjaga`);
+      assert.equal(v[`clicked${w}`], true, `${w}: bubble membuka percakapan`);
     }
   });
   await step('390×844: tag nama tidak bertumpuk dan semua agen dapat dipilih lewat menu Tim', async () => {

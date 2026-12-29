@@ -1,0 +1,81 @@
+{
+  "id": "2026-12-30.1",
+  "date": "2026-12-30",
+  "revision": 1,
+  "created_at": "2026-12-30T08:00:00+08:00",
+  "synthetic": true,
+  "headline": "Uluwatu menjual 17 room nights pada 22 Desember 2026, 32% dari target harian.",
+  "text": "**Briefing 30 Desember 2026 (simulasi, data contoh)**\n\n**1. Penjualan Uluwatu**\n\nUluwatu menjual 17 room nights dari 5 booking pada 22 Desember 2026, 32% dari target harian 53,6. Tutup selisih 36,6 room nights per hari.\n\n*GRÜN Uluwatu · tanggal booking 22 Desember 2026*\n\nData belum tersedia: Prioritas B2B.\n\nVersi 2026-12-30.1 · dibuat 30 Desember 2026 08:00 WITA",
+  "items": [
+    {
+      "topic": "penjualan",
+      "title": "Penjualan Uluwatu",
+      "headline": "Uluwatu menjual 17 room nights pada 22 Desember 2026, 32% dari target harian.",
+      "finding": "Uluwatu menjual 17 room nights dari 5 booking pada 22 Desember 2026, 32% dari target harian 53,6.",
+      "action": "Tutup selisih 36,6 room nights per hari.",
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal booking",
+      "period_start": "2026-12-22",
+      "period_end": "2026-12-22",
+      "source": "Fixture sintetis",
+      "time_label": "dimuat",
+      "source_time": "22 Desember 2026 09:00 WITA",
+      "completeness": "parsial",
+      "stale_days": 8,
+      "figures": [
+        {
+          "label": "Room nights",
+          "value": "17"
+        },
+        {
+          "label": "Revenue booked",
+          "value": "Rp2.510.455"
+        }
+      ],
+      "note": null,
+      "link": "reporting-desk/sales-production",
+      "sources": [
+        "vhp"
+      ],
+      "weight": 85
+    },
+    {
+      "topic": "sosial",
+      "title": "LinkedIn organik",
+      "headline": "Tayangan LinkedIn stabil.",
+      "finding": "Tayangan LinkedIn stabil.",
+      "action": null,
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal UTC",
+      "period_start": "2026-12-22",
+      "period_end": "2026-12-22",
+      "source": "Fixture sintetis",
+      "time_label": "diambil",
+      "source_time": "22 Desember 2026 09:00 WITA",
+      "completeness": "lengkap",
+      "stale_days": null,
+      "figures": [
+        {
+          "label": "Tayangan GRÜN Resorts, 7 hari",
+          "value": "300"
+        }
+      ],
+      "note": null,
+      "link": "social-media/linkedin/grun-resorts",
+      "sources": [
+        "linkedin"
+      ],
+      "weight": 0
+    }
+  ],
+  "gaps": [
+    {
+      "title": "Prioritas B2B",
+      "reason": "Sales CRM belum terhubung.",
+      "failed": null
+    }
+  ],
+  "refresh_failed": false
+}

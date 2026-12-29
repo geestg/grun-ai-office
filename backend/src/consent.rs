@@ -48,6 +48,16 @@ pub fn withheld(blocked: &[Source]) -> String {
     )
 }
 
+/// Hasil sumber yang tampil tanpa tugas chat, misalnya di panel atau sebagai briefing.
+#[derive(Clone, PartialEq)]
+pub struct Shown {
+    pub message: Option<String>,
+    pub figures: String,
+    /// Kalimat yang tetap dikenali walau hanya disalin sebagian pesan.
+    pub phrases: Vec<String>,
+    pub sources: Vec<Source>,
+}
+
 #[derive(Default)]
 pub struct Consent(Vec<Source>);
 
@@ -81,14 +91,20 @@ impl Consent {
         &self,
         messages: &[ChatMessage],
         tasks: impl Iterator<Item = Result<Task>>,
-        panels: &[(String, Source)],
+        shown: &[Shown],
     ) -> Result<Vec<ChatMessage>> {
         let mut known: Vec<(String, Vec<Source>)> = Vec::new();
         let mut closed = Closed::default();
-        for (text, source) in panels {
-            let blocked = self.blocked(&[*source]);
+        for item in shown {
+            let blocked = self.blocked(&item.sources);
             if !blocked.is_empty() {
-                closed.record(text, &blocked);
+                closed.record(&item.figures, &blocked);
+                closed.phrases.extend(
+                    item.phrases.iter().map(|text| line(text)).filter(|text| text.len() >= 8).map(|text| (text, blocked.clone())),
+                );
+            }
+            if let Some(message) = &item.message {
+                known.push((flat(message), blocked));
             }
         }
         for task in tasks {
@@ -147,11 +163,20 @@ fn line(text: &str) -> String {
     flat(&text.replace(['|', '*', '#', '-', '`'], " ")).to_lowercase()
 }
 
+/// Potongan utuh, supaya "34 room nights" tidak cocok dengan "134 room nights".
+fn holds(message: &str, phrase: &str) -> bool {
+    message.match_indices(phrase).any(|(at, _)| {
+        !message[..at].ends_with(|c: char| c.is_ascii_digit() || c == '.')
+            && !message[at + phrase.len()..].starts_with(|c: char| c.is_ascii_digit())
+    })
+}
+
 /// Isi hasil sumber yang tidak boleh keluar lewat pesan pengguna.
 #[derive(Default)]
 struct Closed {
     lines: HashMap<String, Vec<Source>>,
     figures: HashMap<String, Vec<Source>>,
+    phrases: Vec<(String, Vec<Source>)>,
 }
 
 impl Closed {
@@ -170,6 +195,10 @@ impl Closed {
     }
 
     fn found_in(&self, message: &str) -> Option<&[Source]> {
+        let whole = line(message);
+        if let Some((_, sources)) = self.phrases.iter().find(|(text, _)| holds(&whole, text)) {
+            return Some(sources);
+        }
         message
             .lines()
             .find_map(|text| self.lines.get(&line(text)))
@@ -218,7 +247,12 @@ mod tests {
             .collect();
         let tasks = [task(TABLE, vec![Source::Vhp]), task("Halo dari Luna.", Vec::new())];
         Ok(Consent::parse(consent)?
-            .clean(&messages, tasks.into_iter().map(Ok), &[("- ADR: IDR 147674".into(), Source::Vhp)])?
+            .clean(&messages, tasks.into_iter().map(Ok), &[Shown {
+                message: Some("Briefing uji.".into()),
+                figures: "- ADR: IDR 147674".into(),
+                phrases: vec!["Uluwatu menjual 34 room nights, 58% dari target.".into(), "34 room nights".into(), "Rp900.000".into()],
+                sources: vec![Source::Vhp],
+            }])?
             .into_iter()
             .map(|message| message.content)
             .collect())
@@ -238,18 +272,24 @@ mod tests {
         assert_eq!(sent[2..], ["Halo  dari\nLuna.", "Lanjutkan"]);
         assert_eq!(clean("vhp", &history).unwrap()[0], TABLE);
         assert_ne!(clean("linkedin", &history).unwrap()[0], TABLE);
+        let briefing = [("assistant", "Briefing uji."), ("user", "Lanjutkan")];
+        assert!(clean("", &briefing).unwrap()[0].starts_with("[Jawaban sebelumnya"));
+        assert_eq!(clean("vhp", &briefing).unwrap()[0], "Briefing uji.");
     }
 
     #[test]
     fn copied_results_are_refused_in_the_request_and_dropped_from_history() {
-        for copied in ["Jelaskan:\nOTA\t4\t2160455", "Kenapa revenue Rp2.160.455?", "ADR Rp147.674 bagus?"] {
+        for copied in ["Jelaskan:\nOTA\t4\t2160455", "Kenapa revenue Rp2.160.455?", "ADR Rp147.674 bagus?",
+            "Tolong ringkas: Uluwatu menjual 34 room nights, 58% dari target. Terima kasih", "Agoda Rp900.000 kenapa?"] {
             let error = clean("", &[("user", copied)]).unwrap_err().to_string();
             assert!(error.contains("VHP via Supabase"), "{error}");
             let sent = clean("", &[("user", copied), ("user", "Lanjut")]).unwrap();
             assert!(sent[0].starts_with("[Pesan sebelumnya"));
             assert_eq!(clean("vhp", &[("user", copied)]).unwrap(), [copied]);
         }
-        assert!(clean("", &[("user", "Buat agenda 4 rapat untuk 2026")]).is_ok());
+        for free in ["Buat agenda 4 rapat untuk 2026", "Ada 134 room nights di contoh ini"] {
+            assert!(clean("", &[("user", free)]).is_ok(), "{free}");
+        }
     }
 
     #[test]

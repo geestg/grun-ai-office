@@ -1,4 +1,5 @@
 mod access_log;
+mod briefing;
 mod company_drive;
 mod config;
 mod consent;
@@ -23,6 +24,13 @@ mod supabase_sales;
 use anyhow::{Context, Result};
 use std::net::{Ipv4Addr, SocketAddr};
 use tokio::net::TcpListener;
+
+fn read_sources(config: &config::Config) -> sources::Sources {
+    sources::Sources {
+        sales: config.sales_source.clone(),
+        hotels: config.google_hotels_snapshots.clone(),
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -55,6 +63,15 @@ async fn main() -> Result<()> {
             println!("Sesi Supabase RO diperbarui.");
             return Ok(());
         }
+        // Satu kali jalan memakai jalur yang sama dengan kantor. Tidak ada penjadwal yang dipasang.
+        [action] if action == "--briefing-daily" => {
+            let now = chrono::Utc::now().with_timezone(&sales_production::WITA);
+            let sources = read_sources(&config);
+            let stored = briefing::Briefings::new(&config.task_dir)
+                .open(now, |date| briefing::Collected::read(&sources, date, now))?;
+            println!("{}", stored.briefing.id);
+            return Ok(());
+        }
         [action, id] if action == "--publish-company-report" => {
             let task = store::Store::load(&config.task_dir, id)?
                 .context("Tugas laporan tidak ditemukan.")?;
@@ -83,7 +100,7 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         _ => anyhow::bail!(
-            "Gunakan --google-hotels-plan TANGGAL_WITA, --google-hotels-replay FILE, --company-drive-check, --supabase-ro-refresh, atau --publish-company-report ID_TUGAS."
+            "Gunakan --google-hotels-plan TANGGAL_WITA, --google-hotels-replay FILE, --company-drive-check, --supabase-ro-refresh, --briefing-daily, atau --publish-company-report ID_TUGAS."
         ),
     }
     let access = access_log::Sink::from_env().context("Access log tidak dapat dibuka")?;
@@ -94,16 +111,14 @@ async fn main() -> Result<()> {
     let luna = luna::Luna::new(&config)?;
     let store = store::Store::open(config.task_dir.clone())?;
     // Data perusahaan hanya dibaca bila PIN kantor terpasang.
-    let sources = (!config.access_code.is_empty()).then(|| sources::Sources {
-        sales: config.sales_source.clone(),
-        hotels: config.google_hotels_snapshots.clone(),
-    });
+    let sources = (!config.access_code.is_empty()).then(|| read_sources(&config));
     let runtime = runtime::Runtime::new(
         store,
         luna,
         config.max_tokens,
         sources,
         std::mem::take(&mut config.consent),
+        briefing::Briefings::new(&config.task_dir),
     );
     let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");

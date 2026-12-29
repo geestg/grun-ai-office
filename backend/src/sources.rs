@@ -209,12 +209,12 @@ fn ads(platform: Platform) -> Lookup {
     })
 }
 
-type LinkedinKept = Option<(DateRange, Instant, Value)>;
-static LINKEDIN: Mutex<LinkedinKept> = Mutex::new(None);
+/// Beberapa periode disimpan karena briefing membandingkan dua pekan.
+static LINKEDIN: Mutex<Vec<(DateRange, Instant, Value)>> = Mutex::new(Vec::new());
 
 /// Tujuh tanggal UTC lengkap terakhir, sama untuk panel dan chat.
-pub fn linkedin_week() -> DateRange {
-    let end = Utc::now().date_naive() - Days::new(1);
+pub fn linkedin_week(now: DateTime<Utc>) -> DateRange {
+    let end = now.date_naive() - Days::new(1);
     DateRange {
         start: end - Days::new(6),
         end,
@@ -224,15 +224,13 @@ pub fn linkedin_week() -> DateRange {
 /// Snapshot Windsor untuk kedua halaman merek. Identitas akun sudah dicocokkan.
 pub fn linkedin_snapshot(range: DateRange) -> Result<Value> {
     let mut kept = LINKEDIN.lock().expect("mutex LinkedIn");
-    if let Some((period, at, snapshot)) = kept.as_ref()
-        && *period == range
-        && at.elapsed() < LINKEDIN_KEEP
-    {
+    kept.retain(|(_, at, _)| at.elapsed() < LINKEDIN_KEEP);
+    if let Some((_, _, snapshot)) = kept.iter().find(|(period, _, _)| *period == range) {
         return Ok(snapshot.clone());
     }
     let ids = PAGES.map(|page| page.0).join(",");
     let snapshot = linkedin::run(&range.start.to_string(), &range.end.to_string(), &ids)?;
-    *kept = Some((range, Instant::now(), snapshot.clone()));
+    kept.push((range, Instant::now(), snapshot.clone()));
     Ok(snapshot)
 }
 
@@ -251,7 +249,7 @@ fn complete_days(range: DateRange, today: chrono::NaiveDate) -> DateRange {
 fn linkedin_answer(list: &[&str]) -> Lookup {
     let today = Utc::now().date_naive();
     let range = match DateRange::mentioned(list, today) {
-        None => linkedin_week(),
+        None => linkedin_week(Utc::now()),
         Some(Ok(range)) => complete_days(range, today),
         Some(Err(message)) => return Lookup::Missing(message.into()),
     };

@@ -61,6 +61,8 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .route("/config", get(config_endpoint))
         .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
         .route("/office/rooms/{room}/report", get(office_report))
+        .route("/office/briefing", get(open_briefing).post(refresh_briefing))
+        .route("/office/briefing/{id}", get(briefing_version))
         .route("/office/sales-production", get(sales_production))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
@@ -103,6 +105,7 @@ fn browser_navigation(headers: &HeaderMap) -> bool {
 async fn pilot_linkedin(
     State(state): State<App>,
     Path(brand): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
     use grun_ai_office::{linkedin, linkedin_export, linkedin_report};
@@ -136,11 +139,20 @@ async fn pilot_linkedin(
     if let Some(response) = state.office_pin_error(&headers) {
         return response;
     }
+    if let Some(id) = query.get("briefing") {
+        return match stored_briefing(&state, id).await {
+            Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.linkedin.map(render) {
+                Some(Ok(reports)) => html(reports),
+                _ => error(StatusCode::NOT_FOUND, "Briefing ini tidak memuat LinkedIn."),
+            }),
+            Err(response) => response,
+        };
+    }
     if linkedin::api_key().is_none() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "Sumber LinkedIn belum terhubung.");
     }
     let read = tokio::task::spawn_blocking(|| {
-        crate::sources::linkedin_snapshot(crate::sources::linkedin_week())
+        crate::sources::linkedin_snapshot(crate::sources::linkedin_week(Utc::now()))
     });
     let mut response = match read.await.map_err(anyhow::Error::from).and_then(|read| read).and_then(render) {
         Ok(reports) => html(reports),
@@ -323,6 +335,81 @@ async fn office_report(
     response
 }
 
+async fn open_briefing(state: State<App>, peer: ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    produce_briefing(state, peer, headers, false).await
+}
+
+async fn refresh_briefing(state: State<App>, peer: ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    produce_briefing(state, peer, headers, true).await
+}
+
+async fn produce_briefing(
+    State(state): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    refresh: bool,
+) -> Response {
+    use crate::briefing::Collected;
+
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    let Some(sources) = state.runtime.sources() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Briefing belum tersedia.");
+    };
+    let briefings = state.runtime.briefings.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+        let collect = |date| Collected::read(&sources, date, now);
+        if refresh { briefings.refresh(now, collect) } else { briefings.open(now, collect) }
+    });
+    stored_response(result.await, |stored| Json(stored.public()).into_response())
+}
+
+/// Versi tersimpan yang sama untuk panel mana pun yang dibuka dari briefing.
+async fn stored_briefing(state: &App, id: &str) -> Result<crate::briefing::Stored, Response> {
+    if crate::briefing::ensure_id(id).is_err() {
+        return Err(error(StatusCode::BAD_REQUEST, "ID briefing tidak valid."));
+    }
+    let (briefings, id) = (state.runtime.briefings.clone(), id.to_owned());
+    match tokio::task::spawn_blocking(move || briefings.get(&id)).await {
+        Ok(Ok(Some(stored))) => Ok(stored),
+        Ok(Ok(None)) => Err(error(StatusCode::NOT_FOUND, "Versi briefing ini sudah tidak tersimpan.")),
+        _ => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibaca.")),
+    }
+}
+
+fn stored_response(
+    result: Result<anyhow::Result<crate::briefing::Stored>, tokio::task::JoinError>,
+    render: impl FnOnce(crate::briefing::Stored) -> Response,
+) -> Response {
+    let mut response = match result {
+        Ok(Ok(stored)) => render(stored),
+        Ok(Err(cause)) => {
+            eprintln!("Briefing: {cause:#}");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibuat.")
+        }
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibuat."),
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn briefing_version(
+    State(state): State<App>,
+    Path(id): Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    match stored_briefing(&state, &id).await {
+        Ok(stored) => stored_response(Ok(Ok(stored)), |stored| Json(stored.public()).into_response()),
+        Err(response) => response,
+    }
+}
+
 /// Blok Sales Production untuk panel Reporting Desk, dengan cakupan dan perhitungan yang sama dengan chat.
 async fn sales_production(
     State(state): State<App>,
@@ -334,6 +421,15 @@ async fn sales_production(
 
     if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
         return response;
+    }
+    if let Some(id) = query.get("briefing") {
+        return match stored_briefing(&state, id).await {
+            Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.sales {
+                Some(report) => Json(report).into_response(),
+                None => error(StatusCode::NOT_FOUND, "Briefing ini tidak memuat Sales Production."),
+            }),
+            Err(response) => response,
+        };
     }
     let value = |name| query.get(name).map_or("", String::as_str);
     let now = Utc::now().with_timezone(&crate::sales_production::WITA);
@@ -529,11 +625,29 @@ async fn chat(
     if let Some(response) = state.daily_error() {
         return response;
     }
+    // Pertanyaan lanjutan memakai versi briefing yang terakhir tampil di percakapan pengirim.
+    let prepared = match body["briefing"].as_str() {
+        Some(id) if agent.id == "coordinator" && message.task_id.is_none() => {
+            let (briefings, id, request) =
+                (state.runtime.briefings.clone(), id.to_owned(), last.content.clone());
+            let found = tokio::task::spawn_blocking(move || {
+                let stored = briefings.get(&id)?;
+                let latest = briefings.recent()?.into_iter().next();
+                anyhow::Ok(stored.zip(latest).and_then(|(stored, latest)| {
+                    stored.briefing.answer(&latest.briefing, &request)
+                }))
+            });
+            found.await.ok().and_then(|found| {
+                found.inspect_err(|error| eprintln!("Briefing: {error:#}")).ok()
+            }).flatten()
+        }
+        _ => None,
+    };
     let (tx, rx) = mpsc::channel(32);
     let events = Some(tx);
     let task = match state
         .runtime
-        .submit(agent, message, Some(messages), events.clone())
+        .submit(agent, message, Some(messages), prepared, events.clone())
     {
         Ok(task) => task,
         Err(ApiError(code, text)) => {
@@ -644,7 +758,7 @@ async fn rpc(
         if let Some(response) = state.daily_error() {
             return response;
         }
-        let task = match state.runtime.submit(agent, message, None, None) {
+        let task = match state.runtime.submit(agent, message, None, None, None) {
             Ok(task) => task,
             Err(cause) => return reply(Err(cause)),
         };

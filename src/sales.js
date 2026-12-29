@@ -1,4 +1,5 @@
 import { getCode } from './chat.js';
+import { versionNote } from './linkedin.js';
 
 // Laporan Sales Production di panel Reporting Desk. Backend menghitung semua angka; di sini hanya ditampilkan.
 export const SALES_AGENT = 'reporting-desk';
@@ -90,15 +91,19 @@ function dayByDay(r) {
   ];
 }
 
-export function createSales({ onNeedCode, onAsk }) {
+export function createSales({ onNeedCode, onAsk, onLatest }) {
   const form = $('sales-form');
   const status = $('sales-status');
   const report = $('sales-report');
   const retry = $('sales-retry');
   let request = null;
+  let version = '';
+  let shown = null;
+  const versionBar = versionNote($('sales-version'), onLatest);
   const selection = () => Object.fromEntries(new FormData(form));
 
   function fill(r) {
+    shown = { property: r.property.replace(/^GRÜN /, ''), period: day(r.period_end) };
     const block = (title, ...content) => [el('h3', { textContent: title }), ...content];
     report.replaceChildren(
       ...(r.synthetic ? [el('span', { className: 'fixture', textContent: 'Fixture sintetis' })] : []),
@@ -110,16 +115,21 @@ export function createSales({ onNeedCode, onAsk }) {
     );
   }
 
-  async function load() {
+  // Dari briefing: 'sales-production/versi' membaca laporan yang tersimpan bersama briefing itu.
+  async function load(view = SALES_VIEW) {
+    version = view.split('/')[1] || '';
+    versionBar(version);
+    form.hidden = Boolean(version);
     request?.abort();
     const current = request = new AbortController();
-    const key = JSON.stringify(selection());
+    const key = version || JSON.stringify(selection());
+    const query = version ? { briefing: version } : selection();
     // Angka pilihan lama tidak boleh terbaca di bawah pilihan baru.
     if (report.dataset.key !== key) report.classList.add('waiting');
     retry.hidden = true;
     status.textContent = report.hidden ? 'Memuat laporan…' : '';
     try {
-      const response = await fetch(`/api/office/sales-production?${new URLSearchParams(selection())}`, { headers: { 'x-access-code': getCode() }, signal: current.signal });
+      const response = await fetch(`/api/office/sales-production?${new URLSearchParams(query)}`, { headers: { 'x-access-code': getCode() }, signal: current.signal });
       if (response.status === 401) { onNeedCode(); return; }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
@@ -140,10 +150,11 @@ export function createSales({ onNeedCode, onAsk }) {
   }
 
   form.addEventListener('submit', (e) => e.preventDefault());
-  form.addEventListener('change', load);
-  retry.addEventListener('click', load);
+  form.addEventListener('change', () => load());
+  retry.addEventListener('click', () => load(version ? `${SALES_VIEW}/${version}` : SALES_VIEW));
   $('sales-ask').addEventListener('click', () => {
-    const { property, period } = selection();
+    // Tanyakan laporan yang sedang tampil, juga saat itu versi dari briefing.
+    const { property, period } = version && shown ? shown : selection();
     onAsk(`Tampilkan Sales Production lengkap ${property} ${period}.`);
   });
   return {

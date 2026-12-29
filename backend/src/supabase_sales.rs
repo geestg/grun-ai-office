@@ -324,6 +324,13 @@ fn supabase_request(
             },
             "--request",
             if body.is_some() { "POST" } else { "GET" },
+            // Handshake TLS kadang macet. Hanya GET yang diulang: refresh token berganti setiap dipakai.
+            "--retry",
+            if body.is_some() { "0" } else { "4" },
+            "--retry-delay",
+            "1",
+            "--retry-max-time",
+            "20",
             "--config",
             "-",
         ])

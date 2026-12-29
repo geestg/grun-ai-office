@@ -21,11 +21,16 @@
   <footer><button id="ops-report" class="ops-note" type="button">Bahas dengan Koordinator</button></footer>
  </aside>
  <div id="banner" hidden role="status"></div>
+ <div id="briefing-bubble" class="briefing-bubble" hidden><div id="briefing-card" class="briefing-card">
+  <button id="briefing-open" type="button"><small id="briefing-label"></small><span id="briefing-text" role="status"></span><b>Buka percakapan</b></button>
+  <button id="briefing-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup bubble briefing"></button>
+ </div></div>
  <aside id="panel" tabindex="-1" aria-label="Chat" aria-hidden="true" inert>
   <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
   <nav id="views" class="views" aria-label="Tampilan panel" hidden><button id="view-chat" type="button">Percakapan</button><button id="view-report" type="button"></button></nav>
   <section id="linkedin" class="linkedin" aria-label="Laporan LinkedIn" hidden>
     <label>Akun<select id="linkedin-account"></select></label>
+    <p id="linkedin-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
     <p id="linkedin-status" role="status"></p><button id="linkedin-retry" class="retry" type="button" hidden>Coba lagi</button>
     <div id="linkedin-report" class="report" hidden>
       <div class="ops-meta"><span id="linkedin-period"></span><span id="linkedin-fixture" class="fixture">Fixture sintetis</span></div>
@@ -42,9 +47,15 @@
       <label>Properti<select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
       <label>Tanggal booking (WITA)<select id="sales-period" name="period"><option value="22 Desember 2026">22 Desember 2026</option><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
     </form>
+    <p id="sales-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
     <p id="sales-status" role="status"></p><button id="sales-retry" class="retry" type="button" hidden>Coba lagi</button>
     <div id="sales-report" class="report" hidden></div>
     <button id="sales-ask" class="retry" type="button">Bahas di percakapan</button>
+  </section>
+  <section id="board" class="linkedin sales board" aria-label="Morning Board" hidden>
+    <p id="board-status" role="status"></p>
+    <div id="board-report" class="report" hidden></div>
+    <button id="board-update" class="retry" type="button">Periksa data terbaru</button>
   </section>
   <div id="thread" class="thread">
   <div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div>
