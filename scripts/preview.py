@@ -12,6 +12,7 @@ Modelnya selalu GPT-6 Luna. Rahasia dibaca dari berkas privat dan tidak pernah d
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -82,8 +83,11 @@ def build():
         if archive.wait():
             sys.exit("Isi commit tidak dapat disalin.")
         modules = release / "node_modules"
-        if not modules.is_symlink():
-            modules.symlink_to((ROOT / "node_modules").resolve())
+        # Tautan per paket, supaya cache Vite tidak ditulis ke node_modules repo.
+        modules.mkdir(exist_ok=True)
+        for package in (ROOT / "node_modules").resolve().iterdir():
+            if not package.name.startswith(".vite") and not (modules / package.name).is_symlink():
+                (modules / package.name).symlink_to(package)
         target = HOME / ".cache/grun-ui-preview-target"
         env = {**os.environ, "CARGO_TARGET_DIR": str(target),
                "PATH": f"{HOME}/.cargo/bin:{os.environ['PATH']}"}
@@ -143,6 +147,9 @@ def main():
     if not config:
         sys.exit(f"Preview tidak siap. Lihat {STATE / 'preview.log'}.")
     record.write_text(json.dumps({"sha": sha, "release": str(release), "pid": child.pid}))
+    for old_release in STATE.glob("release-*"):
+        if old_release != release:
+            shutil.rmtree(old_release)
     print(f"Preview http://127.0.0.1:{PORT} · SHA {sha[:7]} · pid {child.pid} · model {config['model']}")
     if not config["configured"]:
         print(f"GPT-6 Luna belum dikonfigurasi. Isi GRUN_RUST_OPENAI_API_KEY di {LUNA_ENV} (mode 0600), lalu jalankan --restart.")
