@@ -282,7 +282,7 @@ impl App {
 
 async fn config_endpoint(State(state): State<App>) -> Json<Value> {
     Json(
-        json!({"needsCode": !state.config.access_code.is_empty(), "provider": if state.config.local_model { "ollama" } else { "openai" }, "model": state.config.model, "configured": state.config.luna_configured()}),
+        json!({"needsCode": !state.config.access_code.is_empty(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
     )
 }
 
@@ -470,43 +470,13 @@ async fn chat(
         return chat_stream(rx);
     }
     let price_check = last.content.split_whitespace().next() == Some("/harga-tampil");
-    let question = if !price_check && agent.id == "coordinator" && body.get("taskId").is_none() {
-        crate::coordinator_report::ReportQuestion::parse(&last.content)
-    } else {
-        None
-    };
-    let asks_report = agent.id == "coordinator" && body.get("taskId").is_none() && (price_check || question.is_some());
-    // Runtime dengan sumber membaca data perusahaan untuk setiap agen, jadi PIN kantor selalu wajib.
-    if (asks_report || state.runtime.reads_sources())
+    let asks_report = agent.id == "coordinator" && body.get("taskId").is_none()
+        && (price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
+    // Tanpa PIN kantor yang terpasang, sumber perusahaan tidak dibaca sama sekali.
+    if asks_report
         && let Some(response) = state.office_pin_error(&headers)
     {
         return response;
-    }
-    if asks_report && !state.runtime.reads_sources() {
-        if let Some(response) = state.daily_error() {
-            return response;
-        }
-        let config = state.config.clone();
-        let content = last.content.clone();
-        let (tx, rx) = mpsc::channel(2);
-        tokio::spawn(async move {
-            let events = Some(tx);
-            match tokio::task::spawn_blocking(move || match question {
-                Some(question) => question.answer(config.sales_source.as_deref()),
-                None => crate::google_hotels::coordinator(
-                    &content,
-                    config.google_hotels_snapshots.as_deref(),
-                    Utc::now().with_timezone(&crate::google_hotels::wita()).date_naive(),
-                ),
-            }).await {
-                Ok(answer) => {
-                    emit(&events, json!({ "t": answer })).await;
-                    emit(&events, json!({ "done": true })).await;
-                }
-                Err(_) => emit(&events, json!({ "error": "Jawaban laporan tidak tersedia." })).await,
-            }
-        });
-        return chat_stream(rx);
     }
     let mut message = Message::new("ROLE_USER", last.content.clone());
     if let Some(id) = body.get("taskId") {
@@ -575,12 +545,7 @@ async fn rpc(
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    let denied = if state.runtime.reads_sources() {
-        state.office_pin_error(&headers)
-    } else {
-        state.authorization_error(&headers)
-    };
-    if let Some(response) = denied.or_else(|| state.rate_error(peer.ip())) {
+    if let Some(response) = state.authorization_error(&headers).or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
     let Some(agent) = roster::find(&agent) else {

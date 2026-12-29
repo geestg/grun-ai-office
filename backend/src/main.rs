@@ -1,6 +1,7 @@
 mod access_log;
 mod company_drive;
 mod config;
+mod consent;
 mod coordinator_report;
 mod google_hotels;
 mod hermes;
@@ -24,7 +25,7 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let config = config::Config::load()?;
+    let mut config = config::Config::load()?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [] => {}
@@ -91,11 +92,18 @@ async fn main() -> Result<()> {
         .context("Port GRÜN AI Office tidak dapat digunakan")?;
     let luna = luna::Luna::new(&config)?;
     let store = store::Store::open(config.task_dir.clone())?;
-    let sources = config.local_model.then(|| sources::Sources {
+    // Data perusahaan hanya dibaca bila PIN kantor terpasang.
+    let sources = (!config.access_code.is_empty()).then(|| sources::Sources {
         sales: config.sales_source.clone(),
         hotels: config.google_hotels_snapshots.clone(),
     });
-    let runtime = runtime::Runtime::new(store, luna, config.max_tokens, sources);
+    let runtime = runtime::Runtime::new(
+        store,
+        luna,
+        config.max_tokens,
+        sources,
+        std::mem::take(&mut config.consent),
+    );
     let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");
     axum::serve(

@@ -1,4 +1,5 @@
 use crate::{
+    consent::Source,
     hermes::{Room, SalesFixture},
     sales_production::WITA,
     sales_scope::{DateRange, Property, Selection},
@@ -134,6 +135,13 @@ impl ReportQuestion {
             yesterday,
             last_year,
         })
+    }
+
+    pub(crate) fn sources(&self) -> Vec<Source> {
+        [(self.sales, Source::Vhp), (self.operations, Source::Operations)]
+            .into_iter()
+            .filter_map(|(asked, source)| asked.then_some(source))
+            .collect()
     }
 
     /// Permintaan produksi dengan properti dan periode yang bisa dicocokkan ke view VHP.

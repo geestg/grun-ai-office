@@ -1,3 +1,4 @@
+use crate::consent::{self, Source};
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
 use fs2::FileExt;
@@ -102,9 +103,9 @@ pub struct Metadata {
     pub from_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
-    /// Angka dalam hasil berasal dari sumber yang benar-benar dibaca untuk tugas ini.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_read: Option<bool>,
+    /// Sumber yang benar-benar dibaca untuk angka dalam hasil tugas ini.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -150,6 +151,14 @@ pub struct Task {
 }
 
 impl Task {
+    pub fn sources(&self) -> Vec<Source> {
+        let mut sources = self.metadata.sources.clone();
+        if self.reporting_evidence.is_some() {
+            consent::add(&mut sources, &[Source::CompanyDrive]);
+        }
+        sources
+    }
+
     pub fn output(&self) -> String {
         self.artifacts
             .first()

@@ -195,7 +195,10 @@ test('Koordinator menampilkan enam bagian dan nilai Operations untuk setiap fixt
       const events = (await response.text()).split('\n')
         .filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
       assert.deepEqual(events.at(-1), { done: true });
-      assert.ok(events.every((event) => !('task' in event) && !('error' in event)));
+      assert.ok(events.every((event) => !('error' in event)));
+      const tasks = events.flatMap((event) => event.task ?? []);
+      assert.ok(tasks.some((task) => task.agentId === 'reporting-desk' && task.parentTaskId === tasks[0].id));
+      assert.match(events.map((event) => event.t ?? '').join(''), /Ringkasan Luna tidak dibuat karena pengiriman data Operations ke Luna belum disetujui\.$/);
       const report = events.map((event) => event.t ?? '').join('');
       const sections = report.split(/^## [1-6]\. /m);
       assert.deepEqual(sections.slice(1).map((section) => section.split('\n', 1)[0]), headings);

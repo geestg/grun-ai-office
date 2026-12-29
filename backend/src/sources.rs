@@ -1,7 +1,8 @@
 //! Sumber baca-saja per agen. Backend membaca, memvalidasi, dan merender angka.
-//! Model lokal hanya merangkum hasil itu, dan ringkasannya diperiksa terhadap angka yang sama.
+//! Luna hanya merangkum hasil dari sumber yang disetujui, dan ringkasannya diperiksa terhadap angka yang sama.
 
 use crate::{
+    consent::Source,
     coordinator_report::ReportQuestion,
     google_hotels, parity, reporting,
     sales_scope::{DateRange, Property, Selection},
@@ -24,7 +25,7 @@ const SOCIAL: &str = "social-media";
 
 pub enum Lookup {
     /// Sumber terbaca dan berisi angka.
-    Read(String),
+    Read(String, Vec<Source>),
     /// Permintaan dikenali, tetapi datanya tidak ada atau di luar cakupan.
     Missing(String),
     /// Agen tidak punya sumber terhubung untuk permintaan ini.
@@ -147,7 +148,8 @@ impl Sources {
     }
 
     fn sales(&self, question: ReportQuestion) -> Lookup {
-        classify(question.answer(self.sales.as_deref()))
+        let sources = question.sources();
+        classify(question.answer(self.sales.as_deref()), sources)
     }
 
     fn price(&self, request: &str) -> Lookup {
@@ -156,7 +158,7 @@ impl Sources {
         if let Some(points) = price_points(&text) {
             text.push_str(&points);
         }
-        classify(text)
+        classify(text, vec![Source::GoogleHotels])
     }
 }
 
@@ -185,9 +187,9 @@ fn price_points(table: &str) -> Option<String> {
     Some(out)
 }
 
-fn classify(text: String) -> Lookup {
-    if Facts::parse(&text).cells.iter().any(|cell| cell.metric) {
-        Lookup::Read(text)
+fn classify(text: String, sources: Vec<Source>) -> Lookup {
+    if Facts::parse(&text).metrics().next().is_some() {
+        Lookup::Read(text, sources)
     } else {
         Lookup::Missing(text)
     }
@@ -269,7 +271,7 @@ fn linkedin_answer(list: &[&str]) -> Lookup {
     let rendered = linkedin_snapshot(range)
         .and_then(|snapshot| render_linkedin(&snapshot, &brands, &period));
     match rendered {
-        Ok(text) => classify(text),
+        Ok(text) => classify(text, vec![Source::Linkedin]),
         Err(error) => {
             Lookup::Missing(format!("LinkedIn organik · {period} · {UNAVAILABLE}.\n\n{error}"))
         }
@@ -388,6 +390,10 @@ fn numbers(text: &str) -> Vec<(String, usize, usize)> {
     found
 }
 
+pub fn figures(text: &str) -> Vec<String> {
+    numbers(text).into_iter().map(|(value, ..)| value).collect()
+}
+
 fn cells_of(line: &str) -> Vec<String> {
     line.trim()
         .trim_matches('|')
@@ -502,7 +508,11 @@ impl Facts {
         facts
     }
 
-    /// Fakta untuk model, dibatasi supaya prompt tetap muat di konteks model lokal.
+    pub fn metrics(&self) -> impl Iterator<Item = &str> {
+        self.cells.iter().filter(|cell| cell.metric).map(|cell| cell.value.as_str())
+    }
+
+    /// Fakta untuk Luna, dengan panjang terbatas.
     /// Tabel panjang diwakili pokok yang sudah dihitung backend.
     pub fn prompt(&self, limit: usize) -> String {
         let rows = self.lines.iter().filter(|line| line.row).count();
@@ -595,7 +605,7 @@ fn positions(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 /// Angka yang terbaca sebagai metrik bisnis: persentase, rupiah, atau tiga digit ke atas selain tahun.
 pub fn unsourced_metric(line: &str, request: &str) -> bool {
-    let allowed: Vec<_> = numbers(request).into_iter().map(|(value, ..)| value).collect();
+    let allowed = figures(request);
     // Pengguna menempelkan datanya sendiri; perhitungan atas data itu boleh tampil.
     if allowed.len() >= 4 {
         return false;
@@ -662,10 +672,10 @@ mod tests {
     #[test]
     fn coverage_text_without_metrics_is_missing_data() {
         assert!(matches!(
-            classify("## Sales Production · GRÜN Canggu\n\nPeriode pembuatan booking 2026-12-22–2026-12-22 WITA.\n\nSales Production: data belum tersedia.\nCakupan sumber live VHP via Supabase: GRÜN Uluwatu · 2026-12-22 WITA.\n".into()),
+            classify("## Sales Production · GRÜN Canggu\n\nPeriode pembuatan booking 2026-12-22–2026-12-22 WITA.\n\nSales Production: data belum tersedia.\nCakupan sumber live VHP via Supabase: GRÜN Uluwatu · 2026-12-22 WITA.\n".into(), vec![Source::Vhp]),
             Lookup::Missing(_)
         ));
-        assert!(matches!(classify(PICK_UP.into()), Lookup::Read(_)));
+        assert!(matches!(classify(PICK_UP.into(), vec![Source::Vhp]), Lookup::Read(..)));
     }
 
     #[test]

@@ -31,37 +31,11 @@ pub struct Luna {
     endpoint: Url,
     key: Option<String>,
     configured: bool,
-    model: String,
-    local: bool,
-    name: String,
     inference: Semaphore,
 }
 
 pub const MODEL: &str = "gpt-6-luna";
-
-/// Konteks bawaan Ollama. Prompt yang lebih panjang dipotong Ollama tanpa pemberitahuan,
-/// jadi riwayat lama dilepas di sini dan pesan yang tetap terlalu panjang ditolak.
-const LOCAL_CONTEXT_TOKENS: usize = 4096;
-const CHARS_PER_TOKEN: f64 = 2.8;
-
-fn fit_local(system: &str, messages: &[ChatMessage], tokens: u32) -> Result<usize> {
-    let budget = (LOCAL_CONTEXT_TOKENS.saturating_sub(tokens as usize) as f64 * CHARS_PER_TOKEN)
-        as usize;
-    let mut used = system.chars().count();
-    let mut first = messages.len();
-    for message in messages.iter().rev() {
-        used += message.content.chars().count();
-        if used > budget {
-            break;
-        }
-        first -= 1;
-    }
-    ensure!(
-        first < messages.len(),
-        "Pesan terlalu panjang untuk model lokal. Persingkat lalu kirim lagi."
-    );
-    Ok(first)
-}
+const NAME: &str = "GPT-6 Luna";
 
 pub struct Call<'a> {
     pub system: String,
@@ -69,6 +43,8 @@ pub struct Call<'a> {
     pub tokens: u32,
     pub format: Option<Value>,
     pub cancel: &'a CancellationToken,
+    /// ID tugas untuk mencocokkan permintaan browser dengan log provider.
+    pub task: &'a str,
 }
 
 impl Luna {
@@ -82,13 +58,6 @@ impl Luna {
             endpoint: config.luna_url.clone(),
             key: config.luna_key.clone(),
             configured: config.luna_configured(),
-            name: if config.local_model {
-                format!("Model lokal {}", config.model)
-            } else {
-                "GPT-6 Luna".into()
-            },
-            model: config.model.clone(),
-            local: config.local_model,
             inference: Semaphore::new(1),
         })
     }
@@ -102,20 +71,16 @@ impl Luna {
             _ = call.cancel.cancelled() => bail!("Tugas dibatalkan."),
             response = async {
                 let _slot = self.inference.acquire().await?;
-                let name = &self.name;
-                ensure!(self.configured, "GPT-6 Luna belum dikonfigurasi untuk Rust. Atur GRUN_RUST_OPENAI_API_KEY.");
-                let first = if self.local { fit_local(&call.system, call.messages, call.tokens)? } else { 0 };
+                if !self.configured {
+                    eprintln!("luna time={} task={} status=belum_dikonfigurasi", crate::store::timestamp(), call.task);
+                    bail!("{NAME} belum dikonfigurasi. Isi GRUN_RUST_OPENAI_API_KEY pada backend lalu jalankan ulang.");
+                }
                 let mut messages = vec![ChatMessage::new("system", call.system)];
-                messages.extend_from_slice(&call.messages[first..]);
+                messages.extend_from_slice(&call.messages);
                 let mut body = json!({
-                    "model": self.model, "messages": messages, "stream": true, "store": false,
+                    "model": MODEL, "messages": messages, "stream": true, "store": false,
                     "reasoning_effort": "none", "max_completion_tokens": call.tokens,
                 });
-                if self.local {
-                    // Bawaan model ini (suhu 1, penalti 1,5) terlalu bebas untuk menyalin angka.
-                    body["temperature"] = json!(0.2);
-                    body["presence_penalty"] = json!(0);
-                }
                 if let Some(schema) = call.format {
                     body["response_format"] = json!({
                         "type": "json_schema",
@@ -128,39 +93,47 @@ impl Luna {
                 }
                 let started = Instant::now();
                 let mut reply = Reply::default();
+                let (mut http, mut request_id) = (0, None);
                 let result = async {
                     let response = request.send().await
-                        .map_err(|_| anyhow::anyhow!("{name} tidak dapat dihubungi atau melewati batas 5 menit."))?;
-                    ensure!(response.status().is_success(), "{name} HTTP {}.", response.status().as_u16());
+                        .map_err(|_| anyhow::anyhow!("{NAME} tidak dapat dihubungi atau melewati batas 5 menit."))?;
+                    http = response.status().as_u16();
+                    request_id = response.headers().get("x-request-id")
+                        .and_then(|value| value.to_str().ok()).map(str::to_owned);
+                    if !response.status().is_success() {
+                        return Err(refusal(response).await);
+                    }
                     let mut bytes = response.bytes_stream();
                     let mut line = Vec::new();
                     while let Some(chunk) = bytes.next().await {
-                        let chunk = chunk.map_err(|_| anyhow::anyhow!("Koneksi ke {name} terputus. Silakan ulangi."))?;
+                        let chunk = chunk.map_err(|_| anyhow::anyhow!("Koneksi ke {NAME} terputus. Silakan ulangi."))?;
                         for part in chunk.split_inclusive(|&byte| byte == b'\n') {
-                            ensure!(line.len() + part.len() <= MAX_LUNA_LINE, "Baris respons {name} terlalu besar.");
+                            ensure!(line.len() + part.len() <= MAX_LUNA_LINE, "Baris respons {NAME} terlalu besar.");
                             line.extend(part);
                             if part.ends_with(b"\n") {
-                                if reply.parse(&line, name, events).await? { return Ok(()); }
+                                if reply.parse(&line, events).await? { return Ok(()); }
                                 line.clear();
                             }
                         }
                     }
-                    if reply.parse(&line, name, events).await? { return Ok(()); }
-                    bail!("Respons {name} terputus. Silakan ulangi.")
+                    if reply.parse(&line, events).await? { return Ok(()); }
+                    bail!("Respons {NAME} terputus. Silakan ulangi.")
                 }.await;
-                if self.local {
-                    // Tanpa isi pesan. ID respons dan nama model berasal dari provider.
-                    eprintln!(
-                        "model time={} status={} model={} response_id={} messages={} output_chars={} ms={}",
-                        crate::store::timestamp(), if result.is_ok() { "ok" } else { "gagal" },
-                        reply.model.as_deref().unwrap_or("-"), reply.id.as_deref().unwrap_or("-"),
-                        messages.len(), reply.text.chars().count(), started.elapsed().as_millis(),
-                    );
-                    ensure!(
-                        result.is_err() || reply.model.as_deref() == Some(self.model.as_str()),
-                        "Provider lokal menjawab dengan model yang berbeda dari {}.", self.model
-                    );
-                }
+                // Tanpa isi pesan. ID respons, ID permintaan, dan nama model berasal dari provider.
+                eprintln!(
+                    "luna time={} task={} status={} http={http} model={} response_id={} request_id={} messages={} output_chars={} ms={}",
+                    crate::store::timestamp(), call.task, if result.is_ok() { "ok" } else { "gagal" },
+                    reply.model.as_deref().unwrap_or("-"), reply.id.as_deref().unwrap_or("-"),
+                    request_id.as_deref().unwrap_or("-"), messages.len(),
+                    reply.text.chars().count(), started.elapsed().as_millis(),
+                );
+                // Provider boleh menambahkan tanggal rilis, misalnya gpt-6-luna-2026-11-01.
+                ensure!(
+                    result.is_err() || reply.model.as_deref().is_none_or(|model| {
+                        model.strip_prefix(MODEL).is_some_and(|rest| rest.is_empty() || rest.starts_with("-20"))
+                    }),
+                    "Provider menjawab dengan model selain {MODEL}."
+                );
                 result.map(|()| reply.text)
             } => response,
         }
@@ -178,7 +151,6 @@ impl Reply {
     async fn parse(
         &mut self,
         line: &[u8],
-        name: &str,
         events: Option<&mpsc::Sender<Value>>,
     ) -> Result<bool> {
         let Some(data) = std::str::from_utf8(line)?.trim_end().strip_prefix("data:") else {
@@ -190,7 +162,7 @@ impl Reply {
         let chunk: Value = serde_json::from_str(data)?;
         ensure!(
             chunk.get("error").is_none(),
-            "{name} mengembalikan kesalahan saat inferensi."
+            "{NAME} mengembalikan kesalahan saat inferensi."
         );
         for (slot, key) in [(&mut self.id, "id"), (&mut self.model, "model")] {
             if slot.is_none() {
@@ -203,7 +175,7 @@ impl Reply {
         {
             ensure!(
                 self.text.len() + text.len() <= MAX_LUNA_OUTPUT,
-                "Respons {name} terlalu besar."
+                "Respons {NAME} terlalu besar."
             );
             self.text.push_str(text);
             if let Some(events) = events {
@@ -214,15 +186,42 @@ impl Reply {
     }
 }
 
+/// Penyebab penolakan dalam bahasa pengguna. Teks asli provider bisa memuat potongan key, jadi tidak diteruskan.
+fn refusal_text(status: u16, code: &str) -> String {
+    let cause = match (status, code) {
+        (401, _) => "key backend ditolak OpenAI",
+        (403, _) => "key backend tidak punya akses",
+        (404, _) => "model gpt-6-luna tidak tersedia untuk key backend",
+        (429, "insufficient_quota") => "kuota OpenAI habis",
+        (429, _) => "batas permintaan OpenAI tercapai, coba lagi sebentar",
+        (500.., _) => "layanan OpenAI sedang terganggu",
+        _ => "permintaan ditolak OpenAI",
+    };
+    format!("{NAME} HTTP {status}: {cause}.")
+}
+
+async fn refusal(mut response: reqwest::Response) -> anyhow::Error {
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        body.extend_from_slice(&chunk);
+        if body.len() > 64 * 1024 {
+            break;
+        }
+    }
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    anyhow::anyhow!(refusal_text(status, body["error"]["code"].as_str().unwrap_or_default()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn local_context_drops_old_turns_and_rejects_an_oversized_request() {
-        let message = |length: usize| ChatMessage::new("user", "a".repeat(length));
-        assert_eq!(fit_local("s", &[message(9000), message(900)], 600).unwrap(), 1);
-        assert_eq!(fit_local("s", &[message(900), message(900)], 600).unwrap(), 0);
-        assert!(fit_local("s", &[message(900), message(12_000)], 600).is_err());
+    fn refusals_name_the_cause() {
+        assert!(refusal_text(401, "invalid_api_key").contains("key backend ditolak"));
+        assert!(refusal_text(429, "insufficient_quota").contains("kuota"));
+        assert!(refusal_text(429, "rate_limit_exceeded").contains("batas permintaan"));
+        assert!(refusal_text(503, "").contains("terganggu"));
     }
 }

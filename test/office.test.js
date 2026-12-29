@@ -461,7 +461,11 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     const frames = (await response.text()).split('\n')
       .filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
     assert.deepEqual(frames.at(-1), { done: true });
-    assert.ok(frames.every((event) => !('task' in event || 'error' in event)));
+    assert.ok(frames.every((event) => !('error' in event)));
+    // Reporting Desk membaca, lalu hasilnya kembali ke tugas Koordinator.
+    const tasks = frames.flatMap((event) => event.task ?? []);
+    assert.ok(tasks.some((task) => task.agentId === 'reporting-desk' && task.parentTaskId === tasks[0].id));
+    assert.deepEqual([tasks.at(-1).id, tasks.at(-1).state], [tasks[0].id, state('COMPLETED')]);
     return frames.map((event) => event.t ?? '').join('');
   };
   for (const auth of [{}, { 'x-access-code': '9427' }]) {

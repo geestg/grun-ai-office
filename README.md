@@ -37,7 +37,7 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 
 - Ketik permintaan biasa dari agen mana pun. Planner GPT-6 Luna menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
 - **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
-- **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga penggunaan model lokal dan mencegah siklus.
+- **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga jumlah panggilan Luna dan mencegah siklus.
 - Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
@@ -160,11 +160,15 @@ Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Di 
 - Jika pembacaan gagal, stream mengirim `roomReport` dengan status `unavailable` tanpa event `reportEvidence`. Permintaan dengan token ruang lain menerima HTTP 401 sebelum SSE.
 - Potongan narasi tetap dikirim lewat `t`, dengan `done` atau `error` sebagai event terminal. Bukti dikirim sebelum narasi dan berasal dari satu pembacaan backend. Chat umum tetap memakai event yang sudah ada.
 
-### Model lokal dan sumber nyata
+### GPT-6 Luna dan sumber nyata
 
-Isi `GRUN_RUST_LOCAL_MODEL_URL=http://127.0.0.1:11434/v1/chat/completions` dan `GRUN_RUST_LOCAL_MODEL=<model Ollama yang terpasang>` untuk memakai Ollama. Opsi ini tidak dapat digabung dengan key OpenAI atau mock. `/api/config` menyebut model yang aktif, dan log backend mencatat ID respons serta nama model dari provider tanpa isi pesan. Kegagalan provider tampil di chat.
+GPT-6 Luna adalah satu-satunya model aplikasi. Isi `GRUN_RUST_OPENAI_API_KEY` pada backend. Tanpa key, atau saat OpenAI menolak permintaan, chat menampilkan penyebabnya. Log backend mencatat ID tugas, ID respons, ID permintaan, dan nama model dari provider tanpa isi pesan. ID tugas yang sama ada di event chat browser. `GRUN_RUST_OPENAI_MOCK_URL` hanya diterima bersama `GRUN_HERMES_FIXTURE=1` untuk tes otomatis.
 
-Dengan model lokal, agen membaca sumbernya sendiri: Reporting Desk dan Revenue & Yield membaca pilot VHP di Supabase, Paritas Tarif membaca snapshot Google Hotels, dan Social Media membaca tayangan organik LinkedIn lewat `WINDSOR_API_KEY`. Pertanyaan data ke Koordinator diteruskan ke pemilik sumbernya. Backend merender angka, model merangkum, dan ringkasan yang angkanya tidak cocok ditahan. Hasil sumber tidak dikirim ke model cloud.
+Setiap agen membaca sumbernya sendiri: Reporting Desk dan Revenue & Yield membaca pilot VHP di Supabase, Paritas Tarif membaca snapshot Google Hotels, dan Social Media membaca tayangan organik LinkedIn lewat `WINDSOR_API_KEY`. Pertanyaan data ke Koordinator diteruskan ke pemilik sumbernya. Pembacaan memerlukan PIN kantor. Backend menghitung dan merender angkanya.
+
+Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yang sudah disetujui pemilik datanya di `GRUN_LUNA_APPROVED_SOURCES` (`vhp`, `linkedin`, `google-hotels`, `company-drive`). Bawaannya kosong. Izin `vhp` hanya berlaku untuk cakupan yang dapat dibaca adapter, yaitu GRÜN Uluwatu 22 Desember 2026 WITA. Operations selalu tertutup sampai [Issue #10](https://github.com/geestg/grun-ai-office/issues/10) diputuskan. Untuk sumber yang belum disetujui, hasil backend tampil langsung tanpa ringkasan Luna. Jawaban lama yang memuatnya dilepas dari riwayat dan konteks delegasi, dan pesan yang menyalin hasilnya ditolak sebelum Luna dipanggil. Untuk sumber yang disetujui, ringkasan yang angkanya tidak cocok ditahan.
+
+Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
 Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan tujuh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan bahwa datanya belum tersedia. Fixture tidak dipakai sebagai pengganti.
 
