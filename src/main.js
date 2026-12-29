@@ -9,7 +9,6 @@ import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
-$('office-name').textContent = OFFICE.name;
 
 document.title = OFFICE.name;
 
