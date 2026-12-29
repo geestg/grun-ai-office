@@ -1,11 +1,13 @@
 import { agentById } from '../shared/roster.js';
 import { renderMarkdown } from './md.js';
+import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, streamChat } from './chat.js';
 
 const $ = (id) => document.getElementById(id);
 
 // Laporan Sales Production dijawab rute Koordinator di backend; formulirnya ada di panel Reporting.
 const REPORTING = 'reporting-desk';
+const renderReply = (text) => renderMarkdown(displayReply(text));
 const PROBLEMS = ['INPUT_REQUIRED', 'FAILED', 'CANCELED'];
 
 const labels = {
@@ -70,7 +72,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
   function paint(l) {
     if (!l.el) return;
     const b = l.el.querySelector('.bubble');
-    b.innerHTML = l.text ? renderMarkdown(l.text) : typingHtml;
+    b.innerHTML = l.text ? renderReply(l.text) : typingHtml;
     scrollDown();
   }
 
@@ -131,7 +133,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
     for (const item of live.values()) item.el = null;
     if (!history.length && !l) renderEmpty(agent);
     for (const m of history) {
-      els.messages.appendChild(m.role === 'user' ? bubble('user', '', { text: m.content }) : bubble('assistant', renderMarkdown(m.content)));
+      els.messages.appendChild(m.role === 'user' ? bubble('user', '', { text: m.content }) : bubble('assistant', renderReply(m.content)));
     }
     if (l) {
       l.el = bubble('assistant', typingHtml);
@@ -204,7 +206,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode }) {
       setHistory(id, [...sent, { role: 'assistant', content: full }]);
       if (live.get(id) !== l) return;
       live.delete(id);
-      if (l.el && currentId === id) l.el.querySelector('.bubble').innerHTML = renderMarkdown(full);
+      if (l.el && currentId === id) l.el.querySelector('.bubble').innerHTML = renderReply(full);
       onStatus(id, pending.has(id) ? 'idle' : 'done');
     } catch (err) {
       if (live.get(id) !== l) return;

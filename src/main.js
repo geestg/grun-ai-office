@@ -171,7 +171,7 @@ let needsOfficePin = false;
 
 function renderReport(room, state) {
   const summary = state.report ? summarize(state.report) : null;
-  stage?.office.setBoard(room.board, summary ? boardLines(summary) : [state.error || 'Memuat laporan…']);
+  stage?.office.setBoard(room.board, summary ? boardLines(summary, room.name) : [state.error || 'Memuat laporan…']);
   if (room === OPS_ROOM && open === 'ops') fillOps(state);
 }
 

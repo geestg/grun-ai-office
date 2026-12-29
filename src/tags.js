@@ -1,5 +1,28 @@
 import * as THREE from 'three';
 
+const GAP = 1;
+// Layar sempit: tag yang bertumpuk digeser ke atas secukupnya. Diproses dari yang paling depan (bawah),
+// jadi urutan tag tetap mengikuti urutan karakter. Tiap kotak: { x, y (dasar tag), w, h } → jarak geser.
+export function stackTags(boxes) {
+  const placed = [];
+  const lifts = new Map();
+  for (const box of [...boxes].sort((a, b) => b.y - a.y)) {
+    let y = box.y;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const p of placed) {
+        if (Math.abs(p.x - box.x) < (p.w + box.w) / 2 + GAP && y > p.y - p.h - GAP && p.y > y - box.h - GAP) {
+          y = p.y - p.h - GAP;
+          moved = true;
+        }
+      }
+    }
+    placed.push({ ...box, y });
+    lifts.set(box.id, box.y - y);
+  }
+  return lifts;
+}
+
 // Tag nama kecil di atas kepala tiap karakter: titik status + nama. Tidak ada label ruang yang melayang.
 // buttons: { [agentId]: HTMLElement } memakai elemen yang sudah ada (mis. tombol Operations yang bisa difokus).
 export function createTags(stage, container, { buttons = {} } = {}) {
@@ -28,8 +51,10 @@ export function createTags(stage, container, { buttons = {} } = {}) {
 
   const body = new THREE.Vector3();
   const canvas = stage.renderer.domElement;
+  const narrow = matchMedia('(max-width: 760px)');
   stage.onFrame(() => {
     const rect = canvas.getBoundingClientRect();
+    const boxes = [];
     for (const [id, it] of items) {
       const { c, el } = it;
       c.headAnchor(v);
@@ -53,7 +78,12 @@ export function createTags(stage, container, { buttons = {} } = {}) {
         el.classList.toggle('hover', id === hoveredId);
         it.st.textContent = c.status === 'working' ? 'mengetik…' : '';
       }
-      el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      it.p = p;
+      if (narrow.matches) boxes.push({ id, x: p.x, y: p.y, w: el.offsetWidth, h: el.offsetHeight });
+    }
+    const lifts = stackTags(boxes);
+    for (const [id, { p, el }] of items) {
+      el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - (lifts.get(id) || 0)).toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
   });
 

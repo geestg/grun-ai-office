@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { displayReply } from '../src/report.js';
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -162,7 +163,8 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   const firstThisMonth = today.slice(0, 8) + '01';
   const lastPrevMonth = addDays(firstThisMonth, -1);
   const sinceMonday = (new Date(today).getUTCDay() + 6) % 7;
-  const loaded = now.toISOString();
+  // Jam WSL bisa mundur ±0,5 detik saat disinkronkan ke Windows; backend menolak pemuatan yang waktunya di masa depan.
+  const loaded = new Date(Math.max(midnight, now.valueOf() - 5000)).toISOString();
   const reservationLine = (property, booking, line, channel, room_nights, idr, offset = 0, status = 'CONFIRMED') => ({
     property, booking, line, channel, room_nights, idr, status,
     date: makassar.format(new Date(midnight + offset)),
@@ -258,6 +260,8 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   assert.match(week, /\| OTA \| OTA \| 2 \| 4 \| 1100 \|/);
   assert.match(week, /\| Total \| \| 3 \| 7 \| 1600 \|/);
   assert.doesNotMatch(week, /TRAVEL AGENT|1200/);
+  assert.match(week, /\| Kanal VHP \| Grup v3 \| Booking \|/);
+  assert.equal(displayReply(week), week.replace('| Grup v3 |', '| Grup |'), 'hanya judul kolom yang berubah saat ditampilkan');
   const canggu = await answer(prompt('Canggu', 'hari ini'));
   assert.match(canggu, /\| TRAVEL AGENT \| B2B \| 1 \| 5 \| 1200 \|/);
   assert.doesNotMatch(canggu, /RSV BY WHATSAPP|\| OTA \|/);

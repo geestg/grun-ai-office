@@ -263,7 +263,9 @@ body[data-panel='ops'] .ops-panel, body[data-panel='chat'] #panel { transform: n
   .wordmark { --size: 74px; }
   .brand strong { font-size: 19px; }
   #topbar nav { margin-left: auto; }
-  .tag { font-size: 9px; padding: 2px 4px; gap: 2px; }
+  .tag { font-size: 10px; line-height: 13px; padding: 0 5px 0 4px; gap: 3px; border: 0; }
+  .ops-tag::after { content: ''; position: absolute; inset: -6px 0; } /* area sentuh lebih tinggi dari pill */
+  .tag .s { width: 5px; height: 5px; }
   #more-menu { left: auto; right: 0; width: min(320px, 88vw); padding: 14px; gap: 8px; }
   body.slot-open #stage { right: 0; bottom: 62dvh; }
   .side-card, #panel { left: var(--gutter); right: var(--gutter); width: auto; top: auto; bottom: var(--bottom); max-height: 60dvh; }

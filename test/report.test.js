@@ -12,7 +12,7 @@ test('Kartu Sales menampilkan laporan demo apa adanya', async () => {
   assert.equal(sales.title, 'Laporan demo Sales & Marketing');
   assert.deepEqual(sales.badges, ['Sintetis']);
   assert.match(sales.text, /Merek A 12, Merek B 8/);
-  assert.deepEqual(boardLines(sales), [sales.title, sales.text]);
+  assert.deepEqual(boardLines(sales, 'Sales & Marketing'), ['Sales & Marketing', 'Fixture sintetis', sales.text]);
 });
 
 test('Kartu Operations menampilkan fixture, tanggal bisnis, status aturan, dan sumber', async () => {
@@ -21,8 +21,9 @@ test('Kartu Operations menampilkan fixture, tanggal bisnis, status aturan, dan s
   assert.ok(ops.meta.some(([label, value]) => label === 'Tanggal bisnis' && value === '2026-12-21'));
   assert.equal(ops.sources.length, 7);
   assert.ok(ops.sources.every((source) => source.status === 'ok'));
-  assert.equal(boardLines(ops)[0], 'Briefing Operations demo — data lengkap');
-  assert.equal(boardLines(ops)[2], 'Sumber terbaca: 7 dari 7');
+  assert.equal(ops.title, 'Briefing Operations demo — data lengkap', 'judul sumber tetap');
+  assert.deepEqual(boardLines(ops, 'Operations & Performance').slice(0, 4),
+    ['Operations & Performance', 'Fixture sintetis', 'Senin, 21 Desember 2026', 'Sumber terbaca: 7 dari 7']);
 
   const bundled = summarize(await fixture('operations-performance'));
   assert.equal(bundled.title, 'Morning Board demo');

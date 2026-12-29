@@ -583,6 +583,39 @@ try {
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
     }
   });
+  await step('390×844: tag nama tidak bertumpuk dan semua agen dapat dipilih lewat menu Tim', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const tags = `(() => {
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const boxes = [...document.querySelectorAll('[data-agent].on')].map((t) => { const r = t.getBoundingClientRect(); return { id: t.dataset.agent, l: r.left, t: r.top, r: r.right, b: r.bottom, lift: +t.dataset.bodyY - r.bottom }; });
+      const hits = [];
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) hits.push(a.id + '/' + b.id); }));
+      return { count: boxes.length, hits: hits.join(' '), out: boxes.filter((b) => b.l < stage.left || b.r > stage.right || b.t < stage.top || b.b > stage.bottom).map((b) => b.id).join(' '), lift: Math.round(Math.max(...boxes.map((b) => b.lift))) };
+    })()`;
+    const ids = [...AGENTS.map((agent) => agent.id), 'operations-desk'];
+    const v = (await interact([
+      { viewport: { w: 390, h: 844 } },
+      { nav: `${vite.url}/?tag=1` },
+      { waitFor: `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`, timeout: 20000 },
+      { wait: 500 },
+      { as: 'home', eval: tags },
+      { screenshot: windowsPath(path.join(out, 'sesudah-390x844.png')) },
+      ...ids.flatMap((id) => [
+        ...clickOn('#chips-more'), ...clickOn(`#more-menu [data-key="${id}"]`),
+        { as: id, eval: `({ panel: document.body.dataset.panel, name: document.querySelector(document.body.dataset.panel === 'ops' ? '#ops-title' : '#who-name').textContent, pressed: document.querySelector('#more-menu [data-key="${id}"]').getAttribute('aria-pressed') })` },
+      ]),
+      { wait: 500 },
+      { as: 'open', eval: tags },
+    ])).named;
+    for (const key of ['home', 'open']) {
+      assert.equal(v[key].count, ids.length, `${key}: semua tag tampil`);
+      assert.equal(v[key].hits, '', `${key}: tag bertumpuk`);
+      assert.equal(v[key].out, '', `${key}: tag di luar kanvas`);
+      assert.ok(v[key].lift <= 30, `${key}: tag terlalu jauh dari karakternya (${v[key].lift}px)`);
+    }
+    for (const agent of AGENTS) assert.deepEqual(v[agent.id], { panel: 'chat', name: agent.name, pressed: 'true' });
+    assert.deepEqual(v['operations-desk'], { panel: 'ops', name: 'Briefing Operations', pressed: 'true' });
+  });
   await stop(vite);
   await stop(backend);
 } catch (error) {

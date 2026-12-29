@@ -35,12 +35,13 @@ export function summarize(report) {
   };
 }
 
-// Baris singkat untuk papan 3D di lantai.
-export function boardLines(summary) {
+// Baris singkat untuk papan 3D di lantai. Judulnya nama ruang; judul laporan sumber tidak diubah.
+export function boardLines(summary, title = summary?.title) {
   if (!summary) return ['Laporan belum tersedia'];
-  const lines = [summary.title];
+  const lines = [title];
+  if (summary.badges.includes('Sintetis')) lines.push('Fixture sintetis');
   const date = summary.meta.find(([label]) => label === 'Tanggal bisnis');
-  if (date) lines.push(`${date[0]}: ${date[1]}`);
+  if (date) lines.push(dateLabel(date[1]));
   if (summary.sources.length) {
     const ok = summary.sources.filter((source) => source.status === 'ok').length;
     lines.push(`Sumber terbaca: ${ok} dari ${summary.sources.length}`);
@@ -68,6 +69,9 @@ export function opsBriefing(report) {
     proposal: /usulan/i.test(rules),
   };
 }
+
+// Jawaban backend disimpan apa adanya; hanya judul kolom tabelnya yang disederhanakan saat ditampilkan.
+export const displayReply = (reply) => reply.replace(/^\|.*\|\s*$/gm, (row) => row.replace('| Grup v3 |', '| Grup |'));
 
 export function dateLabel(value) {
   const date = new Date(`${text(value)}T00:00:00Z`);
