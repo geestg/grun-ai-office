@@ -252,7 +252,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
 
   function autosize() {
     els.input.style.height = 'auto';
-    els.input.style.height = `${Math.min(els.input.scrollHeight, 140)}px`;
+    if (els.input.scrollHeight) els.input.style.height = `${Math.min(els.input.scrollHeight, 140)}px`;
   }
 
   // ---------- event ----------
@@ -315,9 +315,7 @@ export function createPanel({ onSelect, onClose, onStatus, onNeedCode, isDemo })
       switchDraft(agentId);
       render(agentId);
       if (isDemo()) document.getElementById('banner').hidden = false;
-      setTimeout(() => {
-        if (currentId === agentId && matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
-      }, 350);
+      if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
     },
     close() {
       switchDraft(null);

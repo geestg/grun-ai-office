@@ -50,7 +50,7 @@ function addGroup(name, agents) {
   const group = document.createElement('section');
   const heading = document.createElement('h2');
   heading.textContent = name;
-  group.append(heading);
+  if (name) group.append(heading);
   for (const agent of agents) {
     const button = document.createElement('button');
     button.dataset.key = agent.id;
@@ -63,10 +63,17 @@ function addGroup(name, agents) {
     };
     group.append(button);
   }
+  if (!name) group.className = 'individual-agents';
   directory.append(group);
 }
-for (const division of DIVISIONS) addGroup(division.name, AGENTS.filter(agent => agent.division === division.id));
-if (OPS) addGroup(OPS.zoneName, [OPS]);
+const individualAgents = [];
+for (const division of DIVISIONS) {
+  const agents = AGENTS.filter(agent => agent.division === division.id);
+  if (agents.length > 1) addGroup(division.name, agents);
+  else individualAgents.push(...agents);
+}
+if (OPS) individualAgents.push(OPS);
+addGroup('', individualAgents);
 function mark() {
   $('home').setAttribute('aria-current', open ? 'false' : 'page');
   for (const button of directory.querySelectorAll('button')) {
@@ -91,7 +98,10 @@ function setOpen(kind) {
   const host = kind === 'chat' ? $('panel') : $('dock');
   host.append($('composer'));
   $('dock').hidden = Boolean(kind);
-  if (!kind) $('input').placeholder = 'Tanya Koordinator…';
+  if (!kind) {
+    $('input').placeholder = 'Tanya Koordinator…';
+    $('input').dispatchEvent(new Event('input'));
+  }
   document.body.dataset.panel = kind;
   document.body.classList.toggle('slot-open', Boolean(kind));
   $('panel').inert = kind !== 'chat';
@@ -167,7 +177,7 @@ function renderReport(room, state) {
 }
 
 async function loadReport(room) {
-  if (!$('gate').hidden) return;
+  if (!$('gate').hidden || reportRequests.has(room.id)) return;
   const request = Symbol();
   reportRequests.set(room.id, request);
   let state;
@@ -185,6 +195,7 @@ async function loadReport(room) {
     state = { error: 'Backend tidak dapat dihubungi.' };
   }
   if (reportRequests.get(room.id) !== request) return;
+  reportRequests.delete(room.id);
   if (state.report) reports.set(room.id, state);
   else reports.delete(room.id);
   renderReport(room, state);
@@ -194,28 +205,49 @@ async function loadReport(room) {
 // Klik karakter, tag namanya, atau tab Operations membuka briefing.
 function fillOps(state) {
   const b = state.report ? opsBriefing(state.report) : null;
-  $('ops-title').textContent = state.error || b?.title || 'Memuat laporan…';
-  $('ops-source').textContent = b?.source || '—';
+  const report = state.report;
+  $('ops-source').textContent = report?.synthetic && !/sintetis/i.test(b.source) ? 'Fixture sintetis · ' + b.source : b?.source || state.error || 'Memuat laporan…';
   $('ops-date').textContent = b?.businessDate || '—';
   $('ops-rules').hidden = !b;
-  $('ops-rules').textContent = b ? (b.proposal ? `Aturan masih usulan · ${b.rules}` : b.rules) : '';
+  $('ops-rules').textContent = b ? (b.proposal ? `[USULAN] ${b.rules.replace(/^usulan[: ]*/i, '')}` : b.rules) : '';
   const list = $('ops-priority');
   list.replaceChildren();
   for (const p of b?.priorities || []) {
     const li = document.createElement('li');
-    li.textContent = p.id;
-    if (p.category) {
-      const c = document.createElement('small');
-      c.textContent = p.category;
-      li.append(c);
-    }
+    li.textContent = p.category || 'Kasus Operations';
+    const id = document.createElement('small');
+    id.textContent = p.id;
+    li.append(id);
     list.append(li);
   }
+  const details = $('ops-details');
+  details.replaceChildren();
+  if (!report) return;
+  const d = report.derived || {};
+  const sources = summarize(report).sources;
+  const sections = [
+    ['Ringkasan harian', [report.title, ...sources.map(x => x.title + ' · ' + (x.freshness || x.status))]],
+    ['Guest Happiness dan insiden', (report.cases || []).map(x => [x.category, x.id, x.derived?.status].filter(Boolean).join(' · '))],
+    ['Check-out dan follow-up', (report.checkouts || []).map(x => [x.case_id, x.departure, x.derived?.followup_status].filter(Boolean).join(' · '))],
+    ['Kesiapan dan hari sibuk', [['Tamu menginap', d.readiness?.in_house], ['Kedatangan', d.readiness?.arrivals], ['Keberangkatan', d.readiness?.departures]].map(([label,value]) => label + ' · ' + (value ?? 'belum tersedia'))],
+    ['Indikator Operations', Object.entries(d.indicators || {}).map(([key,x]) => key.replaceAll('_', ' ') + ' · ' + (x.value?.count ?? (typeof x.value === 'number' ? x.value : 'belum tersedia')) + ' · ' + x.status)],
+    ['Kekosongan data dan keputusan', [...(d.gaps || []), ...(d.conflicts || []).map(x => typeof x === 'string' ? x : x.note || x.id || 'Konflik tercatat')]],
+  ];
+  for (const [title, lines] of sections) {
+    const item = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = title;
+    const body = document.createElement('p');
+    body.textContent = lines.filter(Boolean).join('\n') || 'Data belum tersedia';
+    item.append(heading, body);
+    details.append(item);
+  }
+
 }
 function openOps() {
   if (!OPS) return;
   setOpen('ops');
-  $('ops-kicker').textContent = OPS_FLOOR.name;
+
   fillOps(reports.get(OPS_ROOM.id) || {});
   if (!reports.has(OPS_ROOM.id)) loadReport(OPS_ROOM);
   $('ops-panel').style.setProperty('--c', OPS.color);
@@ -231,8 +263,9 @@ if (OPS) {
   $('ops-report').addEventListener('click', () => {
     selectAgent('coordinator');
     const input = $('input');
-    if (!input.value.trim()) {
-      input.value = 'Ringkas prioritas Operations & Performance.';
+    const context = 'Ringkas prioritas Operations & Performance.';
+    if (!input.value.includes(context)) {
+      input.value = [context, input.value.trim()].filter(Boolean).join('\n\n');
       input.dispatchEvent(new Event('input'));
     }
     input.focus({ preventScroll: true });

@@ -273,7 +273,7 @@ try {
     const panelState = `(() => { const p = document.getElementById('ops-panel'); return { open: !p.hidden, focus: document.activeElement?.id || '',
       expanded: document.getElementById('ops-tag').getAttribute('aria-expanded'), panel: document.body.dataset.panel,
       title: ${$text('ops-title')}, source: ${$text('ops-source')}, date: ${$text('ops-date')}, rules: ${$text('ops-rules')},
-      priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.firstChild.textContent.trim()),
+      priorities: [...p.querySelectorAll('#ops-priority li')].map((li) => li.querySelector("small").textContent.trim()),
       note: p.querySelector('.ops-note').textContent, inputs: p.querySelectorAll('input,textarea').length,
       reportAbsent: !document.getElementById('report-panel'), chatHidden: document.getElementById('panel').getAttribute('aria-hidden') === 'true' }; })()`;
     const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
@@ -352,13 +352,13 @@ try {
     assert.equal(v.tag.canvasHit, 'scene', 'titik klik karakter jatuh di kanvas 3D');
     assert.equal(v.clickOpened, true, 'klik karakter Operations membuka briefing');
     const p = v.panel;
-    assert.equal(p.title, ops.title);
+    assert.equal(p.title, 'Briefing Operations');
     assert.equal(p.source, 'Fixture sintetis');
     assert.equal(p.source, ops.source);
     assert.equal(p.date, ops.business_date);
     assert.deepEqual(p.priorities, ops.derived.priority.slice(0, 3));
     assert.match(p.rules, /usulan/i);
-    assert.match(p.note, /Tanya Koordinator soal Operations/);
+    assert.match(p.note, /Bahas dengan Koordinator/);
     assert.equal(p.inputs, 0, 'tidak ada input chat di panel Operations');
     assert.equal(p.focus, 'ops-close');
     assert.equal(p.expanded, 'true');
