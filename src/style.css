@@ -280,7 +280,7 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 #briefing-close { margin: 8px 8px 0 4px; }
 .msg[data-briefing] .bubble { padding-bottom: 0; }
 .msg[data-briefing] .bubble > p { margin-bottom: 2px; }
-.msg[data-briefing] .bubble > p:first-child:not(:nth-last-child(2)) { color: var(--ink-soft); font-size: 12px; }
+.msg[data-briefing] .bubble > p:first-child:not(:nth-last-child(2)) { color: var(--ink-soft); font-size: 12px; text-wrap: balance; }
 
 /* Morning Board: satu angka besar, lalu daftar yang dipisahkan ruang, bukan garis atau kartu. */
 .board { font-variant-numeric: tabular-nums; }
@@ -314,6 +314,7 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 .board-detail :is(td, th) + * { padding-left: 12px; }
 .board-detail td { white-space: nowrap; }
 .board-detail thead th { vertical-align: bottom; }
+.board-detail thead th + th { text-align: right; }
 .board-detail .link { margin-top: 4px; }
 .board .gaps { display: block; margin: 0; font-size: 13px; }
 .board .gaps dt { margin-top: 8px; color: var(--ink); font-weight: 600; }
