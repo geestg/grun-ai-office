@@ -56,6 +56,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   let pending; // tugas yang menunggu keterangan
   let tasks = new Map();
   let origin = null;
+  let subject = null; // laporan yang sedang dibahas: { id, context }, selama pesannya masih diawali konteksnya
 
   // ---------- pesan ----------
   const scrollDown = (force = false) => {
@@ -157,6 +158,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     arrive(bubble('user', '', text));
     if (!alone) draft('');
     tasks = new Map();
+    const report = !alone && subject && text.startsWith(subject.context.trim()) ? subject.id : undefined;
     const mine = live = { text: '', el: null, abort: new AbortController(), steps: new Map(), report: null, raf: 0 };
     live.el = arrive(pendingBubble());
     renderActivity();
@@ -166,8 +168,9 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     try {
       const full = await streamChat(AGENT, alone ? sent.slice(-1) : sent, {
         signal: mine.abort.signal,
-        taskId: alone ? undefined : pending,
+        taskId: alone || report ? undefined : pending,
         briefing,
+        report,
         onStage: (stage) => {
           const [state, label] = STAGES[stage.state] || STAGES.berjalan;
           mine.steps.set(stage.id, { id: stage.id, name: stage.label, state, label });
@@ -351,8 +354,10 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
         if (property) custom.property.value = property;
         shape();
       }
-      const context = `Tentang laporan ${entry.title.replace(/^Laporan /, '').split(' · ')[0]}: `;
-      if (!input.value.trim() || input.value.startsWith('Tentang laporan ')) draft(context);
+      const [title, period] = [entry.title.replace(/^Laporan /, ''), entry.period].map((text) => text.split(' · '));
+      const context = `Tentang laporan ${title.slice(0, 2).join(' ')}, ${period[0]}: `;
+      subject = { id: entry.id, context };
+      draft(context + input.value.replace(/^Tentang laporan [^:]*: ?/, '')); // draf manajer tetap ada setelah konteksnya
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
     },

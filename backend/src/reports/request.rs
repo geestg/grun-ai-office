@@ -1,7 +1,7 @@
 //! Membaca permintaan laporan: jenis, properti, periode, dan format. Bagian yang kurang ditanyakan,
 //! tidak ditebak.
 
-use super::Kind;
+use super::{Document, Kind, span};
 use crate::sales_scope::{DateRange, MONTHS, Property};
 use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate};
 
@@ -190,6 +190,50 @@ impl Request {
         useful
     }
 
+    /// Revisi atas laporan yang sedang dibaca, ditulis sebagai permintaan lengkap. Jenis, properti, dan periode
+    /// yang tidak disebut mengikuti laporan itu. `None` bila pesannya bertanya, bukan meminta laporan baru.
+    pub(crate) fn revision(document: &Document, text: &str, now: DateTime<FixedOffset>) -> Option<String> {
+        let change = text.split_once(": ").filter(|(about, _)| about.starts_with("Tentang laporan ")).map_or(text, |(_, change)| change);
+        let list = words(change);
+        let list: Vec<_> = list.iter().map(String::as_str).collect();
+        let has = |terms: &[&str]| terms.iter().any(|term| list.contains(term));
+        let asks = has(&["apa", "apakah", "kenapa", "mengapa", "bagaimana", "berapa", "jelaskan", "email", "caption", "draf"]) || change.contains('?');
+        let changes = has(&["ubah", "ganti", "revisi", "jadikan", "pakai", "gunakan", "buat", "buatkan", "susun", "perbarui", "ulangi", "unduh", "cetak", "pdf", "html"])
+            || list.first() == Some(&"untuk");
+        let mut request = Self::default();
+        if asks || !changes || !(request.fill(change, now) || request.other_format || has(&["perbarui", "ulangi"])) {
+            return None;
+        }
+        let sales = |kind| matches!(kind, Kind::SalesProduction | Kind::PickUp | Kind::Channels);
+        let kind = request.kind.unwrap_or(document.kind);
+        let mut out = format!("Buat laporan {}", kind.label());
+        let scope = words(&document.property);
+        let scope: Vec<_> = scope.iter().map(String::as_str).collect();
+        let mut known = Property::mentioned(&scope);
+        let property = match (known.next(), known.next()) {
+            _ if request.property.is_some() || request.several => request.property,
+            (Some(one), None) => Some(one),
+            _ => None,
+        };
+        if let Some(property) = property.filter(|_| sales(kind) || kind == Kind::Prices) {
+            out += &format!(" {}", property.label());
+        }
+        // Periode hanya diteruskan ke laporan dengan dasar tanggal yang sama. Yang tidak jelas ditanyakan.
+        let range = match request.range {
+            Some(range) => range.ok(),
+            None => (kind == document.kind || sales(kind) && sales(document.kind)).then_some(DateRange { start: document.start, end: document.end }),
+        };
+        if let Some(range) = range {
+            out += &format!(" {}", span(range.start, range.end));
+        }
+        if request.formats.is_empty() && request.other_format {
+            out += " dalam Excel";
+        } else if !request.formats.is_empty() {
+            out += &format!(" dalam {}", request.formats.join(" dan "));
+        }
+        Some(out)
+    }
+
     /// Pesanan lengkap, atau satu pertanyaan untuk semua bagian yang kurang.
     pub(crate) fn order(&self, now: DateTime<FixedOffset>) -> Result<Order, String> {
         let today = now.with_timezone(&crate::sales_production::WITA).date_naive();
@@ -283,6 +327,37 @@ mod tests {
         assert!(order("Buat laporan pick up uluwatu 1 sampai 40 desember 2026").is_err());
         assert!(order("Buat laporan pick up uluwatu 2 januari 2027").err().unwrap().contains("belum berjalan"));
         assert!(order("Buat laporan pick up uluwatu kemarin dalam excel").err().unwrap().contains("PDF dan HTML"));
+    }
+
+    #[test]
+    fn a_revision_keeps_what_the_manager_does_not_change() {
+        let date = |text: &str| text.parse().unwrap();
+        let open = Document::new(Kind::PickUp, "GRÜN Uluwatu", "", date("2026-12-22"), date("2026-12-22"));
+        let revise = |text: &str| Request::revision(&open, &format!("Tentang laporan Pick Up GRÜN Uluwatu, 22 Desember 2026: {text}"), now());
+        for (text, kind, property, start, end, formats) in [
+            ("buat untuk 21 Desember 2026", Kind::PickUp, Property::Uluwatu, "2026-12-21", "2026-12-21", &["pdf", "html"][..]),
+            ("ganti ke Canggu", Kind::PickUp, Property::Canggu, "2026-12-22", "2026-12-22", &["pdf", "html"]),
+            ("ubah periodenya jadi 7 hari dalam PDF", Kind::PickUp, Property::Uluwatu, "2026-12-23", "2026-12-29", &["pdf"]),
+            ("jadikan laporan Channels", Kind::Channels, Property::Uluwatu, "2026-12-22", "2026-12-22", &["pdf", "html"]),
+            ("untuk 1 sampai 7 Desember 2026", Kind::PickUp, Property::Uluwatu, "2026-12-01", "2026-12-07", &["pdf", "html"]),
+            ("perbarui", Kind::PickUp, Property::Uluwatu, "2026-12-22", "2026-12-22", &["pdf", "html"]),
+        ] {
+            let found = order(&revise(text).expect(text)).unwrap_or_else(|ask| panic!("{text}: {ask}"));
+            assert_eq!((found.kind, found.property), (kind, Some(property)), "{text}");
+            assert_eq!((found.range.start.to_string(), found.range.end.to_string()), (start.into(), end.into()), "{text}");
+            assert_eq!(found.formats, formats, "{text}");
+        }
+        for (text, asked) in [("ganti ke Canggu dan Ubud", "properti"), ("buat untuk 40 Desember 2026", "periode"), ("jadikan excel", "PDF dan HTML"), ("ganti ke harga tampil", "tanggal inap")] {
+            assert!(order(&revise(text).expect(text)).err().expect(text).contains(asked), "{text}");
+        }
+        for text in ["kenapa room nights kemarin turun?", "berapa ADR Canggu", "buat lebih ringkas", "terima kasih", ""] {
+            assert!(revise(text).is_none(), "{text}");
+        }
+        // Setiap nama jenis terbaca kembali sebagai jenis yang sama.
+        for kind in [Kind::SalesProduction, Kind::PickUp, Kind::Channels, Kind::Prices, Kind::B2b, Kind::Linkedin, Kind::MorningBoard, Kind::OnTheBooks,
+            Kind::RoomProduction, Kind::Hours, Kind::GuestHappiness, Kind::Audience, Kind::Ads] {
+            assert_eq!(Request::parse(&format!("Buat laporan {}", kind.label()), now()).unwrap().kind, Some(kind));
+        }
     }
 
     #[test]

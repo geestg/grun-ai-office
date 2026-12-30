@@ -918,6 +918,11 @@ try {
         { eval: `(document.querySelector('#desk-latest .report > .report-actions').scrollIntoView({ block: 'center' }), true)` },
         ...clickOn('#desk-latest .report > .report-actions .retry:not([data-format])'),
         { as: 'about', waitFor: `!document.getElementById('ask').hidden && /^Tentang laporan .+: $/.test(document.getElementById('input').value) && document.activeElement.id === 'input'` },
+        // Revisi dikerjakan dengan cakupan laporan itu, tanpa menyebut jenis atau periodenya lagi.
+        { eval: `(window.cards = document.querySelectorAll('.report-card').length, true)` },
+        { type: 'jadikan PDF saja' }, { key: 'Enter' },
+        { as: 'revised', waitFor: `${idle} && document.querySelectorAll('.report-card').length === cards + 1`, timeout: 30000 },
+        { as: 'revision', eval: `({ title: [...document.querySelectorAll('.msg.assistant .bubble')].at(-1).innerText.includes('Prioritas B2B'), files: [...[...document.querySelectorAll('.report-card')].at(-1).querySelectorAll('[data-format]')].map((el) => el.dataset.format) })` },
         ...clickOn('#ask-close'),
         { viewport: { w: 390, h: 844 } }, { wait: 400 },
         { as: 'fitMobile', eval: fit },
@@ -929,7 +934,7 @@ try {
         { wait: 2500 },
         { as: 'repeat', eval: `document.querySelectorAll('.toast, .say').length` },
       ])).named;
-      for (const key of ['toast', 'said', 'noticeOpened', 'filled', 'expanded', 'savedResult', 'asked', 'reported', 'newest', 'saved', 'reading', 'second', 'restored', 'past', 'order', 'about', 'again']) assert.equal(v[key], true, key);
+      for (const key of ['toast', 'said', 'noticeOpened', 'filled', 'expanded', 'savedResult', 'asked', 'reported', 'newest', 'saved', 'reading', 'second', 'restored', 'past', 'order', 'about', 'revised', 'again']) assert.equal(v[key], true, key);
       const toasts = [v.toasts].flat();
       assert.ok(toasts.length >= 1 && toasts.length <= 2 && toasts.every(({ id }) => !id.startsWith('briefing:')), JSON.stringify(toasts));
       assert.match(toasts[0].text, /Prioritas tinggi.*WITA[\s\S]*Belum dibaca/);
@@ -950,6 +955,7 @@ try {
       assert.ok(v.files.every(([, size]) => size > 3000));
       assert.equal(v.talks, 'Buat laporan Pick Up');
       for (const key of ['fitDesk', 'fitChat', 'fitMobile', 'fitAsk']) assert.deepEqual(v[key], { wide: 0, page: 0, out: [], covered: [] }, key);
+      assert.deepEqual(v.revision, { title: true, files: ['pdf'] }, 'revisi membawa konteks laporan');
       assert.equal(v.repeat, 0, 'popup atau bubble lama muncul lagi setelah muat ulang');
       assert.equal(office.state.luna, 0, 'laporan dikirim ke Luna');
     } finally {

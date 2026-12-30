@@ -645,6 +645,16 @@ fn clean_messages(raw: &Value) -> Vec<ChatMessage> {
     messages
 }
 
+/// Permintaan lengkap untuk revisi atas laporan yang sedang dibuka pengirim.
+async fn revision(state: &App, id: &str, text: &str) -> Option<String> {
+    let (runtime, id, text) = (state.runtime.clone(), id.to_owned(), text.to_owned());
+    let found = tokio::task::spawn_blocking(move || {
+        let document = stored_document(&runtime, &id)?;
+        anyhow::Ok(document.and_then(|document| crate::reports::Request::revision(&document, &text, Utc::now().fixed_offset())))
+    });
+    found.await.ok()?.inspect_err(|error| eprintln!("Revisi laporan: {error:#}")).ok()?
+}
+
 async fn chat(
     State(state): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -669,7 +679,13 @@ async fn chat(
     let Some(agent) = body["agentId"].as_str().and_then(roster::find) else {
         return error(StatusCode::BAD_REQUEST, "Agen tidak ditemukan.");
     };
-    let messages = clean_messages(&body["messages"]);
+    let mut messages = clean_messages(&body["messages"]);
+    if let Some(id) = body["report"].as_str().filter(|_| agent.id == "coordinator" && body.get("taskId").is_none())
+        && let Some(last) = messages.last_mut().filter(|m| m.role == "user")
+        && let Some(request) = revision(&state, id, &last.content).await
+    {
+        last.content = request;
+    }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return error(StatusCode::BAD_REQUEST, "Pesan kosong.");
     };

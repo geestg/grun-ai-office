@@ -78,6 +78,23 @@ test('Permintaan yang kurang ditanyakan, lalu dilengkapi pada tugas yang sama', 
   assert.deepEqual([document.status, document.gaps], ['lengkap', []]);
 });
 
+test('Revisi memakai cakupan laporan yang sedang dibuka, juga untuk hasil terjadwal', async (t) => {
+  const app = await office(t);
+  const { report } = await app.ask('Buat laporan Pick Up Canggu 7 hari');
+  const pdf = await app.ask('Tentang laporan Pick Up GRÜN Canggu: ganti ke PDF saja', { report: report.id });
+  assert.deepEqual([pdf.report.property, pdf.report.period, pdf.report.formats], ['GRÜN Canggu', report.period, ['pdf']]);
+  const moved = await app.ask('Tentang laporan Pick Up GRÜN Canggu: buat untuk kemarin', { report: report.id });
+  assert.equal(moved.report.property, 'GRÜN Canggu');
+  assert.ok(moved.text.includes(`Room nights: ${produced('GRÜN Canggu', wita(-1)).room_nights}`), moved.text);
+
+  await app.get('/api/office/briefing');
+  const scheduled = await app.ask('Tentang laporan Pick Up GRÜN Uluwatu: jadikan Channels', { report: `${wita()}.1.revenue-yield` });
+  assert.deepEqual([scheduled.report?.kind, scheduled.report?.property], ['channels', 'GRÜN Uluwatu'], scheduled.text);
+  // Laporan yang tidak dikenal tidak menebak cakupan, dan pertanyaan tidak berubah menjadi laporan baru.
+  assert.equal((await app.ask('Tentang laporan Pick Up: buat untuk kemarin', { report: '../x' })).report, undefined);
+  assert.equal((await app.ask('Tentang laporan Pick Up GRÜN Canggu: kenapa turun?', { report: report.id })).report, undefined);
+});
+
 test('Data kosong atau parsial tidak pernah menjadi laporan lengkap', async (t) => {
   const app = await office(t);
   app.state.missing.add(wita(-3));
