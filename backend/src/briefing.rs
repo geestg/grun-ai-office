@@ -445,11 +445,13 @@ impl Collected {
 
     fn prices(&mut self, sources: &Sources, date: NaiveDate) {
         const TITLE: &str = "Yielding";
-        let points = sources
-            .hotels
-            .as_deref()
-            .and_then(|directory| google_hotels::captured(directory, "Uluwatu", date).ok())
-            .and_then(|report| price_item(&report, date));
+        // Uluwatu lebih dulu. Properti berikutnya dipakai bila Google tidak menampilkan harganya.
+        let points = sources.hotels.as_deref().and_then(|directory| {
+            [Property::Uluwatu, Property::Canggu, Property::Ubud].into_iter().find_map(|property| {
+                let name = property.label().trim_start_matches("GRÜN ");
+                price_item(&google_hotels::captured(directory, name, date).ok()?, date, property)
+            })
+        });
         let check = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, date));
         match points {
             Some(mut item) => {
@@ -460,9 +462,14 @@ impl Collected {
                     .filter_map(|scan| Some((scan.property, scan.lowest.as_ref()?)))
                     .map(|(property, (seller, gap))| format!("{property}: {seller} {}{}%", if *gap < 0.0 { "−" } else { "+" }, gap.abs().round()))
                     .collect();
+                let mut notes = Vec::new();
                 if !others.is_empty() {
-                    item.note = Some(format!("Termurah dibanding Situs Resmi di properti lain, {}.", others.join("; ")));
+                    notes.push(format!("Termurah dibanding Situs Resmi di properti lain, {}.", others.join("; ")));
                 }
+                for scan in check.iter().flat_map(|check| &check.properties).filter(|scan| scan.is_empty()) {
+                    notes.push(format!("Google Hotels tidak menampilkan harga {} saat dipindai.", scan.property));
+                }
+                item.note = (!notes.is_empty()).then(|| notes.join(" "));
                 self.items.push(item);
             }
             None => self.gaps.push(gap(TITLE, "Belum ada harga tampil untuk inap malam ini.")),
@@ -768,7 +775,8 @@ fn b2b_item(pipeline: &Pipeline, date: NaiveDate) -> Item {
     }
 }
 
-fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
+fn price_item(report: &Value, date: NaiveDate, property: Property) -> Option<Item> {
+    let name = property.label().trim_start_matches("GRÜN ");
     let offers = report["offers"].as_array()?;
     let official = offers.iter().find(|offer| offer["official"] == true)?["amount"].as_f64()?;
     let compared: Vec<_> = offers
@@ -787,7 +795,7 @@ fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
     below.sort_by(|a, b| a.1.total_cmp(&b.1));
     Some(Item {
         topic: Topic::Yielding,
-        title: "Harga tampil Uluwatu".into(),
+        title: format!("Harga tampil {name}"),
         lead: lead(under.to_string(), "penawaran di bawah Situs Resmi"),
         context: format!(
             "dari {} untuk inap {} · harga {}",
@@ -802,7 +810,7 @@ fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
             }),
         ),
         headline: format!(
-            "{under} dari {} penawaran Uluwatu malam ini tampil di bawah Situs Resmi{}.",
+            "{under} dari {} penawaran {name} malam ini tampil di bawah Situs Resmi{}.",
             compared.len(),
             if stale_days.is_some() {
                 format!(", menurut harga yang diambil {}", day_near(checked.with_timezone(&WITA).date_naive(), date))
@@ -824,7 +832,7 @@ fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
             (under > 0).then(|| format!("Cocokkan harga {} dengan booking engine.", lowest.0))
         },
         owner: None,
-        property: Property::Uluwatu.label().into(),
+        property: property.label().into(),
         basis: "tanggal inap".into(),
         period_start: date,
         period_end: date,
@@ -1692,7 +1700,7 @@ mod tests {
             "official": status.is_none(), "comparison": status.map(|status| json!({"status": status}))});
         let report = json!({"checked_at_wita": "2026-12-22T13:00:00+08:00", "offers": [
             offer("Hotel", 1_000_000.0, None), offer("Agoda", 900_000.0, Some("Undercut")), offer("Trip", 1_000_000.0, Some("Parity"))]});
-        let price = price_item(&report, "2026-12-30".parse().unwrap()).unwrap();
+        let price = price_item(&report, "2026-12-30".parse().unwrap(), Property::Uluwatu).unwrap();
         assert_eq!((price.stale_days, price.weight), (Some(8), 75));
         assert!(price.finding.contains("1 dari 2 penawaran") && price.finding.contains("Agoda Rp900.000"));
         assert!(price.status().contains("usang 8 hari") && price.headline.ends_with("menurut harga yang diambil 22 Desember."));

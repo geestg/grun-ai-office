@@ -358,7 +358,8 @@
         "lowest": [
           "Penjual A",
           -12
-        ]
+        ],
+        "offers": 4
       },
       {
         "property": "Canggu",
@@ -367,7 +368,8 @@
         "lowest": [
           "Penjual A",
           -8
-        ]
+        ],
+        "offers": 3
       },
       {
         "property": "Ubud",
@@ -376,7 +378,8 @@
         "lowest": [
           "Penjual B",
           -5
-        ]
+        ],
+        "offers": 3
       }
     ],
     "platforms": [

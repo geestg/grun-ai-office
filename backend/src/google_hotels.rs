@@ -462,6 +462,15 @@ pub(crate) struct Scan {
     official: Option<f64>,
     /// Platform termurah dan selisihnya terhadap Situs Resmi.
     pub(crate) lowest: Option<(String, f64)>,
+    /// Jumlah penawaran yang tampil saat dipindai.
+    offers: usize,
+}
+
+impl Scan {
+    /// Sudah dipindai, tetapi Google tidak menampilkan satu harga pun.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.checked_at.is_some() && self.offers == 0
+    }
 }
 
 /// Price check menurut acuan: satu harga per platform untuk ketiga properti pada satu malam.
@@ -523,7 +532,7 @@ impl PriceCheck {
                 let at = DateTime::parse_from_rfc3339(field(report, "checked_at_wita")?).ok()?;
                 Some(at.format("%Y-%m-%d %H:%M WITA").to_string())
             });
-            properties.push(Scan { property, checked_at, official, lowest });
+            properties.push(Scan { property, checked_at, official, lowest, offers: offers().count() });
         }
         if platforms.is_empty() {
             return None;
@@ -561,6 +570,10 @@ impl PriceCheck {
                 writeln!(out, "- {}: data belum tersedia.", scan.property).unwrap();
                 continue;
             };
+            if scan.is_empty() {
+                writeln!(out, "- {}: Google Hotels tidak menampilkan harga. Dipindai {checked}.", scan.property).unwrap();
+                continue;
+            }
             let official = scan.official.map_or_else(|| "harga belum sebanding".to_owned(), |price| format!("IDR {price:.0}"));
             let lowest = scan.lowest.as_ref().map_or_else(String::new, |(name, gap)| format!(", termurah {name} {}", signed(*gap)));
             writeln!(out, "- {}: Situs Resmi {official}{lowest}. Dipindai {checked}.", scan.property).unwrap();
@@ -780,6 +793,9 @@ mod tests {
         let text = check.markdown();
         assert!(text.contains("| Agoda | -10% | -20% | — | -15% |") && text.contains("- Ubud: data belum tersedia."), "{text}");
         assert!(PriceCheck::build(night, &[None, None, None]).is_none());
+        let partial = PriceCheck::build(night, &[scan(vec![]), scan(vec![offer("Grün", None, 500.0, None), offer("Agoda", None, 400.0, Some(-20.0))]), None]).unwrap();
+        assert!(partial.properties[0].is_empty() && !partial.properties[1].is_empty() && !partial.properties[2].is_empty());
+        assert!(partial.markdown().contains("- Uluwatu: Google Hotels tidak menampilkan harga. Dipindai 2026-12-30 13:10 WITA."));
     }
 
     #[test]

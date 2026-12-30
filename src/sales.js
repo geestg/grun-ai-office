@@ -119,7 +119,9 @@ function prices(r) {
         cell(rupiah(row.prices[at].amount), row.prices[at].difference_pct === null ? 'belum sebanding'
           : `${change(row.prices[at].difference_pct)} · ${row.prices[at].difference_idr < 0 ? '−' : '+'}${rupiah(Math.abs(row.prices[at].difference_idr))}`),
         cell(change(row.average_pct))]),
-    ])] : [el('p', { textContent: `${chosen.property}: ${EMPTY}.` })]),
+    ])] : [el('p', { textContent: chosen.checked_at
+      ? `Google Hotels tidak menampilkan harga ${chosen.property} untuk malam ini. Dipindai ${chosen.checked_at}.`
+      : `${chosen.property}: ${EMPTY}.` })]),
     note(`Inap ${span(check.check_in, check.check_out)}, 1 kamar, 2 dewasa, termasuk pajak dan biaya. Dipindai ${scans.join(' dan ')}. Rata-rata memakai properti yang punya harga.`),
   ];
 }
