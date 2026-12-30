@@ -187,21 +187,23 @@ fn has_range_marker(words: &[&str]) -> bool {
     }) || words.windows(2).any(|pair| pair == ["s", "d"])
 }
 
+/// Nama bulan dalam huruf kecil.
+pub(crate) const MONTHS: [&str; 12] = [
+    "januari",
+    "februari",
+    "maret",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "agustus",
+    "september",
+    "oktober",
+    "november",
+    "desember",
+];
+
 fn explicit_date(words: &[&str]) -> Option<Result<Period, &'static str>> {
-    const MONTHS: [&str; 12] = [
-        "januari",
-        "februari",
-        "maret",
-        "april",
-        "mei",
-        "juni",
-        "juli",
-        "agustus",
-        "september",
-        "oktober",
-        "november",
-        "desember",
-    ];
     let [first, middle, last] = <[&str; 3]>::try_from(words).ok()?;
     let (year, month, day) = if first.len() == 4 {
         (

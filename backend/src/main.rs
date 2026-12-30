@@ -13,6 +13,7 @@ mod on_the_books;
 mod parity;
 mod planner;
 mod reporting;
+mod reports;
 mod roster;
 mod runtime;
 mod sales_blocks;
@@ -135,6 +136,7 @@ async fn main() -> Result<()> {
         sources,
         std::mem::take(&mut config.consent),
         briefing::Briefings::new(&config.task_dir),
+        reports::Library::new(&config.task_dir),
     );
     let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");

@@ -30,6 +30,10 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+mod document;
+mod notice;
+pub(crate) use notice::{Notice, notices};
+
 /// Perubahan mingguan di bawah batas ini tidak dianggap sinyal media sosial.
 const SOCIAL_SIGNAL: f64 = 20.0;
 /// Pembacaan yang gagal dicoba lagi saat kantor dibuka setelah jeda ini.
@@ -169,6 +173,9 @@ pub struct Stored {
     pub checked_at: DateTime<FixedOffset>,
     /// Pemeriksaan terakhir tidak berhasil membaca semua sumber.
     pub refresh_failed: bool,
+    /// Awal kegagalan yang masih berlangsung, supaya pemeriksaan ulang tidak menjadi kejadian baru.
+    #[serde(default)]
+    failed_since: Option<DateTime<FixedOffset>>,
     /// Snapshot Pick Up pada pemeriksaan terakhir. Pemuatan baru tanpa koreksi hanya memajukan bagian ini.
     #[serde(default)]
     pick_up: Option<Checked>,
@@ -623,6 +630,7 @@ impl Collected {
             format: FORMAT,
             checked_at: now,
             refresh_failed: false,
+            failed_since: None,
         }
     }
 }
@@ -1274,6 +1282,9 @@ impl Briefings {
         }
         let mut found = collect(date);
         let refresh_failed = found.failed();
+        let failed_since = refresh_failed.then(|| {
+            current.as_ref().and_then(|current| current.failed_since).unwrap_or(now)
+        });
         if let Some(mut current) = current.filter(|current| current.format == FORMAT) {
             found.carry(&current);
             let kept = &current.briefing;
@@ -1288,6 +1299,7 @@ impl Briefings {
                 // Identitas dan teksnya tetap; hanya waktu pemeriksaan yang maju.
                 current.checked_at = now;
                 current.refresh_failed = refresh_failed;
+                current.failed_since = failed_since;
                 current.pick_up = found.pick_up;
                 current.b2b = found.b2b;
                 self.save(&current)?;
@@ -1297,6 +1309,7 @@ impl Briefings {
         }
         let mut stored = found.into_stored(date, last.map_or(1, |version| version.1 + 1), now);
         stored.refresh_failed = refresh_failed;
+        stored.failed_since = failed_since;
         self.save(&stored)?;
         *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
         Ok(stored)

@@ -550,6 +550,79 @@ impl PriceCheck {
         Some(Self { check_in, check_out: check_in + Days::new(1), properties, platforms })
     }
 
+    /// Laporan harga tampil untuk satu properti atau ketiganya. `None` bila tidak ada harga yang bisa ditampilkan.
+    pub(crate) fn document(&self, only: Option<crate::sales_scope::Property>, today: NaiveDate) -> Option<crate::reports::Document> {
+        use crate::{briefing::day, consent::Source, reports::{COMPLETE, Document, Kind, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
+        use serde_json::json;
+
+        let named = |scan: &Scan| only.is_none_or(|property| property.label().ends_with(scan.property));
+        let label = only.map_or("GRÜN Uluwatu, Canggu, dan Ubud", |property| property.label());
+        let mut out = Document::new(Kind::Prices, label, "tanggal inap WITA", self.check_in, self.check_in);
+        out.sources = vec![Source::GoogleHotels];
+        for (index, scan) in self.properties.iter().enumerate().filter(|(_, scan)| named(scan)) {
+            let mut rows: Vec<_> = self.platforms.iter().filter_map(|platform| Some((platform.name.as_str(), platform.prices[index]?))).collect();
+            rows.sort_by(|a, b| a.1.amount.total_cmp(&b.1.amount));
+            let checked = scan.checked_at.as_deref().and_then(|at| at.get(..10)?.parse::<NaiveDate>().ok());
+            let age = checked.map_or(0, |checked| (today - checked).num_days());
+            if rows.is_empty() {
+                let reason = if scan.checked_at.is_some() { "Google Hotels tidak menampilkan harga saat dipindai." } else { "Belum ada harga tersimpan untuk malam ini." };
+                out.missing.push(Missing { title: format!("Harga {}", scan.property), reason: reason.into() });
+            } else {
+                let below: Vec<_> = rows.iter().filter(|(_, price)| price.difference_pct.is_some_and(|gap| gap < -2.0)).collect();
+                if scan.official.is_none() {
+                    out.missing.push(Missing { title: format!("Harga Situs Resmi {}", scan.property), reason: "Belum ada harga resmi yang sebanding, jadi selisih tidak dihitung.".into() });
+                } else {
+                    out.findings.push(format!("{}: {} platform tampil lebih dari 2% di bawah Situs Resmi.", scan.property, below.len()));
+                }
+                if let Some((name, price)) = below.first() {
+                    let gap = shown(&json!(price.difference_pct), Unit::Change).unwrap_or_default();
+                    out.findings.push(format!("Terendah di {}: {name}, {gap} terhadap Situs Resmi.", scan.property));
+                    out.recommendations.push(format!("Cocokkan harga {name} untuk {} dengan booking engine, termasuk syarat pembatalannya.", scan.property));
+                }
+                let official = scan.official.map(|amount| vec![json!("Situs Resmi"), json!(amount), json!(null), json!("acuan")]);
+                let table = Table::new(
+                    &[("Platform", Unit::Text), ("Harga tampil", Unit::Idr), ("Selisih", Unit::Change), ("Status", Unit::Text)],
+                    official.into_iter().chain(rows.iter().map(|(name, price)| {
+                        let status = match price.difference_pct {
+                            None => "tanpa pembanding",
+                            Some(gap) if gap < -2.0 => "di bawah Situs Resmi",
+                            Some(gap) if gap > 2.0 => "di atas Situs Resmi",
+                            Some(_) => "setara",
+                        };
+                        vec![json!(name), json!(price.amount), json!(price.difference_pct), json!(status)]
+                    })).collect(),
+                );
+                out.sections.push(Section::new(scan.property, table)
+                    .bars(&format!("Harga tampil per malam, inap {}", day(self.check_in)), 1)
+                    .note("1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Setara berarti selisihnya paling banyak 2%."));
+            }
+            if age > 0 {
+                out.missing.push(Missing { title: format!("Kesegaran harga {}", scan.property), reason: format!("Harga diambil {age} hari lalu.") });
+            }
+            out.origins.push(Origin {
+                name: "Google Hotels via SerpApi".into(),
+                agent: "Rate Parity".into(),
+                time: scan.checked_at.as_ref().map(|at| format!("dipindai {at}")),
+                status: if rows.is_empty() || scan.official.is_none() || age > 0 { PARTIAL } else { COMPLETE }.into(),
+                scope: format!("Harga tampil {}", scan.property),
+            });
+        }
+        if out.sections.is_empty() {
+            return None;
+        }
+        if out.findings.is_empty() {
+            out.findings.push("Harga tampil tersedia, tetapi belum ada harga Situs Resmi yang sebanding.".into());
+        }
+        if out.recommendations.is_empty() {
+            out.recommendations.push("Pertahankan harga situs resmi dan pindai ulang besok.".into());
+        }
+        if out.missing.iter().any(|gap| gap.title.starts_with("Kesegaran")) {
+            out.recommendations.push("Ambil ulang harga sebelum mengubah rate.".into());
+        }
+        out.settle();
+        Some(out)
+    }
+
     /// Harga yang tampil di panel, untuk penjaga pesan ke Luna.
     pub(crate) fn figures(&self) -> String {
         self.platforms.iter().flat_map(|platform| platform.prices.iter().flatten())

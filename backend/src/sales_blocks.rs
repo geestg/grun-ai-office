@@ -11,6 +11,8 @@ use chrono::{DateTime, Datelike, Days, FixedOffset, Months, NaiveDate};
 use serde::Serialize;
 use std::{collections::BTreeMap, fmt::Write};
 
+mod document;
+
 const UNAVAILABLE: &str = "data belum tersedia";
 const PROPERTIES: [Property; 3] = [Property::Uluwatu, Property::Canggu, Property::Ubud];
 /// Acuan menampilkan sedikitnya 14 tanggal pada Day by day.
@@ -75,6 +77,8 @@ impl Blocks {
         matrix: true,
         by_channel: true,
     };
+    /// Pick Up tanpa pembanding bulan berjalan per kanal, yang memerlukan tiga pembacaan tambahan.
+    pub(crate) const PICK_UP: Self = Self { by_channel: false, ..Self::ALL };
 
     /// Nama blok yang juga dipakai di luar laporan ("day by day", "channels") perlu istilah penjualan.
     pub(crate) fn asked(question: &str) -> Option<Self> {
@@ -287,7 +291,7 @@ pub(crate) const ON_THE_BOOKS: Gap = Gap {
     block: "On the books",
     needs: "Perlu kamar terisi per tanggal inap (kedatangan sampai sebelum keberangkatan). View yang diizinkan hanya memuat tanggal booking.",
 };
-const HOURS: Gap = Gap {
+pub(crate) const HOURS: Gap = Gap {
     block: "Today, hour by hour",
     needs: "Live now dan Strength of the day juga menunggu ini. VHP mencatat tanggal booking tanpa jam, jadi perlu produksi VHP hari ini, kemarin, dan hari yang sama minggu lalu, ditambah chat WhatsApp per jam. Keduanya belum diizinkan.",
 };

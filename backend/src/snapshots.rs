@@ -22,7 +22,7 @@ use std::{
 /// jadi tidak pernah disimpan dari angka Pick Up.
 const PICK_UP: &str = "pick-up";
 /// Jeda terpanjang antarpemuatan yang teramati adalah 13 jam, dari 18:57 sampai 07:57 WITA.
-const LATE_HOURS: i64 = 14;
+pub(crate) const LATE_HOURS: i64 = 14;
 const LOADS_KEPT: usize = 60;
 
 #[derive(Clone, Deserialize, PartialEq, Serialize)]

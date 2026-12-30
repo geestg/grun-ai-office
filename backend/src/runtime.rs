@@ -5,6 +5,7 @@ use crate::{
     parity,
     planner::{self, Plan},
     reporting::{self, Period},
+    reports::{self, Document, Gathered, Library, Request},
     roster::{self, Agent},
     sources::{self, Facts, Lookup, Sources},
     store::{Artifact, Message, Metadata, Part, Phase, Status, Store, Task, timestamp},
@@ -47,6 +48,7 @@ pub struct Runtime {
     /// Hasil sumber yang tampil di panel tanpa tugas chat, untuk mengenali salinannya.
     panels: Mutex<Vec<Shown>>,
     pub briefings: Arc<Briefings>,
+    pub(crate) reports: Arc<Library>,
     active: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -63,6 +65,7 @@ impl Runtime {
         sources: Option<Sources>,
         consent: Consent,
         briefings: Briefings,
+        reports: Library,
     ) -> Self {
         Self {
             store,
@@ -72,6 +75,7 @@ impl Runtime {
             consent,
             panels: Mutex::default(),
             briefings: Arc::new(briefings),
+            reports: Arc::new(reports),
             active: Mutex::new(HashMap::new()),
         }
     }
@@ -246,7 +250,9 @@ impl Runtime {
                     .collect()
             });
             let request = &messages.last().expect("tugas memiliki pesan").content;
-            let output = if let Some(output) = self
+            let output = if let Some(request) = self.report_request(&task, agent, request) {
+                self.document(&mut task, agent, &request, events, cancel).await
+            } else if let Some(output) = self
                 .sourced(&mut task, agent, &messages, prepared, events, cancel)
                 .await
             {
@@ -588,6 +594,135 @@ impl Runtime {
         })
     }
 
+    /// Permintaan laporan dari pesan ini, atau dari pertanyaan yang baru saja dijawab manajer.
+    fn report_request(&self, task: &Task, agent: &Agent, message: &str) -> Option<Request> {
+        self.sources.as_ref().filter(|_| agent.id == "coordinator")?;
+        let now = chrono::Utc::now().fixed_offset();
+        if let Some(request) = Request::parse(message, now) {
+            return Some(request);
+        }
+        let mut said = task.history.iter().filter(|message| message.role == "ROLE_USER").map(Message::text);
+        let mut request = Request::parse(&said.next()?, now)?;
+        // Balasan yang tidak melengkapi laporan diperlakukan sebagai percakapan biasa.
+        let mut useful = false;
+        for reply in said {
+            useful = request.fill(&reply, now);
+        }
+        useful.then_some(request)
+    }
+
+    /// Koordinator, agen sumber, pemeriksaan Rust, lalu Reporting Desk. Luna tidak dipanggil.
+    async fn document(
+        &self,
+        task: &mut Task,
+        agent: &Agent,
+        request: &Request,
+        events: &Events,
+        cancel: &CancellationToken,
+    ) -> Result<Output> {
+        let now = chrono::Utc::now().with_timezone(&crate::sales_production::WITA);
+        let order = match request.order(now) {
+            Ok(order) => order,
+            Err(question) => return Ok(Output::Question(question)),
+        };
+        let kind = order.kind;
+        let scope = order.property.map_or_else(String::new, |property| format!(" {}", property.label()));
+        let brief = format!("Baca sumber untuk laporan {}{scope}, {}.", kind.label(), reports::span(order.range.start, order.range.end));
+        let coordinator = agent.name.clone();
+        let reader = roster::find(kind.reader()).expect("agen sumber aktif");
+        let sources = self.sources().expect("sumber diperiksa sebelum laporan");
+        let briefings = self.briefings.clone();
+        let read = async move {
+            tokio::task::spawn_blocking(move || {
+                Ok(match reports::gather(&sources, &briefings, &order, now)? {
+                    Gathered::Draft(mut document) => {
+                        document.step(&coordinator, "Menerima permintaan dan membagi tugas");
+                        document.step(&reader.name, "Membaca dan menghitung angka dari sumber");
+                        let (text, used) = (document.markdown(true), document.sources.clone());
+                        (Ok(document), Output::answer(text), used)
+                    }
+                    Gathered::Unavailable(reason) => (Err(reason.clone()), Output::Answer { text: reason, partial: true }, Vec::new()),
+                })
+            })
+            .await?
+        };
+        let found = self.step(task, reader, brief, events, cancel, read).await?;
+        let mut document: Box<Document> = match found {
+            Ok(document) => document,
+            Err(reason) => {
+                let text = format!("Laporan {} belum dapat dibuat. {reason}\n\nTidak ada dokumen yang diterbitkan, supaya angka kosong tidak terbaca sebagai hasil.", kind.label());
+                emit(events, json!({"t": text})).await;
+                return Ok(Output::Answer { text, partial: true });
+            }
+        };
+        emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "berjalan"}})).await;
+        let checked = match document.validate() {
+            Ok(checked) => checked,
+            Err(error) => {
+                eprintln!("Validasi laporan: {error:#}");
+                emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "gagal"}})).await;
+                anyhow::bail!("Laporan ditahan karena tidak lolos pemeriksaan. {error}");
+            }
+        };
+        emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "selesai"}})).await;
+        document.step("Validasi Rust", format!("Mencocokkan {checked} angka di kalimat dengan tabel, serta total dan status data"));
+        let desk = roster::find(reporting::DESK).expect("Reporting Desk aktif");
+        let library = self.reports.clone();
+        document.step(&desk.name, "Menyusun PDF dan HTML, lalu menyimpannya di riwayat");
+        let publish = async move {
+            tokio::task::spawn_blocking(move || {
+                library.publish(&document)?;
+                let text = format!("Laporan {} tersimpan dan siap diunduh.", document.id());
+                Ok((document, Output::answer(text), Vec::new()))
+            })
+            .await?
+        };
+        let document = self
+            .step(task, desk, format!("Terbitkan laporan {} yang sudah lolos pemeriksaan.", kind.label()), events, cancel, publish)
+            .await?;
+        consent::add(&mut task.metadata.sources, &document.sources);
+        let text = document.markdown(false);
+        emit(events, json!({"t": text})).await;
+        emit(events, json!({"report": document.card()})).await;
+        Ok(Output::Answer { text, partial: document.status != reports::COMPLETE })
+    }
+
+    /// Satu tugas turunan dengan pekerjaan backend sendiri, tercatat dan tampil seperti delegasi lain.
+    async fn step<T>(
+        &self,
+        parent: &Task,
+        agent: &Agent,
+        brief: String,
+        events: &Events,
+        parent_cancel: &CancellationToken,
+        work: impl Future<Output = Result<(T, Output, Vec<Source>)>>,
+    ) -> Result<T> {
+        let failed = |error: ApiError| anyhow::anyhow!(error.1);
+        let (mut child, cancel) = self.open_child(parent, agent, brief, parent_cancel).map_err(failed)?;
+        let run = async {
+            emit_status(events, &child).await;
+            self.start(&mut child, &cancel).map_err(failed)?;
+            emit_status(events, &child).await;
+            let done = tokio::select! {
+                _ = cancel.cancelled() => Err(anyhow::anyhow!(CANCELED)),
+                done = work => done,
+            };
+            let (value, output) = match done {
+                Ok((value, output, sources)) => {
+                    child.metadata.sources = sources;
+                    (Ok(value), Ok(output))
+                }
+                Err(error) => (Err(anyhow::anyhow!("{error:#}")), Err(error)),
+            };
+            self.finish(&mut child, agent, output, &cancel).map_err(failed)?;
+            emit_status(events, &child).await;
+            value
+        }
+        .await;
+        self.active.lock().expect("mutex runtime").remove(&child.id);
+        run
+    }
+
     async fn read_report(
         &self,
         task: &mut Task,
@@ -765,6 +900,20 @@ impl Runtime {
         }
     }
 
+    fn open_child(&self, parent: &Task, agent: &Agent, brief: String, parent_cancel: &CancellationToken) -> ApiResult<(Task, CancellationToken)> {
+        let mut child = new_task(agent, Some(parent.context_id.clone()), Some(parent));
+        let mut message = Message::new("ROLE_USER", brief);
+        message.task_id = Some(child.id.clone());
+        message.context_id = Some(child.context_id.clone());
+        child.history.push(message);
+        let cancel = parent_cancel.child_token();
+        let mut active = self.active.lock().expect("mutex runtime");
+        self.store.save(&child)?;
+        active.insert(child.id.clone(), cancel.clone());
+        drop(active);
+        Ok((child, cancel))
+    }
+
     async fn child(
         &self,
         parent: &Task,
@@ -774,17 +923,7 @@ impl Runtime {
         events: &Events,
         parent_cancel: &CancellationToken,
     ) -> ApiResult<Task> {
-        let mut child = new_task(agent, Some(parent.context_id.clone()), Some(parent));
-        let mut message = Message::new("ROLE_USER", brief.clone());
-        message.task_id = Some(child.id.clone());
-        message.context_id = Some(child.context_id.clone());
-        child.history.push(message);
-        let cancel = parent_cancel.child_token();
-        {
-            let mut active = self.active.lock().expect("mutex runtime");
-            self.store.save(&child)?;
-            active.insert(child.id.clone(), cancel.clone());
-        }
+        let (mut child, cancel) = self.open_child(parent, agent, brief.clone(), parent_cancel)?;
         let result = self
             .run_child(&mut child, agent, brief, question, events, &cancel)
             .await;

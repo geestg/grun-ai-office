@@ -64,6 +64,10 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .route("/office/briefing", get(open_briefing).post(refresh_briefing))
         .route("/office/briefing/{id}", get(briefing_version))
         .route("/office/sales-production", get(sales_production))
+        .route("/office/notifications", get(notifications))
+        .route("/office/reports", get(reports))
+        .route("/office/reports/{id}", get(report))
+        .route("/office/reports/{id}/{file}", get(report_file))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
@@ -410,6 +414,83 @@ async fn briefing_version(
     }
 }
 
+/// Pembacaan berkas tersimpan di balik PIN. Sumber data tidak dipanggil, jadi tidak ikut batas per menit.
+async fn stored<T: Send + 'static>(
+    state: &App,
+    headers: &HeaderMap,
+    read: impl FnOnce(Arc<Runtime>) -> anyhow::Result<T> + Send + 'static,
+    render: impl FnOnce(T) -> Response,
+) -> Response {
+    if let Some(response) = state.office_pin_error(headers) {
+        return response;
+    }
+    let runtime = state.runtime.clone();
+    let mut response = match tokio::task::spawn_blocking(move || read(runtime)).await {
+        Ok(Ok(found)) => render(found),
+        cause => {
+            if let Ok(Err(cause)) = cause {
+                eprintln!("Penyimpanan laporan: {cause:#}");
+            }
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Laporan tersimpan tidak dapat dibaca.")
+        }
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn notifications(State(state): State<App>, headers: HeaderMap) -> Response {
+    let read = |runtime: Arc<Runtime>| {
+        let mut found = crate::briefing::notices(&runtime.briefings.recent()?);
+        found.extend(runtime.reports.list()?.iter().take(30).map(crate::reports::Document::notice));
+        found.sort_by_key(|notice| std::cmp::Reverse(notice.at));
+        found.truncate(60);
+        Ok(found)
+    };
+    stored(&state, &headers, read, |found| Json(json!({"notifications": found})).into_response()).await
+}
+
+async fn reports(State(state): State<App>, headers: HeaderMap) -> Response {
+    let read = |runtime: Arc<Runtime>| Ok(runtime.reports.list()?.iter().map(crate::reports::Document::card).collect::<Vec<_>>());
+    stored(&state, &headers, read, |found| Json(json!({"reports": found})).into_response()).await
+}
+
+const NO_REPORT: &str = "Laporan tidak ditemukan.";
+
+async fn report(State(state): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    stored(&state, &headers, move |runtime| runtime.reports.get(&id), |found| match found {
+        Some(document) => Json(document.public()).into_response(),
+        None => error(StatusCode::NOT_FOUND, NO_REPORT),
+    })
+    .await
+}
+
+/// `laporan.pdf` atau `laporan.html`, dirender dari dokumen tersimpan yang sama.
+async fn report_file(State(state): State<App>, Path((id, file)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    let (kind, extension) = match file.as_str() {
+        "laporan.pdf" => ("application/pdf", "pdf"),
+        "laporan.html" => ("text/html; charset=utf-8", "html"),
+        _ => return error(StatusCode::NOT_FOUND, NO_REPORT),
+    };
+    let read = move |runtime: Arc<Runtime>| {
+        Ok(runtime.reports.get(&id)?.map(|document| {
+            let body = if extension == "pdf" { crate::reports::pdf(&document) } else { crate::reports::html(&document).into_bytes() };
+            (document.file_name(extension), body)
+        }))
+    };
+    stored(&state, &headers, read, |found| {
+        let Some((name, body)) = found else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
+        let mut response = body.into_response();
+        let headers = response.headers_mut();
+        headers.insert("content-type", HeaderValue::from_static(kind));
+        headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+            headers.insert("content-disposition", value);
+        }
+        response
+    })
+    .await
+}
+
 /// Blok Sales Production untuk panel Reporting Desk, dengan cakupan dan perhitungan yang sama dengan chat.
 async fn sales_production(
     State(state): State<App>,
@@ -616,8 +697,10 @@ async fn chat(
         return chat_stream(rx);
     }
     let price_check = last.content.split_whitespace().next() == Some("/harga-tampil");
+    let now = Utc::now().fixed_offset();
+    let document = agent.id == "coordinator" && crate::reports::Request::parse(&last.content, now).is_some();
     let asks_report = agent.id == "coordinator" && body.get("taskId").is_none()
-        && (price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
+        && (document || price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
     // Tanpa PIN kantor yang terpasang, sumber perusahaan tidak dibaca sama sekali.
     if asks_report
         && let Some(response) = state.office_pin_error(&headers)
@@ -638,7 +721,7 @@ async fn chat(
     }
     // Pertanyaan lanjutan memakai versi briefing yang terakhir tampil di percakapan pengirim.
     let prepared = match body["briefing"].as_str() {
-        Some(id) if agent.id == "coordinator" && message.task_id.is_none() => {
+        Some(id) if agent.id == "coordinator" && message.task_id.is_none() && !document => {
             let (briefings, id, request) =
                 (state.runtime.briefings.clone(), id.to_owned(), last.content.clone());
             let found = tokio::task::spawn_blocking(move || {
