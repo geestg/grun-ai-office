@@ -46,7 +46,16 @@ Pick Up memakai tanggal booking. Room Production dan On the books memakai tangga
 | 29 Desember 18:57:19 | 30 Desember 03:25 |
 | 30 Desember 07:57:09 | 30 Desember 09:53 |
 
-Polanya konsisten dengan tiga pemuatan sehari, sekitar 07:57, 12:57, dan 18:57 WITA. Pola ini disimpulkan dari `last_loaded_at`, bukan dari konfigurasi pipeline, jadi pemilik pipeline perlu mengonfirmasinya. Job briefing disarankan pukul 08:05, 13:05, dan 19:05 WITA.
+Polanya konsisten dengan tiga pemuatan sehari, sekitar 07:57, 12:57, dan 18:57 WITA. Pola ini disimpulkan dari `last_loaded_at`, bukan dari konfigurasi pipeline, jadi pemilik pipeline perlu mengonfirmasinya. Pukul 08:05, 13:05, dan 19:05 WITA untuk job briefing masih usulan. Bila pemuatan belum tiba saat job berjalan, snapshot terakhir dan waktu pemuatannya tetap tampil, lalu pemuatan itu terbaca pada jadwal berikutnya.
+
+### Pembanding dari browser VHP
+
+Pemilik proyek memeriksa dua laporan di browser VHP pada 30 Desember 2026. Angkanya disimpan lokal di Asus, bukan di repo, dan tidak masuk aplikasi.
+
+- **Room Production, 29 Desember:** satu hari inap, berisi kolom Room dan room revenue. Properti, filter, dan arti kolom Room belum dicatat.
+- **Daily Forecast, 30 Desember:** berisi kamar aktif, kamar terisi atau dijamin, dan OOO. Kamar terisi ditambah OOO lebih satu dari kamar aktif. Belum diketahui apakah kamar aktif sudah dikurangi OOO, atau apakah ada kelebihan pesanan, jadi angka ini tidak menetapkan kapasitas jual.
+
+Keduanya memakai basis dan tanggal yang berbeda dari Pick Up 22 Desember, jadi tidak mengoreksi maupun membuktikan angka Pick Up. Keduanya baru dapat dicocokkan setelah view tanggal inap tersedia.
 
 ### VHP x GRÜN Integration API
 
