@@ -87,3 +87,38 @@
 ## Refresh sesi layanan Asus · 28 Desember 2026
 
 Permintaan Pick Up di layanan aktif memicu refresh resmi Supabase pada sesi yang sama. Masa berlaku token bertambah dan profil tetap bermode 0600. Jumlah kanal cocok dengan view harian untuk Uluwatu 22 Desember pada pemuatan 28 Desember pukul 18:57:12 WITA. Status kelengkapan parsial. Proses layanan tetap berjalan.
+
+## Handoff Coordinator Workspace di Asus · 30 Desember 2026, 14.55 WITA
+
+**Kode:** branch lokal `feat/coordinator-workspace` di worktree `.local-work/coordinator-workspace`, mulai dari `fda7a8e`. Belum di-push dan belum punya PR. `fda7a8e` juga belum ada di GitHub.
+
+| Commit | Hasil |
+| --- | --- |
+| `d8ddcf1` | Laporan PDF dan HTML yang divalidasi Rust, diminta lewat Koordinator |
+| `4c65edb` | Halaman Koordinator dan pusat notifikasi |
+| `8f888ee`, `7fe344c` | Rencana akses data melalui view milik GRÜN AI Office, tanpa skema `hermes` |
+| `10ca7cc`, `bc43324` | Daftar permintaan akses untuk manager, definisi metrik, dan preview `:43112` |
+
+**Tes:** 122 tes Rust dan 64 tes Node lulus pada `bc43324`. Ke-14 langkah E2E lulus pada kode aplikasi yang sama sebelum perubahan dokumen.
+
+**Proses di Asus:**
+
+| Alamat | Isi | Perlakuan |
+| --- | --- | --- |
+| `:3101` | Layanan aktif | Jangan direstart |
+| `:43102` | Baseline `0d98940` dan timer briefing 08:05, 13:05, 19:05 WITA | Pertahankan sampai run 19:05 diverifikasi |
+| `:43112` | Preview Coordinator Workspace, `bc43324` | `python3 scripts/preview_workspace.py`, atau `--restart` untuk menyalin briefing terbaru |
+
+**Uji live di `:43112`:** laporan Uluwatu 22 Desember 2026 terbit dengan status parsial. Permintaan Canggu 7 hari ditolak dengan alasan cakupan. Pratinjau, riwayat laporan, Morning Board, dan notifikasi terbuka tanpa galat JavaScript. Penyimpanan `:43102` tidak berubah.
+
+**Yang masih kurang:**
+
+- **Akses data:** [daftar permintaan](contracts/data-access-request.md) siap dikirim. Belum ada persetujuan baru dan DDL belum dijalankan.
+- **Definisi metrik:** [daftarnya](contracts/metric-definitions.md) menunggu pemilik data. V1, V3, V4, V8, V9, dan K1 dijawab lebih dulu.
+- **GPT-6 Luna:** `luna.env` belum ada, jadi pertanyaan bahasa bebas belum dijawab. Laporan dan perintah backend tetap berjalan.
+- **Integrasi ke `main`:** `origin/main` maju 7 commit. Uji gabung tanpa mengubah branch menunjukkan 19 konflik, di antara enam file yang berubah di kedua sisi: `sales-production.json`, `sales_production.rs`, `index.html`, `main.js`, `style.css`, dan `office.test.js`.
+- **Timer 19:05 WITA:** hasil run 30 Desember belum diverifikasi saat catatan ini dibuat.
+
+**Batas kerja:** tanpa DDL, push, merge, atau restart `:3101`. Skema `hermes`, layanan Hermes, dan laptop Lenovo tidak disentuh.
+
+**Langkah berikutnya:** verifikasi run 19:05 WITA, tindak lanjuti masukan manager dari `:43112`, lalu ikuti urutan “Setelah akses diberikan” di daftar permintaan.
