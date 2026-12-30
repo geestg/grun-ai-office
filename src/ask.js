@@ -4,6 +4,7 @@ import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } from './chat.js';
 import { titleOf } from './conversations.js';
 import { el as node, reportCard } from './reports.js';
+import { createMorph } from './motion.js';
 
 // Tanya Koordinator: percakapan pendukung di samping laporan, hanya terbuka bila manajer memilihnya.
 // Semua pertanyaan masuk ke Koordinator, yang meneruskannya ke agen terkait.
@@ -115,6 +116,10 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     if (live.steps.size > 1) live.el.prepend(trail([...live.steps.values()]));
     scrollDown();
   }
+  // Setelah jawabannya selesai atau terputus, kabar dari agen yang masih bekerja tidak akan datang lagi.
+  function closeTasks() {
+    for (const [id, task] of tasks) if (['SUBMITTED', 'WORKING'].includes(phase(task.state))) { onActivity(task.agentId, 'CANCELED'); tasks.delete(id); }
+  }
   function renderActivity() {
     const open = [...tasks.values()].filter((task) => PROBLEMS.includes(phase(task.state)) || (task.parentTaskId && phase(task.state) !== 'COMPLETED'));
     $('task-activity').hidden = !open.length;
@@ -140,7 +145,9 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   }
   function autosize() {
     input.style.height = 'auto';
+    input.style.overflowY = 'hidden'; // batang gulir sesaat mengubah lipatan baris yang sedang diukur
     if (input.scrollHeight) input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    input.style.overflowY = '';
   }
   function draft(text) { input.value = text; autosize(); sync(); }
 
@@ -202,12 +209,13 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
       mine.el.ariaBusy = null;
       dress(mine.el, message);
       if (mine.report) showStart(mine.el);
+      closeTasks();
+      renderActivity();
       onActivity(AGENT, pending ? 'INPUT_REQUIRED' : 'COMPLETED');
     } catch (error) {
       if (live !== mine) return;
       live = null;
-      // Kabar selesai dari agen yang masih bekerja tidak akan datang lagi, jadi aktivitasnya ditutup di sini.
-      for (const [id, task] of tasks) if (['SUBMITTED', 'WORKING'].includes(phase(task.state))) { onActivity(task.agentId, 'CANCELED'); tasks.delete(id); }
+      closeTasks();
       onActivity(AGENT, 'CANCELED');
       renderActivity();
       setHistory(AGENT, unsent());
@@ -328,21 +336,34 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   });
   onHistoryChange(() => { if (!live) render(); });
 
-  function toggle(show, from) {
-    if (show === !root.hidden) return;
-    if (show) origin = from || document.activeElement;
-    root.hidden = !show;
-    onToggle(show);
-    if (show) { render(); autosize(); if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true }); else root.focus({ preventScroll: true }); }
-    else { drop(''); if (origin?.isConnected && origin.offsetWidth) origin.focus({ preventScroll: true }); origin = null; }
+  // Panelnya mengembang dari tombol yang membukanya dan menyusut ke tombol yang sama.
+  const morph = createMorph(root);
+  function toggle(show, from, instant = false) {
+    if (show === morph.shown) return;
+    if (show) {
+      origin = from || $('ask-open');
+      morph.open(origin, () => onToggle(true));
+      render();
+      autosize();
+      if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true }); else root.focus({ preventScroll: true });
+      return;
+    }
+    drop('');
+    onToggle(false);
+    // Laporannya bisa sudah digambar ulang selama percakapan; tombol yang sama di laporan itu menggantikannya.
+    const seen = (node) => node?.isConnected && node.offsetWidth > 0 && node;
+    const back = seen(origin) || (origin?.dataset?.focus && seen(document.querySelector(`#desk-latest [data-focus="${origin.dataset.focus}"]`))) || seen($('ask-open'));
+    morph.close(back, { instant });
+    if (back && !instant) back.focus({ preventScroll: true });
+    origin = null;
   }
   $('ask-close').addEventListener('click', () => toggle(false));
 
   return {
     submit,
     open: (from) => toggle(true, from),
-    close: () => toggle(false),
-    get shown() { return !root.hidden; },
+    close: (instant = false) => toggle(false, null, instant),
+    get shown() { return morph.shown; },
     get busy() { return Boolean(live); },
     // Pertanyaan tentang satu laporan: jenisnya disiapkan di formulir, konteksnya di kolom pesan.
     about(entry, from) {

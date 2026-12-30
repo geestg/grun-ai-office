@@ -1,11 +1,13 @@
 import { agentById } from '../shared/roster.js';
 import { el, office } from './reports.js';
 import { icon } from './icons.js';
+import { createMorph } from './motion.js';
 
 // Notification center. Backend memberi kunci tetap untuk setiap kejadian; browser hanya mencatat
 // kunci mana yang sudah dibaca dan mana yang sudah pernah muncul sebagai popup.
 const KEY = 'grun-ai-office.notices.v1';
 const POLL_MS = 120_000;
+const LIMIT_MS = 20_000; // satu pemeriksaan yang macet tidak menahan pemeriksaan berikutnya
 const POPUPS = 2;
 const RANK = { tinggi: 0, sedang: 1, rendah: 2 };
 const $ = (id) => document.getElementById(id);
@@ -42,7 +44,7 @@ const when = (iso) => {
 export function createNotifications({ isReady, onOpen, onNeedCode }) {
   const seen = createSeen();
   const button = $('notice-button');
-  const menu = $('notice-menu');
+  const menu = createMorph($('notice-menu'));
   const toasts = $('toasts');
   let notices = [];
   let trouble = '';
@@ -75,16 +77,19 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
     $('notice-list').replaceChildren(...notices.map((notice) => item(notice, !read.has(notice.id))));
   }
   function show(open) {
-    menu.hidden = !open;
+    if (open === menu.shown) return;
     button.setAttribute('aria-expanded', String(open));
-    if (open) { toasts.replaceChildren(); draw(); }
+    if (!open) { menu.close(button); return; }
+    toasts.replaceChildren();
+    draw();
+    menu.open(button);
   }
   function pop() {
     const fresh = toPop(notices, seen.read());
     if (!fresh.length) return;
     // Semua ditandai sekaligus: sisanya ada di daftar, bukan antre sebagai popup berikutnya.
     seen.add('popped', fresh.map((notice) => notice.id));
-    if (!menu.hidden) return;
+    if (menu.shown) return;
     for (const notice of fresh.slice(0, POPUPS).reverse()) {
       const close = el('button', { type: 'button', className: 'icon-btn', innerHTML: icon('close'), ariaLabel: 'Tutup notifikasi' });
       const toast = el('div', { className: 'toast' }, item(notice, true), close);
@@ -100,7 +105,7 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
   let running = null;
   function load() {
     if (!isReady()) return Promise.resolve();
-    running ??= office('notifications').then((found) => {
+    running ??= office('notifications', 'json', AbortSignal.timeout(LIMIT_MS)).then((found) => {
       notices = found.notifications;
       trouble = '';
       draw();
@@ -113,7 +118,7 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
     }).finally(() => { running = null; });
     return running;
   }
-  button.addEventListener('click', () => { show(menu.hidden); if (!menu.hidden) load(); });
+  button.addEventListener('click', () => { show(!menu.shown); if (menu.shown) load(); });
   $('notice-read').addEventListener('click', () => { seen.add('read', notices.map((notice) => notice.id)); draw(); });
   addEventListener('pointerdown', (e) => { if (!e.target.closest('.notice-wrap')) show(false); });
   addEventListener('storage', draw);
@@ -121,7 +126,7 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
   setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
   return {
     load,
-    get open() { return !menu.hidden; },
+    get open() { return menu.shown; },
     close: () => show(false),
     // Laporan yang baru dibuka atau dibuat di tab ini tidak perlu diberitahukan lagi.
     known(id) { seen.add('read', [id]); toasts.querySelector(`[data-id="${CSS.escape(id)}"]`)?.remove(); draw(); },

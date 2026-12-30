@@ -28,6 +28,13 @@ export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
 
   let hoveredId = null;
 
+  // Status ditulis saat berubah juga, bukan hanya pada bingkai berikutnya: bingkai berhenti di tab yang tersembunyi.
+  function mark(id) {
+    const { c, el } = items.get(id);
+    el.classList.toggle('working', c.status === 'working');
+    el.classList.toggle('done', c.status === 'done');
+  }
+
   const body = new THREE.Vector3();
   const canvas = stage.renderer.domElement;
   stage.onFrame(() => {
@@ -49,8 +56,7 @@ export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
         if (c.action === 'wave' && it.action !== 'wave') el.dataset.waves = String(Number(el.dataset.waves || 0) + 1);
         it.action = c.action;
         el.classList.toggle('on', p.visible);
-        el.classList.toggle('working', c.status === 'working');
-        el.classList.toggle('done', c.status === 'done');
+        mark(id);
         el.classList.toggle('hover', id === hoveredId);
       }
       el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
@@ -102,5 +108,5 @@ export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
     if (ms) it.timer = setTimeout(() => quiet(id), ms);
   }
 
-  return { say, quiet, setHovered(id) { hoveredId = id; } };
+  return { say, quiet, mark, setHovered(id) { hoveredId = id; } };
 }

@@ -1,6 +1,8 @@
 import { getCode } from './chat.js';
 import { dateLabel } from './report.js';
 import { icon } from './icons.js';
+import { statusLabel } from './reports.js';
+import { tick } from './motion.js';
 
 // Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, papan 3D, dan
 // Morning Board di Ringkasan hanya menampilkan versi itu.
@@ -25,8 +27,9 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const LIMIT_MS = 120_000; // membaca ulang semua sumber boleh lama, tetapi tidak menahan pemeriksaan selamanya
 async function request(path, options = {}) {
-  const response = await fetch(`/api/office/briefing${path}`, { ...options, headers: { 'x-access-code': getCode() } });
+  const response = await fetch(`/api/office/briefing${path}`, { ...options, signal: AbortSignal.timeout(LIMIT_MS), headers: { 'x-access-code': getCode() } });
   if (response.ok) return response.json();
   const body = await response.json().catch(() => ({}));
   throw Object.assign(new Error(body.error || 'Briefing tidak dapat dimuat.'), { code: response.status });
@@ -72,13 +75,27 @@ function createBubble({ onOpen }) {
   };
 }
 
-// Morning Board di Ringkasan: versi terbaru, dengan rincian yang dibuka di tempat.
-export function createBoard({ onNeedCode, onLink, onUpdate }) {
+// Angka utama yang boleh bergerak ke nilai barunya: temuan, properti, periode, dasar tanggal, dan satuannya sama.
+const SCOPE = ['property', 'basis', 'period_start', 'period_end'];
+export function leads(before, after) {
+  if (!before || before.synthetic !== after.synthetic) return [];
+  return after.items.flatMap((entry) => {
+    const old = before.items.find((item) => item.topic === entry.topic);
+    const same = old?.lead && entry.lead && old.lead.unit === entry.lead.unit && SCOPE.every((key) => old[key] === entry[key]);
+    return same && old.lead.value !== entry.lead.value ? [[entry.topic, old.lead.value]] : [];
+  });
+}
+
+// Morning Board: versi terbaru, dengan rincian yang dibuka di tempat.
+export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
   const status = $('board-status');
   const board = $('board-report');
   const update = $('board-update');
   let shown = '';
+  let last = null;
 
+  const plain = (iso) => shortDate(iso).concat(' ', iso.slice(0, 4));
+  const span = (entry) => [...new Set([entry.period_start, entry.period_end])].map(plain).join(' sampai ');
   const table = ({ head, rows }) => el('table', {},
     el('thead', {}, el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent })))),
     el('tbody', {}, ...rows.map(([first, ...cells]) => el('tr', {},
@@ -86,7 +103,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
 
   function details(briefing, entry) {
     const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
-    const span = entry.period_start === entry.period_end
+    const range = entry.period_start === entry.period_end
       ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`;
     const link = LINKS[entry.topic] && el('button', { type: 'button', className: 'link', textContent: LINKS[entry.topic] });
     if (link) link.addEventListener('click', () => onLink(entry, briefing));
@@ -96,7 +113,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
       ...(entry.figures.length ? [el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))] : []),
       ...(entry.table ? [table(entry.table)] : []),
       el('p', { className: 'note', textContent: [
-        `${entry.property}, data ${entry.basis} ${span}.`,
+        `${entry.property}, data ${entry.basis} ${range}.`,
         `${entry.source}, ${time}, ${entry.completeness}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}.`,
         entry.stale_days ? `Data usang ${entry.stale_days} hari.` : '', entry.note,
       ].filter(Boolean).join(' ') }),
@@ -108,7 +125,11 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
   function item(briefing, entry, main = false) {
     const name = el('h3', { textContent: entry.title });
     const figure = entry.lead && el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit }));
-    const context = el('p', { className: 'context', textContent: entry.lead ? entry.context : entry.headline });
+    // "14 booking · data 22 Des · parsial" memakai bentuk status yang sama dengan laporannya.
+    const dated = entry.lead && /^(.*?) · data .+? · (lengkap|parsial)(?:, (.+))?$/.exec(entry.context);
+    const context = el('p', { className: 'context' }, ...(dated
+      ? [`${dated[1]}${dated[3] ? `, ${dated[3]}` : ''}`, statusLabel({ status: dated[2], period: span(entry), synthetic: briefing.synthetic })]
+      : [entry.lead ? entry.context : entry.headline]));
     const more = el('i', { innerHTML: icon('chevron-down') });
     const summary = main
       ? el('summary', {}, 'Rincian', more)
@@ -120,6 +141,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
     return card;
   }
 
+  const nameOf = (details) => details.closest('[data-topic]')?.dataset.topic || details.querySelector('summary').textContent;
   const group = (title, ...children) => (children.length ? [el('h3', { className: 'group-title', textContent: title }), ...children] : []);
   const more = (title, ...children) => el('details', { className: 'board-more' },
     el('summary', {}, title, el('i', { innerHTML: icon('chevron-down') })), el('div', { className: 'board-detail' }, ...children));
@@ -164,11 +186,24 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
     show(briefing) {
       // Rincian yang sedang dibuka manajer tidak tertutup oleh pemeriksaan yang isinya sama.
       const stamp = JSON.stringify(briefing);
-      if (stamp !== shown) fill(briefing);
+      if (stamp === shown) return;
       shown = stamp;
+      const openOnes = [...board.querySelectorAll('details[open]')].map(nameOf);
+      const focused = board.contains(document.activeElement) && document.activeElement.closest('details');
+      const at = focused && nameOf(focused);
+      hold(() => {
+        fill(briefing);
+        for (const details of board.querySelectorAll('details')) details.open = openOnes.includes(nameOf(details));
+      });
+      for (const [topic, value] of leads(last, briefing)) {
+        const figure = board.querySelector(`[data-topic="${topic}"] .figure strong`);
+        if (figure) tick(figure, value, figure.textContent);
+      }
+      last = briefing;
+      if (at) [...board.querySelectorAll('details')].find((details) => nameOf(details) === at)?.querySelector('summary').focus({ preventScroll: true });
     },
     trouble(message) { if (board.hidden) status.textContent = message; },
-    reset() { shown = ''; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },
+    reset() { shown = ''; last = null; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },
   };
 }
 

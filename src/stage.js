@@ -187,6 +187,7 @@ export function createStage(canvas, { ops = null } = {}) {
   const frameHooks = [];
   let elapsed = 0;
   let frames = 0;
+  let drawn = true;
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
@@ -206,7 +207,7 @@ export function createStage(canvas, { ops = null } = {}) {
     ring.scale.setScalar(0.7 + ringIn * 0.3);
     ring.material.opacity = ringIn * 0.9;
     applyCamera();
-    renderer.render(scene, camera);
+    if (drawn) renderer.render(scene, camera);
     frameHooks.forEach((fn) => fn(dt, elapsed));
     frames += 1;
     requestAnimationFrame(frame);
@@ -236,6 +237,8 @@ export function createStage(canvas, { ops = null } = {}) {
       Object.assign(inset, { right, bottom });
       fitRoom(calm.matches);
     },
+    // Di balik halaman Koordinator kantor tetap berjalan, tetapi tidak digambar.
+    setDrawn(on) { drawn = on; },
     reset: () => fitRoom(),
     // Kotak layar (px kanvas) dari sudut lantai dan puncak dinding ruang: dipakai uji "ruang terlihat utuh".
     roomBox() {

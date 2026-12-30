@@ -11,8 +11,8 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-export async function office(path, as = 'json') {
-  const response = await fetch(`/api/office/${path}`, { headers: { 'x-access-code': getCode() } });
+export async function office(path, as = 'json', signal) {
+  const response = await fetch(`/api/office/${path}`, { headers: { 'x-access-code': getCode() }, signal });
   if (response.ok) return as === 'response' ? response : response[as]();
   const body = await response.json().catch(() => ({}));
   throw Object.assign(new Error(body.error || 'Laporan tidak dapat dimuat.'), { code: response.status });
@@ -37,6 +37,7 @@ export function downloads(card, onNeedCode) {
     const label = `Unduh ${format.toUpperCase()}`;
     const button = el('button', { type: 'button', className: 'retry', innerHTML: icon('download') }, label);
     button.dataset.format = format;
+    button.dataset.focus = format;
     button.addEventListener('click', async () => {
       button.disabled = true;
       try { await download(card.id, format); } catch (error) {
@@ -49,8 +50,29 @@ export function downloads(card, onNeedCode) {
   });
 }
 
-export const statusLabel = (card) => el('span', { className: `data-status ${card.status === 'lengkap' ? 'complete' : 'partial'}`,
-  textContent: `Data ${card.status}${card.synthetic ? ' · data contoh' : ''}` });
+// "23 Desember 2026 sampai 29 Desember 2026 · tanggal UTC" menjadi "23–29 Desember 2026".
+export function dataDate(period) {
+  const [span = ''] = (period || '').split(' · ');
+  const [start, end] = span.split(' sampai ');
+  if (!end) return start;
+  const [from, to] = [start.split(' '), end.split(' ')];
+  const same = from[2] === to[2] ? (from[1] === to[1] ? 1 : 2) : 3;
+  return `${from.slice(0, same).join(' ')}–${end}`;
+}
+// Satu bentuk status di semua tempat: titik, Lengkap atau Parsial, lalu tanggal datanya.
+export const statusLabel = ({ status, period, synthetic }) => el('span', { className: `data-status ${status === 'lengkap' ? 'complete' : 'partial'}`,
+  textContent: [status === 'lengkap' ? 'Lengkap' : 'Parsial', dataDate(period) ? `data ${dataDate(period)}` : 'tanggal data belum tersedia', synthetic && 'data contoh'].filter(Boolean).join(' · ') });
+
+const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
+const numbers = (text) => (text.replace(new RegExp(`\\b\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g'), '').match(/\d[\d.]*(?:,\d+)?/g) || []).map((found) => found.replace(/\.$/, ''));
+// Temuan yang menambah makna: kalimat yang semua angkanya sudah ada di deretan KPI dilewati.
+export function meaningful(findings, kpis) {
+  const known = new Set(kpis.flatMap(({ value }) => numbers(value ?? '')));
+  return findings.map((finding) => finding.split(/(?<=\.) (?=\p{Lu})/u).filter((sentence) => {
+    const found = numbers(sentence);
+    return !found.length || !found.every((number) => known.has(number));
+  }).join(' ')).filter(Boolean);
+}
 
 function chart(section) {
   const { chart: spec, rows, values } = section;
@@ -89,8 +111,9 @@ const sectionOf = (section) => el('section', {}, el('h4', { textContent: section
   section.chart ? more('Tabel', table(section)) : table(section), section.note && el('p', { className: 'note', textContent: section.note }));
 const list = (title, items) => el('div', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
 
-// Isi lengkap satu laporan: angka, analisis, rekomendasi, grafik, tabel, celah data, dan sumbernya.
+// Isi satu laporan di bawah deretan KPI-nya: analisis, rekomendasi, grafik, tabel, celah data, dan sumbernya.
 export function body(document) {
+  const analysis = meaningful(document.findings, document.kpis);
   const lead = document.sections.find((section) => section.chart) || document.sections[0];
   const rest = document.sections.filter((section) => section !== lead);
   const gaps = document.gaps.length > 0 && el('section', {}, el('h4', { textContent: 'Data yang belum tersedia' }),
@@ -99,8 +122,7 @@ export function body(document) {
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
     document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
   return [
-    document.kpis.length > 0 && el('dl', { className: 'kpis' }, ...document.kpis.map(({ label, value }) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value ?? 'belum tersedia' })))),
-    el('div', { className: 'reading' }, list('Analisis', document.findings), list('Rekomendasi', document.recommendations)),
+    el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations)),
     lead && sectionOf(lead),
     ...rest.map(sectionOf), gaps, sources,
   ].filter(Boolean);

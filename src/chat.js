@@ -52,10 +52,21 @@ export async function fetchConfig() {
   }
 }
 
+// Backend mengirim tanda hidup setiap 15 detik selama jawaban dikerjakan. Lebih lama dari ini tanpa satu byte pun
+// berarti koneksinya mati tanpa pernah ditutup; tanpa batas ini agen tampak bekerja selamanya.
+const SILENT_MS = 45_000;
+async function next(reader, ms) {
+  let timer;
+  const silent = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('Respons terputus. Silakan coba lagi.')), ms); });
+  try { return await Promise.race([reader.read(), silent]); }
+  catch (error) { reader.cancel().catch(() => { /* koneksinya memang sudah mati */ }); throw error; }
+  finally { clearTimeout(timer); }
+}
+
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onStage, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, report,
+  onText, onTask, onStage, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, report, silentMs = SILENT_MS,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
   const sent = messages.map(({ role, content }) => ({ role, content }));
@@ -88,7 +99,7 @@ export async function streamChat(agentId, messages, {
   let completed = false;
 
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await next(reader, silentMs);
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let idx;

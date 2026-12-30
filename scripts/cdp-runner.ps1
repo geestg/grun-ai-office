@@ -8,13 +8,15 @@
 #   {"eval": js}                    nilai ekspresi (returnByValue)
 #   {"clickAt": js}                 klik mouse kiri di {x,y} hasil ekspresi
 #   {"moveTo": js}                  gerakkan mouse (hover) ke {x,y} hasil ekspresi
-#   {"key": "Enter"|"Space"|"Escape"|"Tab"}
+#   {"wheel": js}                   roda mouse di {x,y,by} hasil ekspresi (by = px ke bawah)
+#   {"key": "Enter"|"Space"|"Escape"|"Tab"|"PageDown"}
 #   {"type": teks}                  sisipkan teks ke elemen yang sedang fokus
 #   {"screenshot": path}         simpan PNG viewport (path Windows)
 #   {"wait": ms}
 #   {"media": "reduce"|"no-preference"}  prefers-reduced-motion
 #   {"viewport": {"w": 1366, "h": 768}}  ukuran viewport (CSS px, skala 1)
 param(
+  [switch]$FailFast,
   [Parameter(Mandatory = $true)][string]$Steps,
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$ProfileName = ("grun-visual-cdp-" + [guid]::NewGuid().ToString('N')),
@@ -67,6 +69,7 @@ $keys = @{
   Space  = @{ key = ' '; code = 'Space'; windowsVirtualKeyCode = 32; text = ' ' }
   Escape = @{ key = 'Escape'; code = 'Escape'; windowsVirtualKeyCode = 27 }
   Tab    = @{ key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 }
+  PageDown = @{ key = 'PageDown'; code = 'PageDown'; windowsVirtualKeyCode = 34 }
 }
 
 try {
@@ -119,6 +122,12 @@ try {
         Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y } | Out-Null
         $entry.kind = 'move'; $entry.value = $p
       }
+      elseif ($s.wheel) {
+        $p = Eval-Js $s.wheel
+        if ($null -eq $p) { throw 'Titik roda tidak ditemukan' }
+        Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseWheel'; x = $p.x; y = $p.y; deltaX = 0; deltaY = $p.by } | Out-Null
+        $entry.kind = 'wheel'; $entry.value = $p
+      }
       elseif ($s.key) {
         $k = $keys[$s.key]
         if (-not $k) { throw "Tombol tidak dikenal: $($s.key)" }
@@ -144,6 +153,8 @@ try {
       else { throw 'Langkah tidak dikenal' }
     } catch { $entry.error = $_.Exception.Message }
     [void]$results.Add($entry)
+    # Langkah sesudah syarat yang tidak terpenuhi tidak berarti lagi dan hanya menunggu batas waktunya.
+    if ($FailFast -and ($entry.error -or ($s.waitFor -and -not $entry.value))) { break }
   }
 } catch {
   [void]$results.Add([ordered]@{ step = 0; error = "Runner: $($_.Exception.Message)" })

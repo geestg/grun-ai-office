@@ -1,4 +1,4 @@
-// Satu set ikon garis (viewBox 24, stroke 2, currentColor). Ukuran diatur CSS lewat .ico.
+// Satu set ikon garis (viewBox 24, currentColor). Ukuran 16 px dan garis 1,5 px diatur CSS lewat .ico.
 const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   download: 'M12 4v11m-5-5l5 5 5-5M5 20h14',
