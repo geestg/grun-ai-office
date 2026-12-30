@@ -16,27 +16,27 @@
   "fill": [
     {
       "property": "GRÜN Uluwatu",
-      "rooms": 67,
-      "need": 53.6,
+      "rooms": null,
+      "need": null,
       "sold": 17,
-      "percent": 32
+      "percent": null
     },
     {
       "property": "GRÜN Canggu",
-      "rooms": 15,
-      "need": 12,
+      "rooms": null,
+      "need": null,
       "sold": null,
       "percent": null
     },
     {
       "property": "GRÜN Ubud",
-      "rooms": 3,
-      "need": 2.4,
+      "rooms": null,
+      "need": null,
       "sold": null,
       "percent": null
     }
   ],
-  "capacity_note": "Target delapan puluh persen dari kamar yang dapat dijual menurut acuan.",
+  "capacity_note": "Target delapan puluh persen belum terverifikasi. Jumlah kamar yang dapat dijual berbeda antaracuan dan belum dikonfirmasi.",
   "channels": [
     {
       "label": "OTA",

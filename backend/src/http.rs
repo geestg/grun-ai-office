@@ -633,8 +633,12 @@ async fn chat(
             let found = tokio::task::spawn_blocking(move || {
                 let stored = briefings.get(&id)?;
                 let latest = briefings.recent()?.into_iter().next();
+                let now = Utc::now().with_timezone(&crate::sales_production::WITA);
                 anyhow::Ok(stored.zip(latest).and_then(|(stored, latest)| {
-                    stored.briefing.answer(&latest.briefing, &request)
+                    stored
+                        .briefing
+                        .answer(&latest.briefing, &request)
+                        .or_else(|| stored.report(&request, now))
                 }))
             });
             found.await.ok().and_then(|found| {

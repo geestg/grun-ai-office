@@ -50,10 +50,11 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     onNeedCode,
     onLatest: () => onView(SALES_VIEW),
     // Pertanyaan data dijawab rute Koordinator, yang meneruskannya ke Reporting Desk.
-    onAsk: (message) => {
+    // Laporan dari briefing dibahas dengan versi yang sama.
+    onAsk: (message, version) => {
       if (live.has(SALES_AGENT)) return;
       onView('');
-      submit(message, { route: 'coordinator' });
+      submit(message, { route: 'coordinator', briefing: version });
     },
   });
   const board = createBoard({ onNeedCode, onLink, onUpdate: onBriefing });
@@ -206,7 +207,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     els.input.placeholder = busy ? `${agentById(currentId || 'coordinator').name.split(' ')[0]} sedang bekerja…` : currentId ? 'Tulis pesan…' : 'Tanya Koordinator…';
   }
 
-  async function submit(text, { route } = {}) {
+  async function submit(text, { route, briefing } = {}) {
     const id = currentId;
     text = (text || '').trim();
     if (!id || !text || live.has(id) || agentById(id)?.active === false) return;
@@ -237,7 +238,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       const full = await streamChat(route || id, route ? sent.slice(-1) : sent, {
         signal: l.abort.signal,
         taskId: route ? undefined : pending.get(id),
-        briefing: route ? undefined : history.findLast((m) => m.briefing)?.briefing,
+        briefing: route ? briefing : history.findLast((m) => m.briefing)?.briefing,
         onTask: (event) => {
           tasks.set(event.id, event);
           if (!event.parentTaskId) {

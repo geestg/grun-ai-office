@@ -8,6 +8,8 @@
 
 “Hari ini” dan “kemarin” adalah satu tanggal WITA. “7 hari” dan “30 hari” mencakup hari ini dan masing-masing 6 atau 29 hari sebelumnya. “Minggu lalu” adalah Senin–Minggu sebelum minggu ini. “Bulan lalu” adalah seluruh bulan kalender sebelumnya. Tanggal menyatakan waktu pembuatan booking di `Asia/Makassar`. Permintaan memakai satu properti dan satu periode atau tanggal eksplisit.
 
+Pemeriksaan 30 Desember 2026 pada kontrak ini, Issue #10, #12, dan #18, serta email dan Drive pemilik proyek tidak menemukan persetujuan tertulis untuk memperluas VHP. Cakupan live tetap Uluwatu, 22 Desember 2026. Selama itu, briefing menyebut tanggal datanya dan menyatakan data hari ini belum tersedia, tanpa kueri ke tanggal lain.
+
 ## Kontrak perluasan
 
 [Skema respons agregat](sales-production-daily-v3.schema.json) berlaku untuk satu GET ke `/rest/v1/ai_office_sales_daily_v3`. Filter `property=eq.<properti>` dan `business_date=eq.<tanggal>` atau batas inklusif `gte` dan `lte` wajib dikirim. Satu permintaan mencakup maksimal 31 tanggal. Kunci unik respons adalah `(property, business_date)`. Baris ganda atau di luar filter membuat hasil ditolak.
@@ -22,7 +24,7 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 
 | Blok | Definisi | Sumber dan status |
 | --- | --- | --- |
-| Fill-up target | Room nights terjual per hari dibagi 80% kamar yang dapat dijual (67, 15, 3) | Pilot harian. Kapasitas berasal dari acuan dan belum ada view-nya |
+| Fill-up target | Room nights terjual per hari dibagi 80% kamar yang dapat dijual | Pilot harian. Target belum terverifikasi sampai kapasitas resmi dikonfirmasi, jadi hanya room nights aktual yang tampil |
 | Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
 | On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | Belum ada view. Perlu `property`, `stay_date`, `rooms`, `last_loaded_at`, `is_complete` |
@@ -33,12 +35,17 @@ Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event
 
 ### Perbedaan antaracuan
 
-- **Kapasitas Uluwatu:** Sales Production memakai 67 kamar di semua versi, Yielding dan Morning Board 66, Guest Happiness 65. Canggu 15 atau 16. Laporan memakai 67, 15, dan 3 sampai view kapasitas tersedia.
+- **Kapasitas Uluwatu:** belum ada inventaris resmi bertanggal berlaku. Sales Production memakai 67 kamar (parameter rancangan di Issue #18), Yielding dan Morning Board 66, Guest Happiness 65. Canggu 15 atau 16.
+  - Lembar harga buyout 2026–2028 menjumlah ke 67 unit, sedangkan fact sheet resor (berkas 21 Oktober 2026) menulis 66 dan meminta konfirmasi ulang. Selisihnya di Treehouse Villa: 6 dan 5 unit.
+  - Ekspor tipe kamar VHP (berkas 14 September 2026) berisi `Max Avail` 0 untuk semua tipe.
+  - Setelah dikonfirmasi, catat jumlah, sumber, dan masa berlakunya di `CAPACITIES` pada `backend/src/sales_blocks.rs`. Target 80% di panel, chat, dan briefing lalu dihitung dari sana.
 - **Target:** Sales Production mengukur room nights terjual per hari terhadap 80% kapasitas. Yielding mengukur kamar per malam inap terhadap laju tahun lalu dan anggaran. Keduanya tidak saling menggantikan.
 - **Penjualan langsung:** Morning Board menghitung booking dari catatan WhatsApp, sedangkan Sales Production menghitung kanal VHP. Angkanya tidak dijumlahkan.
 - **Versi Sales Production:** berkas (1) dan (2) identik. Versi (3) menambah funnel dan Meta Ads dengan definisi produksi yang sama.
 
 ## Izin yang masih diperlukan
+
+Kapasitas memerlukan keputusan terpisah: jumlah kamar Uluwatu yang dapat dijual, tanggal mulai berlaku, perlakuan kamar rusak jangka panjang, dan nama pemilik angkanya.
 
 1. Persetujuan tertulis pemilik VHP untuk daftar properti dan tanggal minimum–maksimum yang boleh dibaca. Persetujuan baru diperlukan untuk tanggal Uluwatu selain 22 Desember 2026 serta seluruh tanggal Canggu dan Ubud. Periode bergulir juga memerlukan batas maju yang disetujui secara eksplisit.
 2. Persetujuan pemilik database atas definisi reservasi unik, kelengkapan per tanggal, dan pemetaan satu kanal per reservasi. Setelah itu, pemilik database dapat meninjau pembuatan view agregat dan pemberian `SELECT` hanya kepada role pembaca dengan pembatasan cakupan di sisi database. Tetapkan nama view, role, dan periode yang disetujui sebelum mengubah pembatasan adapter live.

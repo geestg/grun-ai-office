@@ -15,19 +15,41 @@ const UNAVAILABLE: &str = "data belum tersedia";
 const PROPERTIES: [Property; 3] = [Property::Uluwatu, Property::Canggu, Property::Ubud];
 /// Acuan menampilkan sedikitnya 14 tanggal pada Day by day.
 const WINDOW: u64 = 14;
-const CAPACITY_NOTE: &str = "Target delapan puluh persen dari kamar yang dapat dijual (Uluwatu 67, Canggu 15, Ubud 3) menurut acuan; kapasitas belum diverifikasi lewat view.";
+pub(crate) const UNVERIFIED: &str = "belum terverifikasi";
+const CAPACITY_NOTE: &str = "Target delapan puluh persen belum terverifikasi. Jumlah kamar yang dapat dijual berbeda antaracuan dan belum dikonfirmasi.";
 
-/// Kamar yang dapat dijual menurut acuan, setelah kamar rusak jangka panjang.
-fn rooms(property: Property) -> u32 {
-    match property {
-        Property::Uluwatu => 67,
-        Property::Canggu => 15,
-        Property::Ubud => 3,
-    }
+/// Kamar yang dapat dijual menurut inventaris resmi, beserta tanggal berlakunya.
+#[derive(Clone, Copy)]
+pub(crate) struct Capacity {
+    property: Property,
+    rooms: u32,
+    from: NaiveDate,
+    /// `None` berarti masih berlaku.
+    until: Option<NaiveDate>,
+    source: &'static str,
 }
 
-fn need(property: Property) -> f64 {
-    f64::from(rooms(property)) * 0.8
+/// Hanya inventaris yang sudah dikonfirmasi pemiliknya. Angka 67, 15, dan 3 di Issue #18 adalah
+/// parameter rancangan, jadi tidak dicatat di sini. Lihat contracts/sales-production-scope.md.
+const CAPACITIES: &[Capacity] = &[];
+
+impl Capacity {
+    fn need(self) -> f64 {
+        f64::from(self.rooms) * 0.8
+    }
+
+    fn covers(self, property: Property, range: DateRange) -> bool {
+        self.property == property
+            && self.from <= range.start
+            && self.until.is_none_or(|until| range.end <= until)
+    }
+
+    fn note(self) -> String {
+        format!(
+            "Target delapan puluh persen dari {} kamar yang dapat dijual di {} menurut {}, berlaku sejak {}.",
+            self.rooms, self.property.label(), self.source, self.from
+        )
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -118,8 +140,9 @@ struct Day {
 #[derive(Serialize)]
 struct Fill {
     property: &'static str,
-    rooms: u32,
-    need: f64,
+    /// Kosong selama kapasitas resminya belum dikonfirmasi untuk periode ini.
+    rooms: Option<u32>,
+    need: Option<f64>,
     sold: Option<f64>,
     percent: Option<u64>,
 }
@@ -145,7 +168,7 @@ pub(crate) struct SalesReport {
     coverage: Option<String>,
     totals: Option<Metrics>,
     fill: Vec<Fill>,
-    capacity_note: &'static str,
+    capacity_note: String,
     channels: Option<Vec<Channel>>,
     channels_failed: bool,
     days: Vec<Day>,
@@ -200,9 +223,10 @@ pub(crate) fn read(
         }
     };
     let synthetic = source.is_some_and(SalesSource::synthetic);
-    build(property, range, window, days, now, synthetic, failed)
+    build(property, range, window, days, now, synthetic, failed, CAPACITIES)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build(
     property: Property,
     range: DateRange,
@@ -211,6 +235,7 @@ fn build(
     now: DateTime<FixedOffset>,
     synthetic: bool,
     failed: bool,
+    capacities: &[Capacity],
 ) -> SalesReport {
     let covered = days.is_some();
     let days = days.unwrap_or_default();
@@ -245,6 +270,7 @@ fn build(
     let today = now.with_timezone(&WITA).date_naive();
     let complete = range.end < today
         && selected.as_ref().is_some_and(|days| days.iter().all(|day| day.complete));
+    let capacity = |item| capacities.iter().copied().find(|known| known.covers(item, range));
     SalesReport {
         property: property.label(),
         period_start: range.start,
@@ -264,16 +290,17 @@ fn build(
             .into_iter()
             .map(|item| {
                 let sold = sold.filter(|_| item == property);
+                let need = capacity(item).map(Capacity::need);
                 Fill {
                     property: item.label(),
-                    rooms: rooms(item),
-                    need: tenth(need(item)),
+                    rooms: capacity(item).map(|known| known.rooms),
+                    need: need.map(tenth),
                     sold: sold.map(tenth),
-                    percent: sold.map(|sold| (sold / need(item) * 100.0).round() as u64),
+                    percent: sold.zip(need).map(|(sold, need)| (sold / need * 100.0).round() as u64),
                 }
             })
             .collect(),
-        capacity_note: CAPACITY_NOTE,
+        capacity_note: capacity(property).map_or_else(|| CAPACITY_NOTE.into(), Capacity::note),
         totals: totals.map(Metrics::from),
         channels,
         channels_failed: selected
@@ -314,12 +341,14 @@ impl SalesReport {
         Some((total.bookings, total.room_nights, total.revenue_idr, adr))
     }
 
-    /// Target room nights per hari dan capaiannya dalam persen.
-    pub(crate) fn target(&self) -> (f64, u64) {
-        self.fill
-            .iter()
-            .find(|row| row.property == self.property)
-            .map_or((0.0, 0), |row| (row.need, row.percent.unwrap_or_default()))
+    /// Target room nights per hari dan capaiannya dalam persen. `None` bila kapasitasnya belum dikonfirmasi.
+    pub(crate) fn target(&self) -> Option<(f64, u64)> {
+        let row = self.fill.iter().find(|row| row.property == self.property)?;
+        row.need.zip(row.percent)
+    }
+
+    pub(crate) fn capacity_note(&self) -> &str {
+        &self.capacity_note
     }
 
     pub(crate) fn shares(&self) -> impl Iterator<Item = (&str, f64)> {
@@ -411,7 +440,8 @@ impl SalesReport {
         for row in &self.fill {
             let sold = row.sold.map_or_else(|| UNAVAILABLE.to_owned(), |sold| sold.to_string());
             let percent = row.percent.map_or_else(|| "—".to_owned(), |percent| format!("{percent}%"));
-            writeln!(out, "| {} | {sold} | {} | {percent} |", row.property, row.need).unwrap();
+            let need = row.need.map_or_else(|| UNVERIFIED.to_owned(), |need| need.to_string());
+            writeln!(out, "| {} | {sold} | {need} | {percent} |", row.property).unwrap();
         }
         writeln!(out, "\n{}", self.capacity_note).unwrap();
     }
@@ -516,7 +546,7 @@ mod tests {
     fn report(range: DateRange, days: Option<BTreeMap<NaiveDate, Produced>>) -> SalesReport {
         let window = DateRange { start: range.end - Days::new(13), end: range.end };
         let now = DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap();
-        build(Property::Uluwatu, range, window, days, now, false, false)
+        build(Property::Uluwatu, range, window, days, now, false, false, CAPACITIES)
     }
 
     #[test]
@@ -527,7 +557,7 @@ mod tests {
             produced([12, 31, 100_000], &[("OTA", [8, 20, 64_300]), ("RSV BY WHATSAPP", [4, 11, 35_700])]),
         )]);
         let report = report(DateRange::day(date), Some(days));
-        assert_eq!((report.status, report.fill[0].percent, report.fill[0].need), ("parsial", Some(58), 53.6));
+        assert_eq!((report.status, report.fill[0].sold), ("parsial", Some(31.0)));
         assert_eq!((report.fill[1].percent, report.fill[2].sold), (None, None));
         let channels = report.channels.as_ref().unwrap();
         assert_eq!((channels[0].group, channels[0].share), ("OTA", Some(64.3)));
@@ -537,9 +567,9 @@ mod tests {
         for part in [
             "Tanggal booking 2026-12-22 WITA",
             "pemuatan 2026-12-29 18:57:19 WITA · status parsial",
-            "| GRÜN Uluwatu | 31 | 53.6 | 58% |",
-            "| GRÜN Canggu | data belum tersedia | 12 | — |",
-            "Target delapan puluh persen",
+            "| GRÜN Uluwatu | 31 | belum terverifikasi | — |",
+            "| GRÜN Canggu | data belum tersedia | belum terverifikasi | — |",
+            "Target delapan puluh persen belum terverifikasi.",
             "| OTA | OTA | 8 | 20 | 64300 | 3215.00 | 64.3% |",
             "13 dari 14 tanggal sampai 2026-12-22: data belum tersedia.",
             "### On the books\n\ndata belum tersedia",
@@ -547,6 +577,42 @@ mod tests {
         ] {
             assert!(text.contains(part), "{part}\n{text}");
         }
+    }
+
+    #[test]
+    fn a_target_needs_confirmed_capacity_for_the_property_and_period() {
+        let date = day("2026-12-22");
+        let known = Capacity {
+            property: Property::Uluwatu,
+            rooms: 50,
+            from: day("2026-12-01"),
+            until: Some(day("2026-12-31")),
+            source: "inventaris uji",
+        };
+        let report = |capacities: &[Capacity]| {
+            let days = BTreeMap::from([(date, produced([12, 31, 100_000], &[("OTA", [12, 31, 100_000])]))]);
+            let now = DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap();
+            let range = DateRange::day(date);
+            build(Property::Uluwatu, range, range, Some(days), now, false, false, capacities)
+        };
+        let verified = report(&[known]);
+        assert_eq!(verified.target(), Some((40.0, 78)));
+        assert_eq!((verified.fill[0].rooms, verified.fill[1].need), (Some(50), None));
+        let text = verified.markdown(Blocks::ALL);
+        assert!(text.contains("| GRÜN Uluwatu | 31 | 40 | 78% |"), "{text}");
+        assert!(text.contains("50 kamar yang dapat dijual di GRÜN Uluwatu menurut inventaris uji, berlaku sejak 2026-12-01"));
+
+        // Kapasitas properti lain atau di luar masa berlaku tidak dipakai, dan angka aktual tetap tampil.
+        for other in [
+            Capacity { property: Property::Canggu, ..known },
+            Capacity { from: day("2026-12-23"), ..known },
+            Capacity { until: Some(day("2026-12-21")), ..known },
+        ] {
+            let report = report(&[other]);
+            assert_eq!((report.target(), report.fill[0].sold), (None, Some(31.0)));
+            assert_eq!(report.capacity_note, CAPACITY_NOTE);
+        }
+        assert!(CAPACITIES.is_empty(), "isi hanya setelah inventaris resmi dan tanggal berlakunya dikonfirmasi");
     }
 
     #[test]

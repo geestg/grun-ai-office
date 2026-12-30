@@ -715,6 +715,7 @@ try {
         { eval: `(document.querySelector('[data-topic="penjualan"] .retry').scrollIntoView(), true)` },
         ...clickOn('[data-topic="penjualan"] .retry'),
         { as: `detail${w}`, waitFor: `!document.getElementById('sales-report').hidden && !document.getElementById('sales-version').hidden && location.hash.startsWith('#reporting-desk/sales-production/')`, timeout: 8000 },
+        { as: `target${w}`, eval: `({ rows: [...document.querySelectorAll('#sales-report .fill-row')].map((row) => row.textContent).join('|'), lines: document.querySelectorAll('#sales-report .days s, #sales-report .track').length, text: document.getElementById('sales-report').textContent })` },
         { as: `nights${w}`, eval: `document.querySelectorAll('#sales-report .totals dd')[1].textContent` },
         // Refresh dan kembali ke kantor memakai pesan yang sudah ada.
         { nav: `${vite.url}/?r=${w}` }, { waitFor: ready, timeout: 20000 }, { wait: 1500 },
@@ -745,6 +746,12 @@ try {
       assert.equal(v[`items${w}`].id, v[`items${w}`].hash, `${w}: panel memakai versi pesan`);
       assert.equal(v[`items${w}`].wide, false);
       for (const seen of [text, v[`chat${w}`].text, v[`items${w}`].text]) assert.ok(seen.includes(fact), `${w}: ${seen}`);
+      // Data lama terbaca jelas, dan target tidak dihitung tanpa kapasitas resmi.
+      assert.equal(text, 'Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.');
+      assert.match(v[`chat${w}`].text, /22 Desember: 17 room nights dari 5 booking\. Data hari ini belum tersedia\. Target harian belum terverifikasi\./);
+      assert.match(v[`items${w}`].text, /data tanggal booking .*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA.*Data usang 8 hari/);
+      assert.match(v[`target${w}`].rows, /^GRÜN Uluwatu17 terjual per hari · target belum terverifikasi\|/);
+      assert.deepEqual([v[`target${w}`].lines, /\b67\b|53,6|80%/.test(v[`target${w}`].text)], [0, false]);
       assert.equal(v[`nights${w}`], '17', `${w}: rincian memakai angka yang sama`);
       assert.deepEqual(v[`again${w}`], { shown: false, messages: v[`message${w}`], panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
       assert.equal(v[`next${w}`], true, `${w}: briefing hari berikutnya`);

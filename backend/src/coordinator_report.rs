@@ -23,6 +23,8 @@ pub(crate) struct ReportQuestion {
     today: bool,
     selection: Option<Result<Selection, &'static str>>,
     v3: bool,
+    /// Bagian funnel v3 selain Pick Up Report, yang tidak ada di laporan produksi.
+    funnel: bool,
     /// Blok acuan Sales Production yang diminta untuk satu properti.
     blocks: Option<Blocks>,
     yesterday: bool,
@@ -79,11 +81,11 @@ impl ReportQuestion {
         } else {
             None
         };
-        let v3 = mentions(&["v3", "funnel"])
-            || pick_up_report
+        let funnel = mentions(&["v3", "funnel"])
             || ["per jam", "meta ads", "sales by channels"]
                 .iter()
                 .any(|phrase| question.contains(phrase));
+        let v3 = funnel || pick_up_report;
         let yesterday = (mentions(&["kemarin"])
             && (production
                 || (!named_ops
@@ -144,6 +146,7 @@ impl ReportQuestion {
             today,
             selection,
             v3,
+            funnel,
             blocks,
             yesterday,
             last_year,
@@ -155,6 +158,14 @@ impl ReportQuestion {
             .into_iter()
             .filter_map(|(asked, source)| asked.then_some(source))
             .collect()
+    }
+
+    /// Cakupan bila yang diminta laporan produksi atau Pick Up saja, tanpa pembanding, OTB, atau funnel.
+    pub(crate) fn whole_report(&self) -> Option<Selection> {
+        let other = self.operations || self.adr || self.otb || self.funnel || self.yesterday || self.last_year;
+        self.selection
+            .and_then(Result::ok)
+            .filter(|_| !other && self.blocks.is_none_or(|blocks| blocks == Blocks::ALL))
     }
 
     /// Permintaan produksi dengan properti dan periode yang bisa dicocokkan ke view VHP.

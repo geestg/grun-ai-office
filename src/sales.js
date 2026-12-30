@@ -7,6 +7,7 @@ export const SALES_VIEW = 'sales-production';
 
 const $ = (id) => document.getElementById(id);
 const EMPTY = 'data belum tersedia';
+const UNVERIFIED = 'target belum terverifikasi';
 const number = (value) => value.toLocaleString('id-ID');
 const rupiah = (value) => (value === null ? '—' : `Rp${number(Math.round(Number(value)))}`);
 const day = (iso, options = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', ...options });
@@ -42,6 +43,9 @@ function summary(r) {
 function fillUp(r) {
   return [
     ...r.fill.map((row) => {
+      const sold = row.sold === null ? EMPTY : `${number(row.sold)} terjual per hari`;
+      // Tanpa kapasitas resmi tidak ada persentase atau batang, hanya room nights aktual.
+      if (row.need === null) return el('div', { className: 'fill-row' }, el('span', { textContent: row.property }), note(`${sold} · ${UNVERIFIED}`));
       const scale = Math.max(row.need, row.sold || 0) * 1.1;
       return el('div', { className: 'fill-row' },
         el('span', { textContent: row.property }),
@@ -49,7 +53,7 @@ function fillUp(r) {
         el('div', { className: 'track', title: row.sold === null ? EMPTY : `${number(row.sold)} dari ${number(row.need)} room nights per hari` },
           ...(row.sold === null ? [] : [el('i', { style: { width: `${(row.sold / scale) * 100}%` } })]),
           el('s', { style: { left: `${(row.need / scale) * 100}%` } })),
-        note(`${row.sold === null ? EMPTY : `${number(row.sold)} terjual per hari`} · target ${number(row.need)} (80% dari ${row.rooms} kamar)`));
+        note(`${sold} · target ${number(row.need)} (80% dari ${row.rooms} kamar)`));
     }),
     note(r.capacity_note),
   ];
@@ -77,7 +81,7 @@ function channels(r) {
 
 function dayByDay(r) {
   const target = r.fill.find((row) => row.property === r.property).need;
-  const top = Math.max(target, ...r.days.map((item) => item.room_nights || 0)) * 1.25;
+  const top = Math.max(target || 1, ...r.days.map((item) => item.room_nights || 0)) * 1.25;
   const known = r.days.filter((item) => item.room_nights !== null);
   const every = Math.ceil(r.days.length / 14);
   return [
@@ -85,9 +89,10 @@ function dayByDay(r) {
       ...r.days.map(({ date, room_nights: nights }) => (nights === null
         ? el('div', { className: 'empty', title: `${day(date)}: ${EMPTY}` }, el('i'))
         : el('div', { title: `${day(date)}: ${number(nights)} room nights` }, ...(r.days.length <= 14 ? [number(nights)] : []), el('i', { style: { height: `${(nights / top) * 100}%` } })))),
-      el('s', { style: { bottom: `${(target / top) * 100}%` } })),
+      ...(target === null ? [] : [el('s', { style: { bottom: `${(target / top) * 100}%` } })])),
     el('div', { className: 'day-labels', ariaHidden: 'true' }, ...r.days.map(({ date }, i) => el('span', { textContent: (r.days.length - 1 - i) % every ? '' : Number(date.slice(8)) }))),
-    note(`Garis putus-putus: target ${number(target)} per hari.${known.length < r.days.length ? ` Arsir: ${r.days.length - known.length} dari ${r.days.length} tanggal, ${EMPTY}.` : ''}`),
+    ...(target === null ? [] : [note(`Garis putus-putus: target ${number(target)} per hari.`)]),
+    ...(known.length < r.days.length ? [note(`Arsir: ${r.days.length - known.length} dari ${r.days.length} tanggal, ${EMPTY}.`)] : []),
   ];
 }
 
@@ -155,7 +160,7 @@ export function createSales({ onNeedCode, onAsk, onLatest }) {
   $('sales-ask').addEventListener('click', () => {
     // Tanyakan laporan yang sedang tampil, juga saat itu versi dari briefing.
     const { property, period } = version && shown ? shown : selection();
-    onAsk(`Tampilkan Sales Production lengkap ${property} ${period}.`);
+    onAsk(`Tampilkan Sales Production lengkap ${property} ${period}.`, version || undefined);
   });
   return {
     load,

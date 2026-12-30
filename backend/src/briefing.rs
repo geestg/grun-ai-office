@@ -4,9 +4,10 @@
 
 use crate::{
     consent::Source,
+    coordinator_report::ReportQuestion,
     google_hotels,
     hermes::{self, Room},
-    sales_blocks::{self, Blocks},
+    sales_blocks::{self, Blocks, UNVERIFIED},
     sales_production::WITA,
     sales_scope::{DateRange, Property},
     sources::{self, Sources},
@@ -32,6 +33,8 @@ const SOCIAL_SIGNAL: f64 = 20.0;
 /// Pembacaan yang gagal dicoba lagi saat kantor dibuka setelah jeda ini.
 const RETRY_MINUTES: i64 = 2;
 const KEEP_DAYS: u64 = 14;
+/// Naik bila cara menyusun briefing berubah, supaya versi hari ini dari build lama disusun ulang.
+const FORMAT: u32 = 2;
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
     "Oktober", "November", "Desember",
@@ -110,6 +113,11 @@ pub struct Stored {
     pub briefing: Briefing,
     pub sales: Option<Value>,
     pub linkedin: Option<Value>,
+    /// Laporan Sales Production lengkap dari pembacaan yang sama, untuk chat.
+    #[serde(default)]
+    pub sales_text: Option<String>,
+    #[serde(default)]
+    pub format: u32,
     pub checked_at: DateTime<FixedOffset>,
     /// Pemeriksaan terakhir tidak berhasil membaca semua sumber.
     pub refresh_failed: bool,
@@ -121,7 +129,17 @@ pub struct Collected {
     gaps: Vec<Gap>,
     synthetic: bool,
     sales: Option<Value>,
+    sales_text: Option<String>,
     linkedin: Option<Value>,
+}
+
+/// Tanggal data di dalam kalimat. Tahunnya hanya ditulis bila berbeda dari tanggal briefing.
+fn day_near(date: NaiveDate, briefing: NaiveDate) -> String {
+    if date.year() == briefing.year() {
+        format!("{} {}", date.day(), MONTHS[date.month0() as usize])
+    } else {
+        day(date)
+    }
 }
 
 fn day(date: NaiveDate) -> String {
@@ -245,6 +263,7 @@ impl Collected {
         let booked = source.latest_booking_date(date);
         let report = sales_blocks::read(Some(source), property, DateRange::day(booked), now, Blocks::ALL);
         self.sales = serde_json::to_value(&report).ok();
+        self.sales_text = Some(report.markdown(Blocks::ALL));
         let Some((bookings, nights, revenue, adr)) = report.figures() else {
             self.gaps.push(if report.failed() {
                 failure(TITLE, "Supabase", Topic::Penjualan)
@@ -256,8 +275,7 @@ impl Collected {
         if report.failed() {
             self.gaps.push(failure("Rincian kanal penjualan", "Supabase", Topic::Penjualan));
         }
-        let (need, percent) = report.target();
-        let short = (need - nights as f64).max(0.0);
+        let target = report.target();
         let age = (date - booked).num_days();
         let stale_days = (age > 1).then_some(age);
         let mut figures = vec![
@@ -265,32 +283,45 @@ impl Collected {
             figure("Room nights", number(nights as f64)),
             figure("Revenue booked", rupiah(revenue as f64)),
             figure("ADR", adr.map_or_else(|| "tidak ada".into(), rupiah)),
-            figure("Target room nights per hari", number(need)),
-            figure("Capaian target", format!("{percent}%")),
+            figure("Target room nights per hari", target.map_or_else(|| UNVERIFIED.into(), |(need, _)| number(need))),
         ];
+        if let Some((_, percent)) = target {
+            figures.push(figure("Capaian target", format!("{percent}%")));
+        }
         figures.extend(report.shares().map(|(label, share)| {
             figure(&format!("Porsi revenue {label}"), format!("{}%", number(share)))
         }));
+        // Tanggal datanya selalu disebut, supaya angka lama tidak terbaca sebagai angka hari ini.
+        let when = match age {
+            0 => format!("Pick Up hari ini, {}", day_near(booked, date)),
+            1 => format!("Pick Up kemarin, {}", day_near(booked, date)),
+            _ => format!("Pick Up terakhir tersedia untuk {}", day_near(booked, date)),
+        };
+        let today = if stale_days.is_some() { " Data hari ini belum tersedia." } else { "" };
         let zero = if nights == 0 && bookings == 0 { " Angka nol ini terkonfirmasi sumber." } else { "" };
         self.items.push(Item {
             topic: Topic::Penjualan,
             title: "Penjualan Uluwatu".into(),
             headline: format!(
-                "Uluwatu menjual {} room nights pada {}, {percent}% dari target harian.",
+                "{when}: {} room nights{}.{today}",
                 number(nights as f64),
-                day(booked)
+                target.map_or_else(String::new, |(_, percent)| format!(", {percent}% dari target harian")),
             ),
             finding: format!(
-                "Uluwatu menjual {} room nights dari {} booking pada {}, {percent}% dari target harian {}.{zero}",
+                "{when}: {} room nights dari {} booking.{zero}{today} {}",
                 number(nights as f64),
                 number(bookings as f64),
-                day(booked),
-                number(need)
+                target.map_or_else(
+                    || format!("Target harian {UNVERIFIED}."),
+                    |(need, percent)| format!("Capaian {percent}% dari target harian {}.", number(need)),
+                )
             ),
             action: if stale_days.is_some() {
-                Some("Pastikan dulu produksi tanggal terbaru; izin baca VHP berhenti di tanggal itu.".into())
+                Some("Izin baca VHP berhenti di tanggal itu. Tanggal berikutnya memerlukan persetujuan tertulis pemilik VHP.".into())
             } else {
-                (percent < 100).then(|| format!("Tutup selisih {} room nights per hari.", number(short)))
+                target.filter(|(_, percent)| *percent < 100).map(|(need, _)| {
+                    format!("Tutup selisih {} room nights per hari.", number(need - nights as f64))
+                })
             },
             owner: None,
             property: property.label().into(),
@@ -303,10 +334,17 @@ impl Collected {
             completeness: report.status().into(),
             stale_days,
             figures,
-            note: Some("Target memakai 67 kamar dari acuan Sales Production. Acuan Yielding memakai 66 dan Guest Happiness 65, jadi capaian dapat bergeser sekitar dua poin.".into()),
+            note: Some(report.capacity_note().into()),
             link: "reporting-desk/sales-production".into(),
             sources: vec![Source::Vhp],
-            weight: if percent < 100 { 100 } else { 10 } - if stale_days.is_some() { 15 } else { 0 },
+            // Tanpa target, Pick Up tetap membuka briefing karena umur datanya perlu terbaca lebih dulu.
+            weight: match target {
+                Some((_, percent)) => {
+                    let signal = if percent < 100 { 100 } else { 10 };
+                    signal - if stale_days.is_some() { 15 } else { 0 }
+                }
+                None => 95,
+            },
         });
     }
 
@@ -389,7 +427,10 @@ impl Collected {
             self.gaps.retain(|gap| gap.failed != Some(topic));
             self.gaps.extend(current.briefing.gaps.iter().filter(|gap| gap.failed == Some(topic)).cloned());
             match topic {
-                Topic::Penjualan => self.sales.clone_from(&current.sales),
+                Topic::Penjualan => {
+                    self.sales.clone_from(&current.sales);
+                    self.sales_text.clone_from(&current.sales_text);
+                }
                 _ => self.linkedin.clone_from(&current.linkedin),
             }
         }
@@ -423,6 +464,8 @@ impl Collected {
             briefing,
             sales: self.sales,
             linkedin: self.linkedin,
+            sales_text: self.sales_text,
+            format: FORMAT,
             checked_at: now,
             refresh_failed: false,
         }
@@ -447,7 +490,15 @@ fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
     Some(Item {
         topic: Topic::Yielding,
         title: "Harga tampil Uluwatu".into(),
-        headline: format!("{under} dari {} penawaran Uluwatu malam ini tampil di bawah Situs Resmi.", compared.len()),
+        headline: format!(
+            "{under} dari {} penawaran Uluwatu malam ini tampil di bawah Situs Resmi{}.",
+            compared.len(),
+            if stale_days.is_some() {
+                format!(", menurut harga yang diambil {}", day_near(checked.with_timezone(&WITA).date_naive(), date))
+            } else {
+                String::new()
+            }
+        ),
         finding: format!(
             "{under} dari {} penawaran untuk inap {} tampil lebih dari 2% di bawah Situs Resmi. Terendah {} {}, Situs Resmi {}.",
             compared.len(),
@@ -662,7 +713,7 @@ impl Briefing {
         };
         let topical = |item: &Item| {
             has(match item.topic {
-                Topic::Penjualan => &["penjualan", "pickup", "booking", "nights", "revenue", "adr", "target", "capaian", "kanal", "terjual"],
+                Topic::Penjualan => &["penjualan", "pick", "pickup", "booking", "nights", "revenue", "adr", "target", "capaian", "kanal", "terjual"],
                 Topic::Yielding => &["harga", "undercut", "paritas", "parity", "penawaran"],
                 Topic::Tamu => &["tamu", "guest", "happiness", "unhappy", "insiden"],
                 Topic::Sosial => &["linkedin", "tayangan"],
@@ -713,7 +764,8 @@ impl Briefing {
 /// supaya pertanyaan tentang hari lain dijawab dari sumbernya.
 fn same_period(words: &[&str], named: bool, item: &Item, today: NaiveDate) -> bool {
     let today_named = words.windows(2).any(|pair| pair == ["hari", "ini"]);
-    if named && today_named {
+    // Data usang menjawab pertanyaan "hari ini" dengan menyebut bahwa datanya belum tersedia.
+    if today_named && (named || (item.stale_days.is_some() && item.period_end < today)) {
         return true;
     }
     match DateRange::mentioned(words, today) {
@@ -840,7 +892,7 @@ impl Briefings {
         collect: impl FnOnce(NaiveDate) -> Collected,
     ) -> Result<Stored> {
         self.produce(now, collect, |stored| {
-            stored.briefing.has_failure() && (now - stored.checked_at).num_minutes() >= RETRY_MINUTES
+            stored.format != FORMAT || stored.briefing.has_failure() && (now - stored.checked_at).num_minutes() >= RETRY_MINUTES
         })
     }
 
@@ -869,13 +921,13 @@ impl Briefings {
         // Permintaan lain mungkin sudah membaca sumber selama yang ini menunggu giliran.
         let just_read = self.finished.lock().expect("mutex briefing").is_some_and(|at| at > asked);
         if let Some(current) = &current
-            && (just_read || !renew(current))
+            && ((just_read && current.format == FORMAT) || !renew(current))
         {
             return Ok(current.clone());
         }
         let mut found = collect(date);
         let refresh_failed = found.failed();
-        if let Some(mut current) = current {
+        if let Some(mut current) = current.filter(|current| current.format == FORMAT) {
             found.carry(&current);
             let kept = &current.briefing;
             if found.content() == (kept.items.iter().map(Item::content).collect(), kept.gaps.as_slice()) {
@@ -913,12 +965,31 @@ impl Stored {
         public
     }
 
+    /// Laporan lengkap dari versi ini bila permintaannya mencakup properti dan tanggal yang sama.
+    /// Cakupan lain mengikuti jalur biasa, yang memeriksa izin sebelum membaca sumber.
+    pub fn report(&self, request: &str, now: DateTime<FixedOffset>) -> Option<(String, Vec<Source>)> {
+        let selection = ReportQuestion::parse(request)?.whole_report()?;
+        let range = selection.range(now)?;
+        let item = self.briefing.items.iter().find(|item| item.topic == Topic::Penjualan)?;
+        if item.property != selection.property.label() || (item.period_start, item.period_end) != (range.start, range.end) {
+            return None;
+        }
+        let text = self.sales_text.as_deref()?.trim_end();
+        Some((
+            format!("Mengacu briefing {}, versi {}.\n\n{text}", day(self.briefing.date), self.briefing.id),
+            item.sources.clone(),
+        ))
+    }
+
     /// Kalimat briefing. Potongannya di pesan pengguna diperlakukan sebagai data sumber.
     pub fn phrases(&self) -> Vec<String> {
         let mut phrases = Vec::new();
         for item in &self.briefing.items {
             phrases.push(item.headline.clone());
-            phrases.extend(item.finding.split(". ").map(str::to_owned));
+            // Kalimat tanpa angka, misalnya "Data hari ini belum tersedia", boleh ditulis siapa saja.
+            phrases.extend(
+                item.finding.split(". ").filter(|text| text.contains(|c: char| c.is_ascii_digit())).map(str::to_owned),
+            );
             for figure in &item.figures {
                 match figure.label.as_str() {
                     "Room nights" => phrases.push(format!("{} room nights", figure.value)),
@@ -1030,6 +1101,25 @@ mod tests {
     }
 
     #[test]
+    fn a_briefing_from_an_older_build_is_written_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let briefings = Briefings::new(directory.path());
+        let now = at("2026-12-30T00:00:00Z");
+        briefings.open(now, |_| found("34")).unwrap();
+        // Build lama tidak menulis `format`; kalimatnya masih memakai target yang belum terverifikasi.
+        let path = directory.path().join("briefings/2026-12-30.1.json");
+        let mut old: Value = serde_json::from_reader(File::open(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().retain(|key, _| key != "format" && key != "sales_text");
+        fs::write(&path, old.to_string()).unwrap();
+        let renewed = Briefings::new(directory.path());
+        // Pembacaan yang gagal tidak membawa kalimat lama ke versi baru.
+        let failed = renewed.open(now, |_| broken()).unwrap().briefing;
+        assert_eq!((failed.id.as_str(), failed.items.len()), ("2026-12-30.2", 0));
+        assert!(renewed.get("2026-12-30.1").unwrap().is_some(), "pesan lama tetap dapat ditelusuri");
+        assert_eq!(renewed.open(now, |_| panic!("sudah disusun ulang")).unwrap().briefing.id, failed.id);
+    }
+
+    #[test]
     fn a_failed_source_is_retried_after_a_pause() {
         let directory = tempfile::tempdir().unwrap();
         let briefings = Briefings::new(directory.path());
@@ -1120,6 +1210,54 @@ mod tests {
     }
 
     #[test]
+    fn a_question_about_today_names_the_missing_date() {
+        let now = at("2026-12-30T00:00:00Z");
+        let mut found = found("34");
+        found.sales_text = Some("## Sales Production\n\n- Room nights: 34\n".into());
+        let stored = found.into_stored(now.date_naive(), 1, now);
+        for question in ["Berapa pick up hari ini?", "Berapa booking Uluwatu hari ini?"] {
+            let (text, _) = stored.briefing.answer(&stored.briefing, question).expect(question);
+            assert!(text.contains("tanggal booking 22 Desember 2026") && text.contains("usang 8 hari"), "{text}");
+        }
+        assert!(stored.briefing.answer(&stored.briefing, "Berapa booking Canggu hari ini?").is_none());
+        let mut fresh = stored.briefing.clone();
+        fresh.items[0].stale_days = None;
+        assert!(fresh.answer(&fresh, "Berapa booking Uluwatu hari ini?").is_none(), "sumber yang masih segar dibaca sendiri");
+
+        // Laporan dengan cakupan yang sama memakai pembacaan briefing; cakupan lain tidak.
+        for question in [
+            "Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026.",
+            "Tampilkan Pick Up Uluwatu untuk 22 Desember 2026 WITA, rinci per kanal.",
+            "Tampilkan Pick Up Report per kanal GRÜN Uluwatu pada 22 Desember 2026 WITA.",
+        ] {
+            let (text, sources) = stored.report(question, now).expect(question);
+            assert!(text.starts_with("Mengacu briefing 30 Desember 2026, versi 2026-12-30.1.") && text.ends_with("- Room nights: 34"));
+            assert_eq!(sources, [Source::Vhp]);
+        }
+        for question in [
+            "Tampilkan Sales Production lengkap Uluwatu hari ini.",
+            "Tampilkan Sales Production lengkap Canggu 22 Desember 2026.",
+            "Tampilkan Pick Up Uluwatu untuk 20 sampai 22 Desember 2026 WITA, rinci per kanal.",
+            "Tampilkan Sales Production v3 Uluwatu 22 Desember 2026.",
+            "Halo",
+        ] {
+            assert!(stored.report(question, now).is_none(), "{question}");
+        }
+    }
+
+    #[test]
+    fn sentences_without_figures_are_not_treated_as_source_data() {
+        let now = at("2026-12-30T00:00:00Z");
+        let mut found = found("34");
+        found.items[0].finding =
+            "Pick Up terakhir tersedia untuk 22 Desember: 34 room nights dari 14 booking. Data hari ini belum tersedia. Target harian belum terverifikasi.".into();
+        let phrases = found.into_stored(now.date_naive(), 1, now).phrases();
+        assert!(phrases.iter().any(|text| text.contains("34 room nights")));
+        assert!(!phrases.iter().any(|text| text.starts_with("Data hari ini") || text.starts_with("Target")));
+        assert_eq!(day_near("2026-12-22".parse().unwrap(), "2027-01-02".parse().unwrap()), "22 Desember 2026");
+    }
+
+    #[test]
     fn priorities_need_a_signal_and_say_when_data_is_stale() {
         let snapshot = |a: u64, b: u64| json!({"retrieved_at_utc": "2026-12-30T01:00:00Z", "accounts": [
             {"account_id": PAGES[0].0, "total_impressions": a}, {"account_id": PAGES[1].0, "total_impressions": b}]});
@@ -1138,7 +1276,7 @@ mod tests {
         let price = price_item(&report, "2026-12-30".parse().unwrap()).unwrap();
         assert_eq!((price.stale_days, price.weight), (Some(8), 75));
         assert!(price.finding.contains("1 dari 2 penawaran") && price.finding.contains("Agoda Rp900.000"));
-        assert!(price.status().contains("usang 8 hari"));
+        assert!(price.status().contains("usang 8 hari") && price.headline.ends_with("menurut harga yang diambil 22 Desember."));
 
         let stored = Collected { items: vec![price, steady], ..Collected::default() }
             .into_stored("2026-12-30".parse().unwrap(), 1, at("2026-12-30T00:00:00Z"));

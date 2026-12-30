@@ -13,6 +13,7 @@ const store = {
   get() { try { return localStorage.getItem(KEY_SEEN) || ''; } catch { return ''; } },
   set(id) { try { localStorage.setItem(KEY_SEEN, id); } catch { /* abaikan */ } },
 };
+const shortDate = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'long' });
 const witaToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 
 function el(tag, props = {}, ...children) {
@@ -60,7 +61,7 @@ function createBubble({ onOpen }) {
       cancelAnimationFrame(frame);
       root.dataset.id = briefing.id;
       text.textContent = briefing.headline;
-      $('briefing-label').textContent = briefing.synthetic ? 'Briefing simulasi' : 'Briefing hari ini';
+      $('briefing-label').textContent = `Briefing ${briefing.synthetic ? 'simulasi ' : ''}${shortDate(briefing.date)}`;
       root.hidden = false;
       place();
       await Promise.allSettled($('briefing-card').getAnimations().map((animation) => animation.finished));
@@ -87,7 +88,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
       ...(entry.action ? [el('p', { className: 'action', textContent: entry.action })] : []),
       ...(entry.owner ? [el('p', { textContent: `Pemilik: ${entry.owner}` })] : []),
       el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])),
-      el('p', { className: 'note', textContent: `${entry.property} · ${entry.basis} ${span}` }),
+      el('p', { className: 'note', textContent: `${entry.property} · data ${entry.basis} ${span}` }),
       el('p', { className: 'note', textContent: `${entry.source}, ${time} · ${entry.completeness}` }),
       ...(entry.stale_days ? [el('p', { className: 'stale', textContent: `Data usang ${entry.stale_days} hari` })] : []),
       ...(entry.note ? [el('p', { className: 'note', textContent: entry.note })] : []),
@@ -101,7 +102,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
     const watched = briefing.items.filter((entry) => entry.weight <= 0);
     board.dataset.id = briefing.id;
     board.replaceChildren(
-      el('p', { textContent: dateLabel(briefing.date) }),
+      el('p', { textContent: `Briefing ${dateLabel(briefing.date)}` }),
       ...(briefing.synthetic ? [el('p', { className: 'stale', textContent: 'Simulasi dengan data contoh, bukan hasil live' })] : []),
       ...(active.length ? active.map((entry) => item(briefing, entry)) : [el('p', { textContent: briefing.headline })]),
       ...(watched.length ? [el('h2', { textContent: 'Dipantau, tanpa tindakan' }), ...watched.map((entry) => item(briefing, entry))] : []),

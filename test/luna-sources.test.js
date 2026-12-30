@@ -263,7 +263,14 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
   const sales = first.items.find((item) => item.topic === 'penjualan');
   const report = await (await fetch(`${base}/api/office/sales-production?briefing=${first.id}`, { headers })).json();
   assert.equal(report.totals.room_nights, 17);
-  for (const text of [sales.headline, first.text]) assert.match(text, /17 room nights/);
+  // Tanggal briefing, tanggal data, dan waktu pemuatan disebut terpisah; targetnya belum terverifikasi.
+  assert.match(first.headline, /^Pick Up terakhir tersedia untuk 22 Desember( 2026)?: 17 room nights\. Data hari ini belum tersedia\.$/);
+  assert.equal(sales.headline, first.headline);
+  assert.match(first.text, /Pick Up terakhir tersedia untuk 22 Desember( 2026)?: 17 room nights dari 5 booking\. Data hari ini belum tersedia\. Target harian belum terverifikasi\./);
+  assert.match(first.text, /tanggal booking 22 Des.* · Fixture sintetis, dimuat 22 Des.* 09:00 WITA · parsial, usang \d+ hari/);
+  assert.deepEqual([sales.period_end, sales.figures.find((figure) => figure.label === 'Target room nights per hari').value], [DATE, 'belum terverifikasi']);
+  assert.equal(report.fill[0].percent, null);
+  assert.doesNotMatch(first.text + JSON.stringify(sales), /Capaian|% dari target|\b67\b|53,6/);
   assert.equal(sales.figures.find((figure) => figure.label === 'Room nights').value, '17');
   assert.match(first.text, /simulasi, data contoh/);
   assert.equal((await open('/2020-01-01.1')).status, 404);
@@ -276,10 +283,25 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
       messages: [{ role: 'assistant', content: 'x' }, { role: 'user', content: 'Halo' }, { role: 'assistant', content: first.text }, { role: 'user', content }], ...extra }) });
     return (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
   };
-  const answer = (await chat('Kenapa cuma 32%?')).map((event) => event.t ?? '').join('');
+  const answer = (await chat('Kenapa cuma 17 room nights?')).map((event) => event.t ?? '').join('');
   assert.match(answer, new RegExp(`versi ${first.id}[\\s\\S]*GRÜN Uluwatu · tanggal booking 22 Desember 2026[\\s\\S]*- Room nights: 17[\\s\\S]*tidak mencatat penyebabnya`));
   assert.match(answer, /belum disetujui\.$/);
+  const say = async (content) => (await chat(content)).map((event) => event.t ?? '').join('');
+  assert.match(await say('Berapa pick up hari ini?'), /22 Desember( 2026)?: 17 room nights dari 5 booking\. Data hari ini belum tersedia/);
+  const whole = await say('Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026.');
+  assert.match(whole, new RegExp(`versi ${first.id}[\\s\\S]*- Room nights: 17[\\s\\S]*\\| Total \\| \\| 5 \\| 17 \\|`));
+  assert.ok(whole.includes(`pemuatan ${report.loaded_at}`));
+  // Tanggal dan properti di luar persetujuan tidak dikueri, dari chat maupun panel.
+  for (const [property, period] of [['Uluwatu', 'hari ini'], ['Uluwatu', 'kemarin'], ['Uluwatu', '23 Desember 2026'], ['Uluwatu', '30 hari'], ['Canggu', '22 Desember 2026']]) {
+    assert.match(await say(`Tampilkan Sales Production lengkap ${property} ${period}.`), /data belum tersedia/, `${property} ${period}`);
+    const outside = await (await fetch(`${base}/api/office/sales-production?${new URLSearchParams({ property, period })}`, { headers })).json();
+    assert.equal(outside.totals, null, `${property} ${period}`);
+  }
   assert.deepEqual([reads.length, calls.length], [4, 0], 'jawaban memakai versi tersimpan, bukan pembacaan baru');
+  for (const read of reads) {
+    const query = new URL(read, 'http://127.0.0.1').searchParams;
+    assert.deepEqual([query.get('property'), query.get('booking_date') ?? query.get('business_date')], [`eq.${PROPERTY}`, `eq.${DATE}`], 'briefing hanya membaca cakupan pilot');
+  }
 
   state.replies = [JSON.stringify({ action: 'reply', question: '', tasks: [] }), 'Siap.'];
   assert.deepEqual((await chat('Bantu siapkan agenda rapat.')).at(-1), { done: true });
