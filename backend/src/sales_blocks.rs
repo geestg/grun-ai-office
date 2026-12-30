@@ -4,10 +4,10 @@
 use crate::{
     sales_production::{WITA, adr},
     sales_scope::{DateRange, Property, Selection},
-    sales_v3::{add_metrics, channel_label, vhp_group},
+    sales_v3::{add_metrics, channel_label, mix_group, vhp_group},
     supabase_sales::{Produced, SalesSource},
 };
-use chrono::{DateTime, Days, FixedOffset, NaiveDate};
+use chrono::{DateTime, Datelike, Days, FixedOffset, Months, NaiveDate};
 use serde::Serialize;
 use std::{collections::BTreeMap, fmt::Write};
 
@@ -60,6 +60,8 @@ pub(crate) struct Blocks {
     rooms: bool,
     otb: bool,
     hours: bool,
+    matrix: bool,
+    by_channel: bool,
 }
 
 impl Blocks {
@@ -70,6 +72,8 @@ impl Blocks {
         rooms: true,
         otb: true,
         hours: true,
+        matrix: true,
+        by_channel: true,
     };
 
     /// Nama blok yang juga dipakai di luar laporan ("day by day", "channels") perlu istilah penjualan.
@@ -94,6 +98,9 @@ impl Blocks {
             channels: sales
                 && words().any(|word| word == "channels")
                 && !has(&["sales by channels"]),
+            matrix: has(&["property × channel", "property x channel", "properti × kanal", "properti x kanal"]),
+            // Laporan funnel v3 membawa Sales by Channels versi workbook sendiri.
+            by_channel: has(&["sales by channels"]) && !words().any(|word| matches!(word, "v3" | "funnel")),
             days: sales && has(&["day by day"]),
             hours: sales && has(&["hour by hour"]),
         };
@@ -102,7 +109,12 @@ impl Blocks {
 
     /// Hanya blok berbasis tanggal booking yang punya sumber, jadi yang lain tidak memicu kueri.
     pub(crate) fn reads(self) -> bool {
-        self.fill || self.channels || self.days
+        self.fill || self.channels || self.days || self.matrix
+    }
+
+    /// Blok yang dijawab dari sumber produksi, termasuk pembanding bulan berjalan.
+    pub(crate) fn answers(self) -> bool {
+        self.reads() || self.by_channel
     }
 
     /// Room Production memakai tanggal inap, jadi tidak pernah dijawab dengan angka Pick Up.
@@ -138,6 +150,78 @@ struct Channel {
     metrics: Metrics,
     /// Porsi revenue dalam persen, satu desimal.
     share: Option<f64>,
+    last_year_idr: Option<u64>,
+}
+
+/// Satu grup Pick Up Report. Porsinya dari room nights, sesuai acuan.
+#[derive(Serialize)]
+struct Group {
+    label: &'static str,
+    #[serde(flatten)]
+    metrics: Metrics,
+    nights_share: Option<f64>,
+}
+
+/// Periode pembanding dengan panjang yang sama. Kosong bila ada tanggal yang tidak terbaca.
+#[derive(Serialize)]
+struct Comparison {
+    label: &'static str,
+    start: NaiveDate,
+    end: NaiveDate,
+    totals: Metrics,
+    /// Perubahan periode terpilih terhadap pembanding ini, dalam persen bulat.
+    room_nights: Option<i64>,
+    revenue: Option<i64>,
+    adr: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct Cell {
+    label: String,
+    adr_idr: Option<String>,
+    per_day: f64,
+    /// Kurang dari satu room night per hari: ADR-nya tidak cukup kuat untuk dibandingkan.
+    thin: bool,
+}
+
+/// Satu properti pada matriks ADR. Kosong bila propertinya di luar cakupan sumber.
+#[derive(Serialize)]
+struct Column {
+    property: &'static str,
+    cells: Option<Vec<Cell>>,
+}
+
+#[derive(Serialize)]
+struct ChannelRow {
+    label: String,
+    /// Baris jumlah grup atau total.
+    total: bool,
+    /// Tahun lalu, bulan lalu, bulan ini.
+    room_nights: [u64; 3],
+    revenue_idr: [u64; 3],
+    mom_nights: Option<i64>,
+    mom_revenue: Option<i64>,
+    yoy_nights: Option<i64>,
+    yoy_revenue: Option<i64>,
+}
+
+/// Bulan berjalan sampai kemarin, dibanding tanggal yang sama bulan lalu dan tahun lalu.
+#[derive(Serialize)]
+struct ByChannel {
+    /// Tahun lalu, bulan lalu, bulan ini.
+    periods: [(NaiveDate, NaiveDate); 3],
+    rows: Vec<ChannelRow>,
+}
+
+type Read = BTreeMap<NaiveDate, Produced>;
+
+/// Bacaan tambahan di luar properti dan periode terpilih. Kosong untuk laporan dari snapshot.
+#[derive(Default)]
+struct Context {
+    others: Vec<(Property, Read)>,
+    previous: Option<Read>,
+    last_year: Option<Read>,
+    by_channel: Option<ByChannel>,
 }
 
 #[derive(Serialize)]
@@ -154,6 +238,7 @@ struct Fill {
     need: Option<f64>,
     sold: Option<f64>,
     percent: Option<u64>,
+    last_year: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -176,11 +261,17 @@ pub(crate) struct SalesReport {
     status: &'static str,
     coverage: Option<String>,
     totals: Option<Metrics>,
+    comparisons: Vec<Comparison>,
+    groups: Option<Vec<Group>>,
     fill: Vec<Fill>,
     capacity_note: String,
     channels: Option<Vec<Channel>>,
     channels_failed: bool,
+    matrix: Vec<Column>,
+    by_channel: Option<ByChannel>,
     days: Vec<Day>,
+    /// Rata-rata room nights per hari, hanya bila semua tanggalnya terbaca.
+    day_average: Option<f64>,
     gaps: Vec<Gap>,
     /// Versi snapshot yang menjadi dasar angka ini. Kosong untuk pembacaan langsung.
     snapshot_version: Option<u32>,
@@ -198,12 +289,24 @@ pub(crate) const ON_THE_BOOKS: Gap = Gap {
 };
 const HOURS: Gap = Gap {
     block: "Today, hour by hour",
-    needs: "VHP mencatat tanggal booking tanpa jam, dan chat WhatsApp per jam belum diizinkan.",
+    needs: "Live now dan Strength of the day juga menunggu ini. VHP mencatat tanggal booking tanpa jam, jadi perlu produksi VHP hari ini, kemarin, dan hari yang sama minggu lalu, ditambah chat WhatsApp per jam. Keduanya belum diizinkan.",
 };
-const OTHERS: [Gap; 2] = [
+const COMPARISONS: Gap = Gap {
+    block: "Pembanding periode sebelumnya dan tahun lalu",
+    needs: "Perlu produksi pada tanggal pembandingnya. Izin baca VHP hanya mencakup 22 Desember 2026.",
+};
+const BY_CHANNEL: Gap = Gap {
+    block: "Sales by Channels, MoM dan YoY",
+    needs: "Perlu produksi per kanal dari tanggal 1 sampai kemarin untuk bulan ini, bulan lalu, dan tahun lalu. Izin baca VHP hanya mencakup 22 Desember 2026.",
+};
+const OTHERS: [Gap; 3] = [
     Gap {
-        block: "Pembanding tahun lalu dan jumlah pembatalan",
+        block: "Jumlah pembatalan",
         needs: "Belum ada di view yang diizinkan. Booking batal dan complimentary sudah dikecualikan dari angka di atas.",
+    },
+    Gap {
+        block: "WhatsApp Enquiries dan Google Analytics",
+        needs: "Chat tamu baru, permintaan kamar, dan sesi situs ada di database grun-resorts, tetapi role pembaca aplikasi belum diberi akses ke agregatnya.",
     },
     Gap {
         block: "Google Ads dan Meta Ads",
@@ -211,9 +314,100 @@ const OTHERS: [Gap; 2] = [
     },
 ];
 
+fn share(part: u64, whole: u64) -> Option<f64> {
+    (whole > 0).then(|| tenth(part as f64 * 100.0 / whole as f64))
+}
+
 fn tenth(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
+
+/// Perubahan dalam persen bulat, sesuai acuan. Kosong bila pembandingnya nol.
+fn change(now: f64, base: f64) -> Option<i64> {
+    (base > 0.0).then(|| ((now / base - 1.0) * 100.0).round() as i64)
+}
+
+/// Jumlah periode, hanya bila semua tanggalnya terbaca.
+fn total(range: DateRange, days: &Read) -> Option<[u64; 3]> {
+    range.dates().try_fold([0; 3], |total, date| add_metrics(total, days.get(&date)?.metrics))
+}
+
+type Merged = BTreeMap<Option<String>, [u64; 3]>;
+
+fn merged(range: DateRange, days: &Read) -> Option<Merged> {
+    let mut merged = Merged::new();
+    for date in range.dates() {
+        for (label, metrics) in days.get(&date)?.channels.as_ref()? {
+            let total = merged.entry(label.clone()).or_default();
+            *total = add_metrics(*total, *metrics)?;
+        }
+    }
+    Some(merged)
+}
+
+fn shifted(range: DateRange, days: u64) -> DateRange {
+    DateRange { start: range.start - Days::new(days), end: range.end - Days::new(days) }
+}
+
+fn length(range: DateRange) -> u64 {
+    range.dates().count() as u64
+}
+
+/// Tahun lalu berarti hari yang sama 52 minggu sebelumnya.
+const LAST_YEAR: u64 = 364;
+
+/// Tanggal 1 sampai kemarin untuk tahun lalu, bulan lalu, dan bulan ini. Bulan yang lebih pendek
+/// berhenti di hari terakhirnya.
+fn month_to_date(today: NaiveDate) -> [DateRange; 3] {
+    let end = today - Days::new(1);
+    [12, 1, 0].map(|months| {
+        let end = end - Months::new(months);
+        DateRange { start: end.with_day(1).expect("tanggal 1 selalu ada"), end }
+    })
+}
+
+/// Baris per kanal, jumlah per grup Pick Up Report, lalu total.
+fn channel_rows(periods: &[Merged; 3]) -> Option<Vec<ChannelRow>> {
+    let row = |label: String, total: bool, found: [[u64; 3]; 3]| {
+        let [last_year, last_month, now] = found;
+        let against = |base: [u64; 3], metric: usize| change(now[metric] as f64, base[metric] as f64);
+        ChannelRow {
+            label,
+            total,
+            room_nights: found.map(|metrics| metrics[1]),
+            revenue_idr: found.map(|metrics| metrics[2]),
+            mom_nights: against(last_month, 1),
+            mom_revenue: against(last_month, 2),
+            yoy_nights: against(last_year, 1),
+            yoy_revenue: against(last_year, 2),
+        }
+    };
+    let add = |left: [[u64; 3]; 3], right: [[u64; 3]; 3]| {
+        Some([add_metrics(left[0], right[0])?, add_metrics(left[1], right[1])?, add_metrics(left[2], right[2])?])
+    };
+    let labels: std::collections::BTreeSet<_> = periods.iter().flat_map(Merged::keys).collect();
+    let mut rows = Vec::new();
+    let mut all = [[0; 3]; 3];
+    for group in PICK_UP_GROUPS {
+        let mut members = labels
+            .iter()
+            .filter(|label| vhp_group(label.as_deref()) == group)
+            .map(|label| (*label, periods.each_ref().map(|period| period.get(*label).copied().unwrap_or_default())))
+            .collect::<Vec<_>>();
+        if members.is_empty() {
+            continue;
+        }
+        members.sort_by_key(|(_, found)| std::cmp::Reverse(found[2][2]));
+        let sum = members.iter().try_fold([[0; 3]; 3], |sum, (_, found)| add(sum, *found))?;
+        rows.extend(members.into_iter().map(|(label, found)| row(channel_label(label.as_deref()), false, found)));
+        rows.push(row(format!("Total {group}"), true, sum));
+        all = add(all, sum)?;
+    }
+    rows.push(row("Total".into(), true, all));
+    Some(rows)
+}
+
+const PICK_UP_GROUPS: [&str; 4] = ["Direct", "B2B", "OTA", "Belum terpetakan"];
 
 /// Membaca sumber bila cakupannya diizinkan. Panggil dari thread blocking.
 pub(crate) fn read(
@@ -234,14 +428,43 @@ pub(crate) fn read(
             (None, true)
         }
     };
+    // Bacaan tambahan hanya melengkapi; kegagalannya tidak menyembunyikan angka periode terpilih.
+    let extra = |item: Property, range: DateRange| {
+        source?.produced(item, range, range, now).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            None
+        })
+    };
+    let mut context = Context::default();
+    if days.is_some() {
+        context.others = PROPERTIES
+            .into_iter()
+            .filter(|item| *item != property)
+            .filter_map(|item| Some((item, extra(item, range)?)))
+            .collect();
+        context.previous = extra(property, shifted(range, length(range)));
+        // Hari yang masih berjalan tidak dibandingkan dengan satu hari penuh tahun lalu.
+        if range.end < now.with_timezone(&WITA).date_naive() {
+            context.last_year = extra(property, shifted(range, LAST_YEAR));
+        }
+    }
+    if blocks.by_channel {
+        let periods = month_to_date(now.with_timezone(&WITA).date_naive());
+        let [last_year, last_month, month] =
+            periods.map(|range| extra(property, range).and_then(|days| merged(range, &days)));
+        context.by_channel = last_year
+            .zip(last_month)
+            .zip(month)
+            .and_then(|((last_year, last_month), month)| channel_rows(&[last_year, last_month, month]))
+            .map(|rows| ByChannel { periods: periods.map(|range| (range.start, range.end)), rows });
+    }
     let synthetic = source.is_some_and(SalesSource::synthetic);
-    rebuild(property, range, days, now, synthetic, failed)
+    build(property, range, window(range), days, now, synthetic, failed, CAPACITIES, context)
 }
 
 /// Tanggal yang tampil di Day by day untuk periode ini.
 fn window(range: DateRange) -> DateRange {
-    let length = range.dates().count() as u64;
-    DateRange { start: range.end - Days::new(length.max(WINDOW) - 1), end: range.end }
+    DateRange { start: range.end - Days::new(length(range).max(WINDOW) - 1), end: range.end }
 }
 
 /// Agregat sumber untuk satu laporan. `None` berarti di luar cakupan dan sumber tidak dipanggil.
@@ -263,7 +486,7 @@ pub(crate) fn rebuild(
     synthetic: bool,
     failed: bool,
 ) -> SalesReport {
-    build(property, range, window(range), days, now, synthetic, failed, CAPACITIES)
+    build(property, range, window(range), days, now, synthetic, failed, CAPACITIES, Context::default())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -276,37 +499,88 @@ fn build(
     synthetic: bool,
     failed: bool,
     capacities: &[Capacity],
+    context: Context,
 ) -> SalesReport {
     let covered = days.is_some();
     let days = days.unwrap_or_default();
     let selected: Option<Vec<_>> = range.dates().map(|date| days.get(&date)).collect();
-    let totals = selected.as_ref().and_then(|days| {
-        days.iter().try_fold([0; 3], |total, day| add_metrics(total, day.metrics))
-    });
-    let channels = selected.as_ref().zip(totals).and_then(|(days, totals)| {
-        let mut merged: BTreeMap<Option<&str>, [u64; 3]> = BTreeMap::new();
-        for day in days {
-            for (label, metrics) in day.channels.as_ref()? {
-                let total = merged.entry(label.as_deref()).or_default();
-                *total = add_metrics(*total, *metrics)?;
-            }
-        }
-        let mut rows: Vec<_> = merged
-            .into_iter()
+    let totals = total(range, &days);
+    let found = merged(range, &days).zip(totals);
+    let last_year = context.last_year.as_ref().and_then(|days| merged(shifted(range, LAST_YEAR), days));
+    let channels = found.as_ref().map(|(found, totals)| {
+        let mut rows: Vec<_> = found
+            .iter()
             .map(|(label, metrics)| Channel {
-                label: channel_label(label),
-                group: vhp_group(label),
-                metrics: metrics.into(),
-                share: (totals[2] > 0)
-                    .then(|| tenth(metrics[2] as f64 * 100.0 / totals[2] as f64)),
+                label: channel_label(label.as_deref()),
+                group: mix_group(label.as_deref()),
+                metrics: (*metrics).into(),
+                share: share(metrics[2], totals[2]),
+                last_year_idr: last_year.as_ref().map(|known| known.get(label).map_or(0, |metrics| metrics[2])),
             })
             .collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.metrics.revenue_idr));
-        Some(rows)
+        rows
     });
+    let groups = found.as_ref().and_then(|(found, totals)| {
+        PICK_UP_GROUPS
+            .into_iter()
+            .map(|label| {
+                let sum = found
+                    .iter()
+                    .filter(|(channel, _)| vhp_group(channel.as_deref()) == label)
+                    .try_fold([0; 3], |sum, (_, metrics)| add_metrics(sum, *metrics))?;
+                Some(Group { label, metrics: sum.into(), nights_share: share(sum[1], totals[1]) })
+            })
+            // Kanal tanpa padanan hanya disebut bila ada; ketiga grup acuan selalu tampil.
+            .filter(|group| group.as_ref().is_none_or(|group| group.label != "Belum terpetakan" || group.metrics.bookings > 0))
+            .collect::<Option<Vec<_>>>()
+    });
+    let per_day = |nights: u64| nights as f64 / length(range) as f64;
+    let other = |item: Property| context.others.iter().find(|(known, _)| *known == item).map(|(_, days)| days);
+    let matrix = PROPERTIES
+        .into_iter()
+        .map(|item| Column {
+            property: item.label(),
+            cells: if item == property { found.as_ref().map(|(found, _)| found.clone()) } else { other(item).and_then(|days| merged(range, days)) }
+                .map(|found| {
+                    let all = found.values().try_fold([0; 3], |sum, metrics| add_metrics(sum, *metrics)).unwrap_or_default();
+                    let cell = |label: String, metrics: [u64; 3]| Cell {
+                        label,
+                        adr_idr: adr(Some(metrics[2]), Some(metrics[1])),
+                        per_day: tenth(per_day(metrics[1])),
+                        thin: per_day(metrics[1]) < 1.0,
+                    };
+                    found
+                        .iter()
+                        .map(|(label, metrics)| cell(channel_label(label.as_deref()), *metrics))
+                        .chain([cell("Semua kanal".into(), all)])
+                        .collect()
+                }),
+        })
+        .collect();
+    let comparisons = [
+        ("Periode sebelumnya", length(range), &context.previous),
+        ("Tahun lalu", LAST_YEAR, &context.last_year),
+    ]
+    .into_iter()
+    .filter_map(|(label, back, days)| {
+        let period = shifted(range, back);
+        let base = total(period, days.as_ref()?)?;
+        let now = totals?;
+        let ratio = |metrics: [u64; 3]| metrics[2] as f64 / metrics[1] as f64;
+        Some(Comparison {
+            label,
+            start: period.start,
+            end: period.end,
+            totals: base.into(),
+            room_nights: change(now[1] as f64, base[1] as f64),
+            revenue: change(now[2] as f64, base[2] as f64),
+            adr: (now[1] > 0 && base[1] > 0).then(|| change(ratio(now), ratio(base))).flatten(),
+        })
+    })
+    .collect::<Vec<_>>();
     // Pemuatan paling lama membatasi kesegaran seluruh periode.
     let loaded = selected.as_ref().and_then(|days| days.iter().map(|day| day.loaded).min());
-    let sold = totals.map(|total| total[1] as f64 / range.dates().count() as f64);
     let today = now.with_timezone(&WITA).date_naive();
     let complete = range.end < today
         && selected.as_ref().is_some_and(|days| days.iter().all(|day| day.complete));
@@ -329,7 +603,8 @@ fn build(
         fill: PROPERTIES
             .into_iter()
             .map(|item| {
-                let sold = sold.filter(|_| item == property);
+                let sold = if item == property { totals } else { other(item).and_then(|days| total(range, days)) }
+                    .map(|total| per_day(total[1]));
                 let need = capacity(item).map(Capacity::need);
                 Fill {
                     property: item.label(),
@@ -337,11 +612,25 @@ fn build(
                     need: need.map(tenth),
                     sold: sold.map(tenth),
                     percent: sold.zip(need).map(|(sold, need)| (sold / need * 100.0).round() as u64),
+                    last_year: context.last_year.as_ref().filter(|_| item == property)
+                        .and_then(|days| total(shifted(range, LAST_YEAR), days))
+                        .map(|total| tenth(per_day(total[1]))),
                 }
             })
             .collect(),
         capacity_note: capacity(property).map_or_else(|| CAPACITY_NOTE.into(), Capacity::note),
         totals: totals.map(Metrics::from),
+        gaps: [ROOM_PRODUCTION, ON_THE_BOOKS, HOURS]
+            .into_iter()
+            .chain(comparisons.is_empty().then_some(COMPARISONS))
+            .chain(context.by_channel.is_none().then_some(BY_CHANNEL))
+            .chain(OTHERS)
+            .collect(),
+        comparisons,
+        groups,
+        matrix,
+        by_channel: context.by_channel,
+        day_average: total(window, &days).map(|total| tenth(total[1] as f64 / length(window) as f64)),
         channels,
         channels_failed: selected
             .as_ref()
@@ -353,7 +642,6 @@ fn build(
                 room_nights: days.get(&date).map(|day| day.metrics[1]),
             })
             .collect(),
-        gaps: [ROOM_PRODUCTION, ON_THE_BOOKS, HOURS].into_iter().chain(OTHERS).collect(),
         snapshot_version: None,
     }
 }
@@ -432,12 +720,20 @@ impl SalesReport {
         if blocks.reads() {
             writeln!(out, "### Pick Up\n\nTanggal booking {period} WITA. Booking batal dan complimentary tidak dihitung.").unwrap();
             self.summary(&mut out);
+            self.pick_up_groups(&mut out);
+            self.comparison_table(&mut out);
         }
         if blocks.fill {
             self.fill_up(&mut out);
         }
         if blocks.channels {
             self.channel_table(&mut out);
+        }
+        if blocks.matrix {
+            self.matrix_table(&mut out);
+        }
+        if blocks.by_channel {
+            self.by_channel_table(&mut out);
         }
         if blocks.days {
             self.day_by_day(&mut out);
@@ -448,7 +744,7 @@ impl SalesReport {
             }
         }
         if blocks == Blocks::ALL {
-            for gap in &OTHERS {
+            for gap in self.comparisons.is_empty().then_some(&COMPARISONS).into_iter().chain(&OTHERS) {
                 writeln!(out, "\n### {}\n\n{UNAVAILABLE}. {}", gap.block, gap.needs).unwrap();
             }
         }
@@ -478,6 +774,92 @@ impl SalesReport {
         }
         if let Some(coverage) = &self.coverage {
             writeln!(out, "{coverage}").unwrap();
+        }
+    }
+
+    /// Pick Up Report per grup. Tanpa rincian kanal, bagian ini cukup diwakili blok Channels.
+    fn pick_up_groups(&self, out: &mut String) {
+        let Some(groups) = &self.groups else { return };
+        out.push_str("\n| Grup Pick Up Report | Booking | Room nights | Porsi room nights | Revenue booked IDR | ADR IDR |\n| --- | --- | --- | --- | --- | --- |\n");
+        for row in groups {
+            writeln!(
+                out,
+                "| {} | {} | {} | {} | {} | {} |",
+                row.label,
+                row.metrics.bookings,
+                row.metrics.room_nights,
+                row.nights_share.map_or_else(|| "—".to_owned(), |share| format!("{share}%")),
+                row.metrics.revenue_idr,
+                row.metrics.adr_idr.as_deref().unwrap_or("—"),
+            )
+            .unwrap();
+        }
+    }
+
+    fn comparison_table(&self, out: &mut String) {
+        if self.comparisons.is_empty() {
+            return;
+        }
+        out.push_str("\n| Pembanding | Tanggal booking | Room nights | Revenue booked IDR | Perubahan room nights | Perubahan revenue | Perubahan ADR |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        for row in &self.comparisons {
+            writeln!(
+                out,
+                "| {} | {} sampai {} | {} | {} | {} | {} | {} |",
+                row.label,
+                row.start,
+                row.end,
+                row.totals.room_nights,
+                row.totals.revenue_idr,
+                percent(row.room_nights),
+                percent(row.revenue),
+                percent(row.adr),
+            )
+            .unwrap();
+        }
+    }
+
+    fn matrix_table(&self, out: &mut String) {
+        out.push_str("\n### Property × Channel\n\n");
+        if self.matrix.iter().all(|column| column.cells.is_none()) {
+            writeln!(out, "{UNAVAILABLE}.").unwrap();
+            return;
+        }
+        out.push_str("| Properti | Kanal VHP | ADR IDR | Room nights per hari |\n| --- | --- | --- | --- |\n");
+        for column in &self.matrix {
+            let Some(cells) = &column.cells else {
+                writeln!(out, "| {} | {UNAVAILABLE} | — | — |", column.property).unwrap();
+                continue;
+            };
+            for cell in cells {
+                let thin = if cell.thin { " (di bawah 1)" } else { "" };
+                let label = cell.label.replace('|', "\\|");
+                writeln!(out, "| {} | {label} | {} | {}{thin} |", column.property, cell.adr_idr.as_deref().unwrap_or("—"), cell.per_day).unwrap();
+            }
+        }
+    }
+
+    fn by_channel_table(&self, out: &mut String) {
+        writeln!(out, "\n### {}\n", BY_CHANNEL.block).unwrap();
+        let Some(report) = &self.by_channel else {
+            writeln!(out, "{UNAVAILABLE}. {}", BY_CHANNEL.needs).unwrap();
+            return;
+        };
+        let [last_year, last_month, month] = report.periods.map(|(start, end)| format!("{start} sampai {end}"));
+        writeln!(out, "Tanggal booking {month}, dibanding {last_month} (MoM) dan {last_year} (YoY).\n").unwrap();
+        out.push_str("| Kanal | Room nights | Revenue booked IDR | MoM room nights | MoM revenue | YoY room nights | YoY revenue |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        for row in &report.rows {
+            writeln!(
+                out,
+                "| {} | {} | {} | {} | {} | {} | {} |",
+                row.label.replace('|', "\\|"),
+                row.room_nights[2],
+                row.revenue_idr[2],
+                percent(row.mom_nights),
+                percent(row.mom_revenue),
+                percent(row.yoy_nights),
+                percent(row.yoy_revenue),
+            )
+            .unwrap();
         }
     }
 
@@ -548,6 +930,9 @@ impl SalesReport {
             }
             out.push('\n');
         }
+        if let Some(average) = self.day_average {
+            writeln!(out, "Rata-rata {average} room nights per hari dari {} tanggal.", self.days.len()).unwrap();
+        }
         let missing = self.days.len() - known.len();
         if missing > 0 {
             writeln!(
@@ -558,6 +943,14 @@ impl SalesReport {
             )
             .unwrap();
         }
+    }
+}
+
+fn percent(value: Option<i64>) -> String {
+    match value {
+        None => "—".into(),
+        Some(0) => "0%".into(),
+        Some(value) => format!("{value:+}%"),
     }
 }
 
@@ -598,7 +991,7 @@ mod tests {
     fn report(range: DateRange, days: Option<BTreeMap<NaiveDate, Produced>>) -> SalesReport {
         let window = DateRange { start: range.end - Days::new(13), end: range.end };
         let now = DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap();
-        build(Property::Uluwatu, range, window, days, now, false, false, CAPACITIES)
+        build(Property::Uluwatu, range, window, days, now, false, false, CAPACITIES, Context::default())
     }
 
     #[test]
@@ -645,7 +1038,7 @@ mod tests {
             let days = BTreeMap::from([(date, produced([12, 31, 100_000], &[("OTA", [12, 31, 100_000])]))]);
             let now = DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap();
             let range = DateRange::day(date);
-            build(Property::Uluwatu, range, range, Some(days), now, false, false, capacities)
+            build(Property::Uluwatu, range, range, Some(days), now, false, false, capacities, Context::default())
         };
         let verified = report(&[known]);
         assert_eq!(verified.target(), Some((40.0, 78)));
@@ -687,6 +1080,56 @@ mod tests {
     }
 
     #[test]
+    fn the_two_reference_groupings_stay_apart() {
+        let date = day("2026-12-22");
+        let rows: &[(&str, [u64; 3])] = &[
+            ("RSV BY WHATSAPP", [2, 4, 400]), ("Event", [1, 10, 2_000]), ("Other", [1, 2, 300]), ("TRAVEL AGENT", [1, 4, 300]),
+        ];
+        let days = BTreeMap::from([(date, produced([5, 20, 3_000], rows))]);
+        let report = report(DateRange::day(date), Some(days));
+        let mix: Vec<_> = report.channels.as_ref().unwrap().iter().map(|row| (row.label.as_str(), row.group)).collect();
+        assert_eq!(mix, [("Event", "Event"), ("RSV BY WHATSAPP", "Direct"), ("Other", "Agen & wholesale"), ("TRAVEL AGENT", "Agen & wholesale")]);
+        let groups: Vec<_> = report.groups.as_ref().unwrap().iter()
+            .map(|row| (row.label, row.metrics.room_nights, row.nights_share)).collect();
+        assert_eq!(groups, [("Direct", 14, Some(70.0)), ("B2B", 4, Some(20.0)), ("OTA", 2, Some(10.0))]);
+        assert_eq!(report.matrix.iter().map(|column| column.cells.is_some()).collect::<Vec<_>>(), [true, false, false]);
+        let cells = report.matrix[0].cells.as_ref().unwrap();
+        assert_eq!((cells.last().unwrap().adr_idr.as_deref(), cells.last().unwrap().per_day), (Some("150.00"), 20.0));
+    }
+
+    #[test]
+    fn comparisons_use_the_reference_dates() {
+        let date = day("2026-12-22");
+        let one = |date: &str, metrics| BTreeMap::from([(day(date), produced(metrics, &[("OTA", metrics)]))]);
+        let context = Context {
+            previous: Some(one("2026-12-21", [4, 20, 2_000])),
+            last_year: Some(one("2025-12-23", [2, 10, 4_000])),
+            ..Context::default()
+        };
+        let now = DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap();
+        let range = DateRange::day(date);
+        let report = build(Property::Uluwatu, range, range, Some(one("2026-12-22", [6, 30, 3_000])), now, false, false, CAPACITIES, context);
+        let found: Vec<_> = report.comparisons.iter()
+            .map(|row| (row.start.to_string(), row.room_nights, row.revenue, row.adr)).collect();
+        assert_eq!(found, [("2026-12-21".to_owned(), Some(50), Some(50), Some(0)), ("2025-12-23".to_owned(), Some(200), Some(-25), Some(-75))]);
+        assert_eq!((report.fill[0].last_year, report.channels.as_ref().unwrap()[0].last_year_idr), (Some(10.0), Some(4_000)));
+        assert!(!report.gaps.iter().any(|gap| gap.block == COMPARISONS.block));
+
+        let dates = |today: &str| month_to_date(day(today)).map(|range| (range.start.to_string(), range.end.to_string()));
+        let pair = |start: &str, end: &str| (start.to_owned(), end.to_owned());
+        assert_eq!(dates("2026-12-30"), [pair("2025-12-01", "2025-12-29"), pair("2026-11-01", "2026-11-29"), pair("2026-12-01", "2026-12-29")]);
+        // Tanggal 1 masih melaporkan bulan yang baru selesai, dan bulan pendek berhenti di hari terakhirnya.
+        assert_eq!(dates("2027-01-01"), [pair("2025-12-01", "2025-12-31"), pair("2026-11-01", "2026-11-30"), pair("2026-12-01", "2026-12-31")]);
+        let rows = channel_rows(&[
+            Merged::from([(Some("OTA".into()), [1, 10, 100])]), Merged::new(),
+            Merged::from([(Some("OTA".into()), [1, 15, 50]), (Some("Event".into()), [1, 5, 50])]),
+        ]).unwrap();
+        let shown: Vec<_> = rows.iter().map(|row| (row.label.as_str(), row.room_nights[2], row.mom_nights, row.yoy_nights, row.yoy_revenue)).collect();
+        assert_eq!(shown, [("Event", 5, None, None, None), ("Total Direct", 5, None, None, None), ("OTA", 15, None, Some(50), Some(-50)),
+            ("Total OTA", 15, None, Some(50), Some(-50)), ("Total", 20, None, Some(100), Some(0))]);
+    }
+
+    #[test]
     fn blocks_are_named_explicitly() {
         assert!(Blocks::asked("tampilkan sales production lengkap uluwatu 22 desember 2026") == Some(Blocks::ALL));
         let otb = Blocks::asked("on the books uluwatu").unwrap();
@@ -698,10 +1141,12 @@ mod tests {
             "buat caption acara nonton football di uluwatu",
             "buatkan itinerary day by day untuk tamu di ubud 22 desember 2026",
             "jelaskan distribution channels untuk canggu",
-            "sales by channels uluwatu",
+            "sales by channels v3 uluwatu",
         ] {
             assert!(Blocks::asked(other).is_none(), "{other}");
         }
+        let by_channel = Blocks::asked("sales by channels uluwatu").unwrap();
+        assert!(by_channel.by_channel && by_channel.answers() && !by_channel.reads() && !by_channel.channels);
         assert!(Blocks::asked("channels sales production uluwatu 22 desember 2026").unwrap().channels);
         assert!(panel_selection("Uluwatu", "2026-12-22").is_ok());
         assert!(panel_selection("Uluwatu", "20 sampai 22 desember 2026").is_err());

@@ -624,7 +624,7 @@ try {
       assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
       assert.deepEqual(v[`empty${w}`], { text: 'Koordinator\nPercakapan\nMorning Board', messages: 0, ready: true }, `${w}: chat kosong`);
       assert.equal(v[`sales${w}`] && v[`changed${w}`], true, `${w}: laporan Sales Production termuat`);
-      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Pick Up|Fill-up target|Channels|Day by day|Room Production|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
+      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Pick Up|Fill-up target|Channels|Property × Channel|Price check Google Hotels|Sales by Channels|Day by day|Room Production|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
       assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production lengkap Canggu minggu lalu.' });
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
     }
@@ -814,7 +814,7 @@ try {
       assert.equal(text, 'Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.');
       assert.match(v[`chat${w}`].text, /^Briefing \d+ \S+ \d{4} · data contoh.*17 room nights\. Data hari ini belum tersedia\.2 kontak B2B menunggu tindakan kita\..*Balas hari ini\. Langkah tercatat: .*Lihat Morning Board$/);
       assert.match(v[`items${w}`].text, /data tanggal booking .*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA.*Data usang 8 hari/);
-      assert.match(v[`target${w}`].rows, /^GRÜN Uluwatu17 terjual per hari · target belum terverifikasi\|/);
+      assert.match(v[`target${w}`].rows, /^GRÜN Uluwatu17 terjual per hari · tahun lalu 14 · target belum terverifikasi\|/);
       assert.deepEqual([v[`target${w}`].lines, /\b67\b|53,6|80%/.test(v[`target${w}`].text)], [0, false]);
       assert.equal(v[`nights${w}`], '17', `${w}: rincian memakai angka yang sama`);
       assert.deepEqual(v[`again${w}`], { shown: false, messages: v[`message${w}`], panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);

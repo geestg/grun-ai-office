@@ -77,9 +77,10 @@ impl Period {
             Self::Date(date) => DateRange::day(date),
             Self::Today => DateRange::day(today),
             Self::Yesterday => DateRange::day(today.pred_opt()?),
+            // Acuan menghitung hari penuh: periode bergulir berakhir kemarin.
             Self::LastDays(days) => DateRange {
-                start: today.checked_sub_days(Days::new(days - 1))?,
-                end: today,
+                start: today.checked_sub_days(Days::new(days))?,
+                end: today.pred_opt()?,
             },
             Self::PreviousWeek => {
                 let end = today
@@ -258,14 +259,14 @@ mod tests {
             (
                 "ubud 7 hari",
                 "2026-12-31T16:00:00Z",
-                "2026-12-26",
-                "2027-01-01",
+                "2026-12-25",
+                "2026-12-31",
             ),
             (
                 "canggu 30 hari",
                 "2026-12-31T16:00:00Z",
-                "2026-12-03",
-                "2027-01-01",
+                "2026-12-02",
+                "2026-12-31",
             ),
             (
                 "uluwatu minggu lalu",

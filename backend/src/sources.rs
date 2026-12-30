@@ -52,11 +52,18 @@ fn words(request: &str) -> Vec<String> {
 }
 
 fn asks_price(words: &[&str]) -> bool {
-    words.contains(&"harga")
+    (words.contains(&"harga") || words.windows(2).any(|pair| pair == ["price", "check"]))
         && Property::mentioned(words).next().is_some()
         && words
             .iter()
-            .any(|word| matches!(*word, "tampil" | "penjual" | "ota" | "google" | "paritas" | "resmi"))
+            .any(|word| matches!(*word, "tampil" | "penjual" | "ota" | "google" | "paritas" | "resmi" | "price"))
+}
+
+/// Price check ketiga properti: istilahnya jelas dan tidak ada satu properti yang disebut.
+fn asks_price_check(words: &[&str]) -> bool {
+    let pair = |a: &str, b: &str| words.windows(2).any(|pair| pair == [a, b]);
+    Property::mentioned(words).count() != 1
+        && (pair("price", "check") || (pair("google", "hotels") && words.contains(&"harga")))
 }
 
 fn asks_linkedin(words: &[&str]) -> bool {
@@ -84,7 +91,7 @@ pub fn owner(request: &str) -> Option<&'static str> {
         None
     } else if asks_linkedin(&list) {
         Some(SOCIAL)
-    } else if asks_price(&list) {
+    } else if asks_price(&list) || asks_price_check(&list) {
         Some(parity::AGENT)
     } else if b2b::Question::parse(request).is_some() {
         Some(B2B)
@@ -125,6 +132,12 @@ impl Sources {
                 if request.trim_start().starts_with("/harga-tampil") {
                     // JSON sintetis tetap diputar ulang oleh parity.
                     (!request.contains('{')).then(|| self.price(request))
+                } else if asks_price_check(&list) {
+                    let today = Utc::now().with_timezone(&google_hotels::wita()).date_naive();
+                    Some(match DateRange::mentioned(&list, today).unwrap_or(Ok(DateRange::day(today))) {
+                        Ok(range) if range.start == range.end => self.price(&format!("/harga-tampil semua {}", range.start)),
+                        _ => Lookup::Missing("Sebut satu tanggal inap untuk price check Google Hotels.".into()),
+                    })
                 } else if asks_price(&list) {
                     Some(match Selection::parse(&list, true) {
                         Some(Ok(selection)) => match selection.range(Utc::now().fixed_offset()) {
@@ -267,23 +280,11 @@ pub fn linkedin_snapshot(range: DateRange) -> Result<Value> {
     Ok(snapshot)
 }
 
-/// "7 hari" di LinkedIn berarti tujuh hari UTC penuh; hari yang masih berjalan belum lengkap.
-fn complete_days(range: DateRange, today: chrono::NaiveDate) -> DateRange {
-    if range.end == today && range.start < today {
-        DateRange {
-            start: range.start - Days::new(1),
-            end: range.end - Days::new(1),
-        }
-    } else {
-        range
-    }
-}
-
 fn linkedin_answer(list: &[&str]) -> Lookup {
     let today = Utc::now().date_naive();
     let range = match DateRange::mentioned(list, today) {
         None => linkedin_week(Utc::now()),
-        Some(Ok(range)) => complete_days(range, today),
+        Some(Ok(range)) => range,
         Some(Err(message)) => return Lookup::Missing(message.into()),
     };
     let brands: Vec<_> = PAGES
@@ -725,7 +726,7 @@ mod tests {
         let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
         let today = day("2026-12-29");
         let period = |words: &[&str]| {
-            let range = complete_days(DateRange::mentioned(words, today).unwrap().unwrap(), today);
+            let range = DateRange::mentioned(words, today).unwrap().unwrap();
             (range.start.to_string(), range.end.to_string())
         };
         assert_eq!(period(&["7", "hari"]), ("2026-12-22".into(), "2026-12-28".into()));
@@ -753,6 +754,8 @@ mod tests {
             ("Berapa tayangan LinkedIn Stilt Studios 7 hari terakhir?", Some("social-media")),
             ("Bandingkan harga tampil penjual Uluwatu 30 Desember 2026", Some("rate-parity")),
             ("/harga-tampil Uluwatu 2026-12-30", Some("rate-parity")),
+            ("Tampilkan price check Google Hotels", Some("rate-parity")),
+            ("Jelaskan cara kerja Google Hotels", None),
             ("Prospek B2B mana yang perlu follow-up?", Some("revenue-yield")),
             ("/tim Susun pemeriksaan rank OTA", None),
             ("Susun agenda rapat minggu depan", None),

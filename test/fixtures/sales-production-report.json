@@ -19,21 +19,24 @@
       "rooms": null,
       "need": null,
       "sold": 17,
-      "percent": null
+      "percent": null,
+      "last_year": 14
     },
     {
       "property": "GRÜN Canggu",
       "rooms": null,
       "need": null,
       "sold": null,
-      "percent": null
+      "percent": null,
+      "last_year": null
     },
     {
       "property": "GRÜN Ubud",
       "rooms": null,
       "need": null,
       "sold": null,
-      "percent": null
+      "percent": null,
+      "last_year": null
     }
   ],
   "capacity_note": "Target delapan puluh persen belum terverifikasi. Jumlah kamar yang dapat dijual berbeda antaracuan dan belum dikonfirmasi.",
@@ -45,7 +48,8 @@
       "room_nights": 15,
       "revenue_idr": 2160000,
       "adr_idr": "144000.00",
-      "share": 86
+      "share": 86,
+      "last_year_idr": 1500000
     },
     {
       "label": "RSV BY WHATSAPP",
@@ -54,7 +58,8 @@
       "room_nights": 2,
       "revenue_idr": 350455,
       "adr_idr": "175227.50",
-      "share": 14
+      "share": 14,
+      "last_year_idr": 400000
     }
   ],
   "days": [
@@ -130,5 +135,306 @@
     }
   ],
   "channels_failed": false,
-  "snapshot_version": 1
+  "snapshot_version": 1,
+  "groups": [
+    {
+      "label": "Direct",
+      "bookings": 1,
+      "room_nights": 2,
+      "revenue_idr": 350455,
+      "adr_idr": "175227.50",
+      "nights_share": 11.8
+    },
+    {
+      "label": "B2B",
+      "bookings": 0,
+      "room_nights": 0,
+      "revenue_idr": 0,
+      "adr_idr": null,
+      "nights_share": 0
+    },
+    {
+      "label": "OTA",
+      "bookings": 4,
+      "room_nights": 15,
+      "revenue_idr": 2160000,
+      "adr_idr": "144000.00",
+      "nights_share": 88.2
+    }
+  ],
+  "comparisons": [
+    {
+      "label": "Periode sebelumnya",
+      "start": "2026-12-21",
+      "end": "2026-12-21",
+      "totals": {
+        "bookings": 6,
+        "room_nights": 20,
+        "revenue_idr": 3000000,
+        "adr_idr": "150000.00"
+      },
+      "room_nights": -15,
+      "revenue": -16,
+      "adr": -2
+    },
+    {
+      "label": "Tahun lalu",
+      "start": "2025-12-23",
+      "end": "2025-12-23",
+      "totals": {
+        "bookings": 4,
+        "room_nights": 14,
+        "revenue_idr": 1900000,
+        "adr_idr": "135714.29"
+      },
+      "room_nights": 21,
+      "revenue": 32,
+      "adr": 9
+    }
+  ],
+  "matrix": [
+    {
+      "property": "GRÜN Uluwatu",
+      "cells": [
+        {
+          "label": "OTA",
+          "adr_idr": "144000.00",
+          "per_day": 15,
+          "thin": false
+        },
+        {
+          "label": "RSV BY WHATSAPP",
+          "adr_idr": "175227.50",
+          "per_day": 2,
+          "thin": false
+        },
+        {
+          "label": "Semua kanal",
+          "adr_idr": "147673.82",
+          "per_day": 17,
+          "thin": false
+        }
+      ]
+    },
+    {
+      "property": "GRÜN Canggu",
+      "cells": [
+        {
+          "label": "OTA",
+          "adr_idr": "98000.00",
+          "per_day": 4,
+          "thin": false
+        },
+        {
+          "label": "Semua kanal",
+          "adr_idr": "98000.00",
+          "per_day": 4,
+          "thin": false
+        }
+      ]
+    },
+    {
+      "property": "GRÜN Ubud",
+      "cells": null
+    }
+  ],
+  "by_channel": {
+    "periods": [
+      [
+        "2025-12-01",
+        "2025-12-21"
+      ],
+      [
+        "2026-11-01",
+        "2026-11-21"
+      ],
+      [
+        "2026-12-01",
+        "2026-12-21"
+      ]
+    ],
+    "rows": [
+      {
+        "label": "RSV BY WHATSAPP",
+        "total": false,
+        "room_nights": [
+          40,
+          30,
+          45
+        ],
+        "revenue_idr": [
+          6000000,
+          4500000,
+          7200000
+        ],
+        "mom_nights": 50,
+        "mom_revenue": 60,
+        "yoy_nights": 13,
+        "yoy_revenue": 20
+      },
+      {
+        "label": "Total Direct",
+        "total": true,
+        "room_nights": [
+          40,
+          30,
+          45
+        ],
+        "revenue_idr": [
+          6000000,
+          4500000,
+          7200000
+        ],
+        "mom_nights": 50,
+        "mom_revenue": 60,
+        "yoy_nights": 13,
+        "yoy_revenue": 20
+      },
+      {
+        "label": "OTA",
+        "total": false,
+        "room_nights": [
+          100,
+          120,
+          90
+        ],
+        "revenue_idr": [
+          12000000,
+          15000000,
+          12600000
+        ],
+        "mom_nights": -25,
+        "mom_revenue": -16,
+        "yoy_nights": -10,
+        "yoy_revenue": 5
+      },
+      {
+        "label": "Total OTA",
+        "total": true,
+        "room_nights": [
+          100,
+          120,
+          90
+        ],
+        "revenue_idr": [
+          12000000,
+          15000000,
+          12600000
+        ],
+        "mom_nights": -25,
+        "mom_revenue": -16,
+        "yoy_nights": -10,
+        "yoy_revenue": 5
+      },
+      {
+        "label": "Total",
+        "total": true,
+        "room_nights": [
+          140,
+          150,
+          135
+        ],
+        "revenue_idr": [
+          18000000,
+          19500000,
+          19800000
+        ],
+        "mom_nights": -10,
+        "mom_revenue": 2,
+        "yoy_nights": -4,
+        "yoy_revenue": 10
+      }
+    ]
+  },
+  "day_average": null,
+  "prices": {
+    "check_in": "2026-12-22",
+    "check_out": "2026-12-23",
+    "properties": [
+      {
+        "property": "Uluwatu",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 1000000,
+        "lowest": [
+          "Penjual A",
+          -12
+        ]
+      },
+      {
+        "property": "Canggu",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 500000,
+        "lowest": [
+          "Penjual A",
+          -8
+        ]
+      },
+      {
+        "property": "Ubud",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 800000,
+        "lowest": [
+          "Penjual B",
+          -5
+        ]
+      }
+    ],
+    "platforms": [
+      {
+        "name": "Penjual A",
+        "prices": [
+          {
+            "amount": 880000,
+            "difference_idr": -120000,
+            "difference_pct": -12.0
+          },
+          {
+            "amount": 460000,
+            "difference_idr": -40000,
+            "difference_pct": -8.0
+          },
+          null
+        ],
+        "average_pct": -10.0
+      },
+      {
+        "name": "Penjual B",
+        "prices": [
+          {
+            "amount": 950000,
+            "difference_idr": -50000,
+            "difference_pct": -5.0
+          },
+          {
+            "amount": 510000,
+            "difference_idr": 10000,
+            "difference_pct": 2.0
+          },
+          {
+            "amount": 760000,
+            "difference_idr": -40000,
+            "difference_pct": -5.0
+          }
+        ],
+        "average_pct": -2.6666666666666665
+      },
+      {
+        "name": "Penjual C",
+        "prices": [
+          {
+            "amount": 1080000,
+            "difference_idr": 80000,
+            "difference_pct": 8.0
+          },
+          null,
+          {
+            "amount": 820000,
+            "difference_idr": 20000,
+            "difference_pct": 2.5
+          }
+        ],
+        "average_pct": 5.25
+      }
+    ]
+  }
 }

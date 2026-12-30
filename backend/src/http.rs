@@ -425,7 +425,10 @@ async fn sales_production(
     if let Some(id) = query.get("briefing") {
         return match stored_briefing(&state, id).await {
             Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.sales {
-                Some(report) => Json(report).into_response(),
+                Some(mut report) => {
+                    report["prices"] = stored.prices.into();
+                    Json(report).into_response()
+                }
                 None => error(StatusCode::NOT_FOUND, "Briefing ini tidak memuat Sales Production."),
             }),
             Err(response) => response,
@@ -441,14 +444,22 @@ async fn sales_production(
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
     let source = state.config.sales_source.clone();
+    let hotels = state.config.google_hotels_snapshots.clone();
     let report = tokio::task::spawn_blocking(move || {
-        sales_blocks::read(source.as_deref(), property, range, now, Blocks::ALL)
+        // Price check memakai tanggal inap malam ini, tidak mengikuti periode booking yang dipilih.
+        let prices = hotels.and_then(|directory| crate::google_hotels::PriceCheck::read(&directory, now.date_naive()));
+        (sales_blocks::read(source.as_deref(), property, range, now, Blocks::ALL), prices)
     });
     let mut response = match report.await {
-        Ok(report) => {
+        Ok((report, prices)) => {
             if let Some(text) = report.shown() {
                 state.runtime.remember_panel(text, crate::consent::Source::Vhp);
             }
+            if let Some(prices) = &prices {
+                state.runtime.remember_panel(prices.figures(), crate::consent::Source::GoogleHotels);
+            }
+            let mut report = json!(report);
+            report["prices"] = json!(prices);
             Json(report).into_response()
         }
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Laporan Sales Production tidak dapat dibuat."),

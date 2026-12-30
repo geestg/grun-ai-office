@@ -6,7 +6,7 @@
 | `ai_office_sales_uluwatu_pickup_pilot` | GRÜN Uluwatu, 22 Desember 2026 WITA, kanal VHP pada pemuatan yang sama | Pilot live baca-saja yang sudah diizinkan |
 | `ai_office_sales_daily_v3` | Uluwatu, Canggu, Ubud dan periode kalender di bawah | Kontrak usulan, diuji pada mock loopback |
 
-“Hari ini” dan “kemarin” adalah satu tanggal WITA. “7 hari” dan “30 hari” mencakup hari ini dan masing-masing 6 atau 29 hari sebelumnya. “Minggu lalu” adalah Senin–Minggu sebelum minggu ini. “Bulan lalu” adalah seluruh bulan kalender sebelumnya. Tanggal menyatakan waktu pembuatan booking di `Asia/Makassar`. Permintaan memakai satu properti dan satu periode atau tanggal eksplisit.
+“Hari ini” dan “kemarin” adalah satu tanggal WITA. “7 hari” dan “30 hari” berakhir kemarin, sesuai acuan, karena hari berjalan belum lengkap. “Minggu lalu” adalah Senin–Minggu sebelum minggu ini. “Bulan lalu” adalah seluruh bulan kalender sebelumnya. Tanggal menyatakan waktu pembuatan booking di `Asia/Makassar`. Permintaan memakai satu properti dan satu periode atau tanggal eksplisit.
 
 Pemeriksaan 30 Desember 2026 pada kontrak ini, Issue #10, #12, dan #18, serta email dan Drive pemilik proyek tidak menemukan persetujuan tertulis untuk memperluas VHP. Cakupan live tetap Uluwatu, 22 Desember 2026. Selama itu, briefing menyebut tanggal datanya dan menyatakan data hari ini belum tersedia, tanpa kueri ke tanggal lain.
 
@@ -25,14 +25,26 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Blok | Definisi | Sumber dan status |
 | --- | --- | --- |
 | Fill-up target | Room nights terjual per hari dibagi 80% kamar yang dapat dijual | Pilot harian. Target belum terverifikasi sampai kapasitas resmi dikonfirmasi, jadi hanya room nights aktual yang tampil |
-| Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
-| Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
+| Channels | Booking, room nights, revenue, ADR, porsi revenue, dan revenue tahun lalu per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA. Tahun lalu di luar izin |
+| Property × Channel | ADR dan room nights per hari untuk tiap properti dan kanal, dengan tanda bila di bawah satu room night per hari | Pilot Pick Up untuk Uluwatu. Canggu dan Ubud di luar izin |
+| Pick Up Report | Room nights, porsi room nights, revenue, ADR, dan booking per grup Direct, B2B, OTA | Pilot Pick Up. Persentase kamar menunggu kapasitas; sarapan hanya ada di workbook |
+| Pembanding | Periode dengan panjang sama tepat sebelumnya, dan hari yang sama 52 minggu sebelumnya. Hari berjalan tidak dibanding tahun lalu | Dihitung di Rust dan diuji pada mock. Tanggalnya di luar izin |
+| Sales by Channels | Tanggal 1 sampai kemarin, dibanding tanggal yang sama bulan lalu (MoM) dan tahun lalu (YoY), apa pun periode yang dipilih | Dihitung di Rust dan diuji pada mock. Tanggalnya di luar izin |
+| Price check Google Hotels | Satu harga per platform untuk inap malam ini di ketiga properti, selisih terhadap Situs Resmi properti yang sama, dan rata-rata selisihnya | Snapshot SerpApi privat. Umurnya mengikuti pengambilan terakhir dan selalu ditampilkan |
+| Day by day | Room nights per tanggal booking, minimal 14 tanggal, dengan rata-rata bila semuanya terbaca | Pilot harian, satu tanggal |
 | Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
 | On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status in-house atau dijamin, tanpa tentative dan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
-| Today, hour by hour | Chat dan permintaan kamar WhatsApp per jam. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya | Izin WhatsApp belum ada |
+| Live now, Today hour by hour, Strength of the day | Hari ini dibanding kemarin dan hari yang sama minggu lalu pada jam yang sama. Kuat sedikitnya 10% di atas rata-rata keduanya, lemah lebih dari 10% di bawahnya. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya dari waktu chat | Izin VHP hari ini dan izin WhatsApp belum ada |
+| WhatsApp Enquiries | Chat tamu baru selain internal dan keluhan, serta yang bertipe permintaan kamar, menurut tanggal pesan pertama WITA. Penandaan mati 28 November–5 Desember 2026, jadi tanggal itu tidak dipakai sebagai pembanding | `wa_conversations` ada, role pembaca belum punya akses |
+| Google Analytics | Sesi grunresorts, organik dan berbayar. Berbayar mencakup medium iklan serta kanal Paid, Cross-network, dan Display | `site_overview_analytic` dan `traffic_by_source_analytic` ada, role pembaca belum punya akses |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
 
-Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event sebagai grup sendiri.
+Acuan memakai dua pengelompokan kanal, dan keduanya dipertahankan:
+
+- **Channels:** Direct (WhatsApp, Website, Walk-in), Event, OTA, serta Agen & wholesale, yang juga menampung “Other”.
+- **Pick Up Report dan Sales by Channels:** Direct termasuk Event, B2B (Travel Agent, Wholesaler, Affiliate), dan OTA termasuk “Other”.
+
+Acuan mengelompokkan `channel_detail`, sedangkan view pilot membawa `source_of_business`. Label yang tidak punya padanan tampil “Belum terpetakan”. Nama tiap OTA baru bisa tampil bila view berikutnya membawa `channel_detail`.
 
 Pick Up memakai tanggal booking. Room Production dan On the books memakai tanggal inap. Ketiganya tidak saling menggantikan: permintaan Room Production atau On the books dijawab “data belum tersedia” tanpa kueri, bukan dengan angka Pick Up. Definisi Room Production di atas perlu dicocokkan dengan laporan bernama sama di VHP sebelum view-nya dibuat.
 
@@ -87,6 +99,10 @@ Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu ser
   - Lembar harga buyout 2026–2028 menjumlah ke 67 unit, sedangkan fact sheet resor (berkas 21 Oktober 2026) menulis 66 dan meminta konfirmasi ulang. Selisihnya di Treehouse Villa: 6 dan 5 unit.
   - Ekspor tipe kamar VHP (berkas 14 September 2026) berisi `Max Avail` 0 untuk semua tipe.
   - Setelah dikonfirmasi, catat jumlah, sumber, dan masa berlakunya di `CAPACITIES` pada `backend/src/sales_blocks.rs`. Target 80% di panel, chat, dan briefing lalu dihitung dari sana.
+- **Kapasitas di dalam HTML yang sama:** Fill-up memakai 67, 15, dan 3 kamar (85), sedangkan Pick Up Report memakai 65, 16, dan 3 unit (84). Keduanya tidak dipakai.
+- **Mata uang:** Channels memakai rupiah dari VHP. Tabel Pick Up Report dan Sales by Channels di HTML akhirnya memakai USD dari workbook dengan kurs 16.100, padahal catatannya menulis juta rupiah. Kurs konversi harga hotel di berkas itu 18.420. Aplikasi memakai rupiah asli dari VHP dan tidak mengonversi.
+- **Periode:** tombol periode mengubah Channels, tetapi tabel Pick Up Report versi akhir selalu bulan berjalan. Tahun lalu berarti 52 minggu sebelumnya di Channels dan tanggal yang sama di Sales by Channels. Snapshot HTML berhenti pada 15 Desember untuk VHP dan 21 Desember untuk workbook, jadi tidak satu pun dipakai sebagai data live.
+- **Sumber Canggu dan Ubud:** sejak awal Desember, HTML mengganti data VHP keduanya dengan workbook, yang jumlah booking-nya hanya perkiraan.
 - **Target:** Sales Production mengukur room nights terjual per hari terhadap 80% kapasitas. Yielding mengukur kamar per malam inap terhadap laju tahun lalu dan anggaran. Keduanya tidak saling menggantikan.
 - **Penjualan langsung:** Morning Board menghitung booking dari catatan WhatsApp, sedangkan Sales Production menghitung kanal VHP. Angkanya tidak dijumlahkan.
 - **Versi Sales Production:** berkas (1) dan (2) identik. Versi (3) menambah funnel dan Meta Ads dengan definisi produksi yang sama.

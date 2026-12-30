@@ -262,6 +262,26 @@ pub(crate) fn vhp_group(source: Option<&str>) -> &'static str {
     }
 }
 
+/// Grup blok Channels di acuan: Event berdiri sendiri, dan "Other" ikut agen. Pick Up Report dan Sales
+/// by Channels memakai `vhp_group`, yang memasukkan Event ke Direct dan "Other" ke OTA.
+pub(crate) fn mix_group(source: Option<&str>) -> &'static str {
+    const OTAS: [&str; 6] = ["Traveloka", "Trip.com", "Expedia", "Airbnb", "Tiket.com", "Other OTA"];
+    let channel = source.unwrap_or("").trim();
+    let is = |name: &str| channel.eq_ignore_ascii_case(name);
+    if is("Event") {
+        "Event"
+    } else if is("Other") {
+        "Agen & wholesale"
+    } else if OTAS.into_iter().any(is) {
+        "OTA"
+    } else {
+        match vhp_group(source) {
+            "B2B" => "Agen & wholesale",
+            group => group,
+        }
+    }
+}
+
 pub(crate) fn channel_label(source: Option<&str>) -> String {
     match source.filter(|source| !source.trim().is_empty()) {
         Some(source) => source.replace(['\r', '\n'], " "),

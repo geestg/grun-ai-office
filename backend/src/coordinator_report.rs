@@ -68,7 +68,7 @@ impl ReportQuestion {
         let blocks = Blocks::asked(&question)
             .filter(|blocks| property.is_some() || blocks.room_production() || question.contains("sales production"))
             // "OTB" di samping metrik produksi tetap dijawab jalur produksi.
-            .filter(|blocks| blocks.reads() || blocks.room_production() || !(production || adr || pickup));
+            .filter(|blocks| blocks.answers() || blocks.room_production() || !(production || adr || pickup));
         let selection = if let Some(property) = property.filter(|_| blocks.is_some_and(|b| !b.reads())) {
             Some(Ok(Selection::today(property)))
         } else if blocks.is_some() {
@@ -82,7 +82,7 @@ impl ReportQuestion {
             None
         };
         let funnel = mentions(&["v3", "funnel"])
-            || ["per jam", "meta ads", "sales by channels"]
+            || ["per jam", "meta ads"]
                 .iter()
                 .any(|phrase| question.contains(phrase));
         let v3 = funnel || pick_up_report;
@@ -170,7 +170,7 @@ impl ReportQuestion {
 
     /// Permintaan produksi dengan properti dan periode yang bisa dicocokkan ke view VHP.
     pub(crate) fn scoped(&self) -> bool {
-        self.selection.is_some() && self.blocks.is_none_or(Blocks::reads)
+        self.selection.is_some() && self.blocks.is_none_or(Blocks::answers)
     }
 
     pub(crate) fn answer(self, source: Option<&SalesSource>) -> String {

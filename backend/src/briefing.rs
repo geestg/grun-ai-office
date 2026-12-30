@@ -6,7 +6,7 @@ use crate::{
     b2b::{self, Pipeline, Question, Reason},
     consent::Source,
     coordinator_report::ReportQuestion,
-    google_hotels,
+    google_hotels::{self, PriceCheck},
     hermes::{self, Room},
     on_the_books::{Forecast, OnTheBooks},
     sales_blocks::{Blocks, ON_THE_BOOKS, ROOM_PRODUCTION, ROOM_PRODUCTION_NAMES, UNVERIFIED},
@@ -36,7 +36,7 @@ const SOCIAL_SIGNAL: f64 = 20.0;
 const RETRY_MINUTES: i64 = 2;
 const KEEP_DAYS: u64 = 14;
 /// Naik bila cara menyusun briefing berubah, supaya versi hari ini dari build lama disusun ulang.
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
     "Oktober", "November", "Desember",
@@ -154,6 +154,9 @@ pub struct Briefing {
 pub struct Stored {
     pub briefing: Briefing,
     pub sales: Option<Value>,
+    /// Price check ketiga properti dari pembacaan yang sama.
+    #[serde(default)]
+    pub prices: Option<Value>,
     pub linkedin: Option<Value>,
     /// Laporan Sales Production lengkap dari pembacaan yang sama, untuk chat.
     #[serde(default)]
@@ -200,6 +203,7 @@ pub struct Collected {
     synthetic: bool,
     sales: Option<Value>,
     sales_text: Option<String>,
+    prices: Option<Value>,
     linkedin: Option<Value>,
     b2b: Option<Pipeline>,
     pick_up: Option<Checked>,
@@ -446,10 +450,24 @@ impl Collected {
             .as_deref()
             .and_then(|directory| google_hotels::captured(directory, "Uluwatu", date).ok())
             .and_then(|report| price_item(&report, date));
+        let check = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, date));
         match points {
-            Some(item) => self.items.push(item),
+            Some(mut item) => {
+                let others: Vec<_> = check
+                    .iter()
+                    .flat_map(|check| &check.properties)
+                    .filter(|scan| !item.property.ends_with(scan.property))
+                    .filter_map(|scan| Some((scan.property, scan.lowest.as_ref()?)))
+                    .map(|(property, (seller, gap))| format!("{property}: {seller} {}{}%", if *gap < 0.0 { "−" } else { "+" }, gap.abs().round()))
+                    .collect();
+                if !others.is_empty() {
+                    item.note = Some(format!("Termurah dibanding Situs Resmi di properti lain, {}.", others.join("; ")));
+                }
+                self.items.push(item);
+            }
             None => self.gaps.push(gap(TITLE, "Belum ada harga tampil untuk inap malam ini.")),
         }
+        self.prices = check.and_then(|check| serde_json::to_value(check).ok());
         self.gaps.push(gap(ROOM_PRODUCTION.block, ROOM_PRODUCTION.needs));
     }
 
@@ -591,6 +609,7 @@ impl Collected {
             pick_up: self.pick_up,
             briefing,
             sales: self.sales,
+            prices: self.prices,
             linkedin: self.linkedin,
             sales_text: self.sales_text,
             b2b: self.b2b,
@@ -1250,7 +1269,14 @@ impl Briefings {
         if let Some(mut current) = current.filter(|current| current.format == FORMAT) {
             found.carry(&current);
             let kept = &current.briefing;
-            if found.content() == (kept.items.iter().map(Item::content).collect(), kept.gaps.as_slice()) {
+            // Waktu pemindaian boleh maju; harga yang berubah adalah isi baru.
+            let same_prices = |a: &Option<Value>, b: &Option<Value>| match (a, b) {
+                (Some(a), Some(b)) => a["platforms"] == b["platforms"],
+                _ => a.is_none() && b.is_none(),
+            };
+            if same_prices(&found.prices, &current.prices)
+                && found.content() == (kept.items.iter().map(Item::content).collect(), kept.gaps.as_slice())
+            {
                 // Identitas dan teksnya tetap; hanya waktu pemeriksaan yang maju.
                 current.checked_at = now;
                 current.refresh_failed = refresh_failed;
@@ -1370,12 +1396,17 @@ impl Stored {
             write!(out, "\n{}\n", table.markdown()).unwrap();
         }
         let sales = self.sales.iter().flat_map(|report| {
-            report["channels"].as_array().into_iter().flatten().chain([&report["totals"]])
+            let rows = |name: &str| report[name].as_array().into_iter().flatten();
+            rows("channels").chain(rows("groups")).chain([&report["totals"]])
         });
         for row in sales {
             let revenue = row["revenue_idr"].as_u64().unwrap_or_default();
             let adr = row["adr_idr"].as_str().and_then(|adr| adr.parse::<f64>().ok()).unwrap_or_default();
             writeln!(out, "- Revenue: {revenue}\n- ADR: {adr:.2}\n- ADR: {:.0}", adr.round()).unwrap();
+        }
+        let platforms = self.prices.iter().flat_map(|check| check["platforms"].as_array()).flatten();
+        for amount in platforms.flat_map(|row| row["prices"].as_array()).flatten().filter_map(|price| price["amount"].as_f64()) {
+            writeln!(out, "- Harga: {amount:.0}").unwrap();
         }
         out
     }

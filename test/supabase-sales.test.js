@@ -234,10 +234,10 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   for (const [name, period, start, end] of [
     ['Uluwatu', 'hari ini', today, today],
     ['Uluwatu', 'kemarin', yesterday, yesterday],
-    ['Uluwatu', '7 hari', addDays(today, -6), today],
+    ['Uluwatu', '7 hari', addDays(today, -7), yesterday],
     ['Canggu', 'minggu lalu', addDays(today, -sinceMonday - 7), addDays(today, -sinceMonday - 1)],
     ['Ubud', 'bulan lalu', lastPrevMonth.slice(0, 8) + '01', lastPrevMonth],
-    ['Uluwatu', '30 hari', addDays(today, -29), today],
+    ['Uluwatu', '30 hari', addDays(today, -30), yesterday],
   ]) {
     const report = await answer(prompt(name, period));
     assert.equal(await answer(`Tampilkan Sales Production ${name} ${period} beserta funnel.`), report, 'kalimat formulir Reporting setara');
@@ -253,14 +253,16 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   }
   assert.ok(calls.every(({ method, authenticated }) => method === 'GET' && !authenticated));
 
+  const day = await answer(prompt('Uluwatu', 'hari ini'));
+  assert.ok(day.includes(`| ${today} | 2 | 4 | 900 | 225.00 |`));
+  assert.match(day, /\| RSV BY WHATSAPP \| Direct \| 1 \| 3 \| 500 \|/);
+  assert.match(day, /\| OTA \| OTA \| 1 \| 1 \| 400 \|/);
+  assert.match(day, /\| Total \| \| 2 \| 4 \| 900 \|/);
+  assert.doesNotMatch(day, /TRAVEL AGENT|1200/);
+  // Periode bergulir berakhir kemarin, sesuai acuan, jadi booking hari ini tidak ikut.
   const week = await answer(prompt('Uluwatu', '7 hari'));
-  assert.ok(week.includes(`| ${today} | 2 | 4 | 900 | 225.00 |`));
-  assert.ok(week.includes(`| ${yesterday} | 1 | 3 | 700 | 233.33 |`));
-  assert.match(week, /Total periode \(parsial\): 3 booking · 7 room nights · revenue booked IDR 1600 · ADR IDR 228\.57/);
-  assert.match(week, /\| RSV BY WHATSAPP \| Direct \| 1 \| 3 \| 500 \|/);
-  assert.match(week, /\| OTA \| OTA \| 2 \| 4 \| 1100 \|/);
-  assert.match(week, /\| Total \| \| 3 \| 7 \| 1600 \|/);
-  assert.doesNotMatch(week, /TRAVEL AGENT|1200/);
+  assert.ok(week.includes(`| ${yesterday} | 1 | 3 | 700 | 233.33 |`) && !week.includes(`| ${today} |`));
+  assert.match(week, /Total periode \(lengkap\): 1 booking · 3 room nights · revenue booked IDR 700 · ADR IDR 233\.33/);
   assert.match(week, /\| Kanal VHP \| Grup v3 \| Booking \|/);
   assert.equal(displayReply(week), week.replace('| Grup v3 |', '| Grup |'), 'hanya judul kolom yang berubah saat ditampilkan');
   const canggu = await answer(prompt('Canggu', 'hari ini'));
@@ -268,12 +270,33 @@ test('Koordinator mengisolasi properti dan periode serta merekonsiliasi produksi
   assert.doesNotMatch(canggu, /RSV BY WHATSAPP|\| OTA \|/);
 
   // Blok acuan pada beberapa tanggal: pembatalan, complimentary, dan duplikat tidak ikut dihitung.
-  const blocks = await (await panel('Uluwatu', '7 hari')).json();
-  assert.deepEqual(blocks.totals, { bookings: 3, room_nights: 7, revenue_idr: 1600, adr_idr: '228.57' });
-  assert.deepEqual(blocks.channels.map((row) => [row.label, row.group, row.room_nights, row.share]), [['OTA', 'OTA', 4, 68.8], ['RSV BY WHATSAPP', 'Direct', 3, 31.3]]);
+  const blocks = await (await panel('Uluwatu', 'hari ini')).json();
+  assert.deepEqual(blocks.totals, { bookings: 2, room_nights: 4, revenue_idr: 900, adr_idr: '225.00' });
+  assert.deepEqual(blocks.channels.map((row) => [row.label, row.group, row.room_nights, row.share]), [['RSV BY WHATSAPP', 'Direct', 3, 55.6], ['OTA', 'OTA', 1, 44.4]]);
+  assert.deepEqual(blocks.groups.map((row) => [row.label, row.room_nights, row.nights_share]), [['Direct', 3, 75], ['B2B', 0, 0], ['OTA', 1, 25]]);
   assert.deepEqual([blocks.days.length, blocks.days.at(-1), blocks.days.at(-2)], [14, { date: today, room_nights: 4 }, { date: yesterday, room_nights: 3 }]);
-  assert.deepEqual([blocks.fill[0].sold, blocks.fill[0].need, blocks.fill[0].percent, blocks.status], [1, null, null, 'parsial']);
-  assert.match(await answer('Tampilkan Sales Production lengkap Uluwatu 7 hari.'), /\| GRÜN Uluwatu \| 1 \| belum terverifikasi \| — \|[\s\S]*\| Total \| \| 3 \| 7 \| 1600 \| 228\.57 \|/);
+  assert.deepEqual([blocks.day_average, blocks.fill[0].need, blocks.fill[0].percent, blocks.status], [0.5, null, null, 'parsial']);
+  // Properti lain dibaca terpisah. Canggu punya angkanya sendiri dan Ubud hari ini belum tersedia.
+  assert.deepEqual(blocks.fill.map((row) => row.sold), [4, 5, null]);
+  assert.deepEqual(blocks.matrix.map((column) => column.cells?.map((cell) => [cell.label, cell.adr_idr, cell.per_day, cell.thin]) ?? null), [
+    [['OTA', '400.00', 1, false], ['RSV BY WHATSAPP', '166.67', 3, false], ['Semua kanal', '225.00', 4, false]],
+    [['TRAVEL AGENT', '240.00', 5, false], ['Semua kanal', '240.00', 5, false]], null]);
+  // Hari berjalan dibanding kemarin saja. Pekan penuh juga dibanding 52 minggu sebelumnya.
+  assert.deepEqual(blocks.comparisons.map((row) => [row.label, row.start, row.room_nights, row.revenue, row.adr]), [['Periode sebelumnya', yesterday, 33, 29, -4]]);
+  const seven = await (await panel('Uluwatu', '7 hari')).json();
+  assert.deepEqual(seven.comparisons.map((row) => [row.start, row.end]),
+    [[addDays(today, -14), addDays(today, -8)], [addDays(today, -371), addDays(yesterday, -364)]]);
+  const [lastYear, lastMonth, month] = seven.by_channel.periods;
+  assert.deepEqual(month, [yesterday.slice(0, 8) + '01', yesterday]);
+  assert.ok(lastMonth[0].endsWith('-01') && lastYear[0].endsWith(yesterday.slice(4, 8) + '01'));
+  assert.deepEqual(seven.by_channel.rows.map((row) => [row.label, row.total, row.room_nights[2]]), [['OTA', false, 3], ['Total OTA', true, 3], ['Total', true, 3]]);
+  assert.ok(!seven.gaps.some((gap) => /MoM|tahun lalu/.test(gap.block)));
+  const sample = await readFile(new URL('./fixtures/sales-production-report.json', import.meta.url), 'utf8').then(JSON.parse);
+  for (const pick of [(r) => r.comparisons[0], (r) => r.by_channel, (r) => r.by_channel.rows[0], (r) => r.matrix[0].cells[0]]) {
+    assert.deepEqual(Object.keys(pick(sample)).sort(), Object.keys(pick(seven)).sort(), 'fixture tampilan mengikuti respons Rust');
+  }
+  assert.match(await answer('Tampilkan Sales Production lengkap Uluwatu hari ini.'), /\| GRÜN Uluwatu \| 4 \| belum terverifikasi \| — \|[\s\S]*\| Total \| \| 2 \| 4 \| 900 \| 225\.00 \|/);
+  assert.match(await answer('Tampilkan Sales by Channels Uluwatu.'), /MoM\)[\s\S]*\| Total OTA \| 3 \| 700 \|/);
 
   const zero = await answer(prompt('Canggu', 'kemarin'));
   assert.match(zero, /0 \| 0 \| 0 \| data belum tersedia .*nol terkonfirmasi/);
@@ -389,7 +412,7 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
 
   const blocks = await (await panel('Uluwatu', date)).json();
   const sample = JSON.parse(await readFile(new URL('./fixtures/sales-production-report.json', import.meta.url)));
-  for (const pick of [(r) => r, (r) => r.totals, (r) => r.channels[0], (r) => r.fill[0], (r) => r.days[0], (r) => r.gaps[0]]) {
+  for (const pick of [(r) => r, (r) => r.totals, (r) => r.channels[0], (r) => r.fill[0], (r) => r.groups[0], (r) => r.matrix[0], (r) => r.days[0], (r) => r.gaps[0]]) {
     assert.deepEqual(Object.keys(pick(sample)).sort(), Object.keys(pick(blocks)).sort(), 'fixture tampilan mengikuti respons Rust');
   }
   assert.deepEqual(blocks.totals, { bookings: 5, room_nights: 17, revenue_idr: 2510000, adr_idr: '147647.06' });
@@ -402,6 +425,9 @@ test('Pick Up Report pilot mempertahankan label VHP dan memeriksa total serta pe
   // Kapasitas resmi belum ada: room nights aktual tampil, target dan capaian tidak.
   assert.deepEqual(blocks.fill.map((row) => [row.rooms, row.need, row.percent]), [[null, null, null], [null, null, null], [null, null, null]]);
   assert.match(blocks.capacity_note, /belum terverifikasi/);
+  // Pilot: properti dan tanggal pembanding di luar izin tetap kosong, tanpa kueri tambahan.
+  assert.deepEqual([blocks.comparisons, blocks.by_channel, blocks.matrix.map((column) => Boolean(column.cells))], [[], null, [true, false, false]]);
+  assert.equal(calls.length, before + 4, 'dua kueri untuk panel dan dua untuk chat');
   assert.ok(chat.includes(`| GRÜN Uluwatu | ${blocks.fill[0].sold} | belum terverifikasi | — |`));
   assert.ok(chat.includes(`| ${date} | ${blocks.days.at(-1).room_nights} |`));
 

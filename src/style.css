@@ -252,11 +252,16 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 .group { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--group); }
 [data-group='Direct'] { --group: #1c7d50; } /* urutan divalidasi untuk buta warna pada latar panel */
 [data-group='OTA'] { --group: #3a72c4; }
-[data-group='B2B'] { --group: #b9661a; }
+[data-group='Event'] { --group: #d0608f; }
+[data-group='Agen & wholesale'] { --group: #b9661a; }
 [data-group='Belum terpetakan'] { --group: repeating-linear-gradient(45deg, #87938c 0 2px, #dfe5dc 2px 4px); }
 .sales :is(td, th) + * { padding-left: 12px; }
 .sales tfoot :is(th, td) { font-size: 14px; }
 .sales td { white-space: nowrap; }
+.sales td.thin { color: var(--ink-soft); }
+.sales .sum { font-weight: 600; }
+.sales thead th:not(:first-child) { text-align: right; }
+.sales table + :is(.note, table) { margin-top: 8px; }
 .sales td small, .sales th small { display: block; color: var(--ink-soft); font-size: 12px; }
 .days { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--line); }
 .days > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 12px; }
