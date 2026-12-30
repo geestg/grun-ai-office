@@ -6,6 +6,9 @@ const PATHS = {
   send: 'M12 19V5m-6 6l6-6 6 6',
   external: 'M8 16L16 8m-7 0h7v7',
   'chevron-down': 'M6 9l6 6 6-6',
+  expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  bell: 'M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20h4',
+  chat: 'M5 5h14v11H10l-5 4z',
   report: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5m-5 4h5',
 };
 

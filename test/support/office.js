@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -36,7 +36,8 @@ export function produced(property, date) {
 }
 
 // `state.missing`: tanggal tanpa baris. `state.down`: sumber gagal. `state.properties`: properti yang boleh dibaca.
-export async function startOffice({ port = 0, webPort = 5173, env = {} } = {}) {
+// `dist`: hasil build frontend yang ikut dilayani backend.
+export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } = {}) {
   const state = { missing: new Set(), down: false, properties: ['GRÜN Uluwatu', 'GRÜN Canggu', 'GRÜN Ubud'], reads: 0, luna: 0 };
   const supabase = http.createServer((req, res) => {
     state.reads += 1;
@@ -63,6 +64,7 @@ export async function startOffice({ port = 0, webPort = 5173, env = {} } = {}) {
   }
   const pin = String(randomInt(1000, 10000));
   const directory = await mkdtemp(resolve(tmpdir(), 'grun-office-report-test-'));
+  if (dist) await symlink(dist, resolve(directory, 'dist'));
   const child = spawn(binary, [], {
     cwd: directory,
     env: { PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory, RATE_PER_MINUTE: '200',
@@ -97,9 +99,9 @@ export async function startOffice({ port = 0, webPort = 5173, env = {} } = {}) {
   return { base, port, pin, headers, directory, state, ask, get, stop, log: () => log };
 }
 
-// `node test/support/office.js PORT PORT_WEB`: backend fixture untuk memeriksa tampilan secara manual.
+// `node test/support/office.js [PORT]` sesudah `npm run build`: kantor fixture untuk memeriksa tampilan secara manual.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const app = await startOffice({ port: Number(process.argv[2] || 43110), webPort: Number(process.argv[3] || 43111) });
+  const app = await startOffice({ port: Number(process.argv[2] || 43110), dist: resolve(root, 'dist') });
   console.log(JSON.stringify({ base: app.base, pin: app.pin }));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.stop().then(() => process.exit(0)));
 }

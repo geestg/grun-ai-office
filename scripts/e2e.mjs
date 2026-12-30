@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS, DIVISIONS } from '../shared/roster.js';
 import { MOCK_REPLY } from '../test/visual-server/mock-luna.mjs';
+import { produced, startOffice, wita } from '../test/support/office.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = await mkdtemp(path.join(tmpdir(), 'grun-e2e-'));
@@ -20,7 +21,10 @@ const root = path.join(out, 'app');
 const AGENT_COUNT = AGENTS.length;
 const children = [];
 const results = [];
+// `node scripts/e2e.mjs 'pola nama'` hanya menjalankan langkah yang cocok, supaya beberapa bagian dapat berjalan bersamaan.
+const only = new RegExp(process.argv[2] || '', 'i');
 const step = async (name, fn) => {
+  if (!only.test(name)) return;
   try {
     const note = await fn();
     results.push({ name, status: note?.skipped ? 'dilewati' : 'lulus', note: note?.skipped || note || '' });
@@ -617,7 +621,7 @@ try {
     }
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
-      assert.deepEqual(v[`header${w}`], { text: 'Grün AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
+      assert.deepEqual(v[`header${w}`], { text: w > 760 ? 'Grün AI Office Kantor Koordinator Tim' : 'Grün AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
       assert.equal(v[`rest${w}`], '23px');
       assert.equal(v[`morph${w}`], true, `${w}: bentuk composer berubah saat fokus`);
       assert.equal(v[`reply${w}`], true);
@@ -860,6 +864,110 @@ try {
   });
   await stop(vite);
   await stop(backend);
+
+  // Tahap 3: halaman Koordinator, notifikasi, dan laporan dengan backend Rust dalam mode fixture.
+  const PAGE_STEP = 'Halaman Koordinator: laporan lewat delegasi, pratinjau, unduhan, riwayat, notifikasi, dan panel kecil pada 1440×900 dan 390×844';
+  await step(PAGE_STEP, async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const webPort = await freePort();
+    const office = await startOffice({ webPort });
+    try {
+      vite = await startVite(webPort, office.base);
+      const nights = produced('GRÜN Uluwatu', wita(-1)).room_nights;
+      const idle = `!document.querySelector('#messages [aria-busy]')`;
+      const send = (text) => [...clickOn('#input'), { type: text }, { key: 'Enter' }];
+      // Elemen yang keluar dari layar, dan navigasi yang tertutup elemen lain.
+      const fit = `(() => {
+        const shown = (el) => el.getBoundingClientRect().width > 0;
+        const all = [...document.querySelectorAll('#topbar button, .ws-side button, .ws-side summary, #ws-main, #composer, .report-card, .preview iframe')].filter((el) => shown(el) && !el.closest('[hidden], #more-menu, #notice-menu'));
+        const nav = [...document.querySelectorAll('#home, #room, #chips-more, #notice-button, .ws-side nav button')];
+        return { wide: document.documentElement.scrollWidth - innerWidth,
+          out: all.filter((el) => { const r = el.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5; }).map((el) => el.id || el.className || el.textContent),
+          covered: nav.filter((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !el.contains(hit); }).map((el) => el.id || el.textContent),
+          small: nav.filter((el) => el.getBoundingClientRect().height < 36).map((el) => el.id || el.textContent) };
+      })()`;
+      const v = (await interact([
+        { viewport: { w: 1440, h: 900 } },
+        { nav: `${vite.url}/` },
+        { waitFor: `!document.getElementById('gate').hidden`, timeout: 45000 },
+        ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' },
+        { waitFor: `document.getElementById('gate').hidden` },
+        { eval: `(() => { window.errors = []; addEventListener('error', (e) => errors.push(e.message)); addEventListener('unhandledrejection', (e) => errors.push(String(e.reason))); window.saved = []; const create = URL.createObjectURL; URL.createObjectURL = (blob) => { saved.push([blob.type, blob.size]); return create(blob); }; return true; })()` },
+        { as: 'toast', waitFor: `document.querySelector('.toast')`, timeout: 20000 },
+        { as: 'toasts', eval: `[...document.querySelectorAll('.toast .notice')].map((el) => ({ id: el.dataset.id, text: el.innerText }))` },
+        ...clickOn('#notice-button'),
+        { waitFor: `document.querySelectorAll('#notice-list .notice').length > 2` },
+        { as: 'notices', eval: `({ ids: [...document.querySelectorAll('#notice-list .notice')].map((el) => el.dataset.id), unread: document.querySelectorAll('#notice-list [data-unread=true]').length, badge: ${$text('notice-count')}, toasts: document.querySelectorAll('.toast').length })` },
+        // Notifikasi membuka laporannya dan tercatat sudah dibaca.
+        { eval: `document.querySelector('#notice-list [data-id^="briefing:"]').click() || true` },
+        { as: 'noticeOpened', waitFor: `document.body.dataset.panel === 'page' && location.hash.startsWith('#ruang-koordinator/morning-board/') && !document.getElementById('board-report').hidden` },
+        { as: 'badgeAfter', eval: $text('notice-count') },
+        ...clickOn('[data-go=""]'), ...clickOn('#ws-new'),
+        { as: 'empty', waitFor: `!document.getElementById('ws-start').hidden && !document.getElementById('messages').childElementCount` },
+        ...send('Buat laporan Pick Up'),
+        { as: 'asked', waitFor: `${idle} && /properti mana/i.test(document.getElementById('messages').innerText)` },
+        ...send('Uluwatu kemarin'),
+        { as: 'reported', waitFor: `${idle} && document.querySelector('.report-card .plot')`, timeout: 30000 },
+        { as: 'report', eval: `(() => { const card = document.querySelector('.report-card'); const message = card.closest('.msg'); return {
+          text: message.innerText.includes('Room nights: ${nights}'), example: message.innerText.includes('Data contoh'), bars: card.querySelectorAll('.plot i').length, tables: card.querySelectorAll('table').length,
+          steps: [...message.querySelectorAll('.trail li span')].map((el) => el.textContent), states: [...message.querySelectorAll('.trail li')].map((el) => el.dataset.state), actions: [...card.querySelectorAll('.report-actions button')].map((el) => el.innerText.trim()) }; })()` },
+        { as: 'fitChat', eval: fit },
+        { eval: `document.querySelector('.report-card [data-format=pdf]').click() || document.querySelector('.report-card [data-format=html]').click() || true` },
+        { as: 'saved', waitFor: `saved.length === 2` },
+        { as: 'files', eval: 'saved' },
+        { eval: `document.querySelector('.report-card .primary').click() || true` },
+        { as: 'preview', waitFor: `document.querySelector('.preview iframe')?.srcdoc.includes('Laporan Pick Up')` },
+        { as: 'frame', eval: `({ sandbox: document.querySelector('.preview iframe').getAttribute('sandbox'), hash: location.hash })` },
+        { as: 'fitPreview', eval: fit },
+        ...clickOn('[data-go="laporan"]'),
+        { as: 'library', waitFor: `document.querySelectorAll('.report-list li').length === 1` },
+        ...clickOn('[data-go=""]'), ...clickOn('#ws-new'),
+        ...send('Buat laporan prioritas B2B'),
+        { as: 'second', waitFor: `${idle} && document.querySelector('.report-card table')`, timeout: 30000 },
+        { as: 'talks', eval: `[...document.querySelectorAll('.talk span')].map((el) => el.textContent)` },
+        ...clickOn('#ws-talks li:nth-child(2) .talk'),
+        { as: 'restored', waitFor: `document.getElementById('messages').innerText.includes('Uluwatu kemarin') && document.querySelector('.report-card')` },
+        // Panel kecil memuat percakapan yang sama dan jalan ke halaman penuh.
+        ...clickOn('#home'), ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
+        { as: 'panel', waitFor: `document.body.dataset.panel === 'chat' && document.querySelector('#panel .report-card') && document.getElementById('workspace').hidden` },
+        { as: 'panelCard', eval: `({ body: getComputedStyle(document.querySelector('#panel .report-body')).display, actions: document.querySelectorAll('#panel .report-card .report-actions button').length })` },
+        ...clickOn('#btn-expand'),
+        { as: 'expanded', waitFor: `document.body.dataset.panel === 'page' && document.querySelector('#ws-main .report-card')` },
+        { viewport: { w: 390, h: 844 } }, { wait: 400 },
+        { as: 'fitMobile', eval: fit },
+        ...clickOn('[data-go="laporan"]'), { waitFor: `document.querySelectorAll('.report-list li').length === 2` },
+        { as: 'fitLibrary', eval: fit },
+        // Muat ulang: kejadian yang sama tidak muncul lagi sebagai popup.
+        { nav: `${vite.url}/?ulang=1#ruang-koordinator/laporan` },
+        { as: 'again', waitFor: `!document.getElementById('loading') && document.querySelectorAll('.report-list li').length === 2 && document.querySelectorAll('#notice-list .notice').length > 2`, timeout: 30000 },
+        { wait: 1500 },
+        { as: 'repeat', eval: `document.querySelectorAll('.toast').length` },
+      ])).named;
+      for (const key of ['toast', 'noticeOpened', 'empty', 'asked', 'reported', 'saved', 'preview', 'library', 'second', 'restored', 'panel', 'expanded', 'again']) assert.equal(v[key], true, key);
+      const toasts = [v.toasts].flat();
+      assert.ok(toasts.length >= 1 && toasts.length <= 2 && toasts.every(({ id }) => !id.startsWith('briefing:')), JSON.stringify(toasts));
+      assert.match(toasts[0].text, /Prioritas tinggi.*WITA[\s\S]*Belum dibaca/);
+      assert.equal(new Set(v.notices.ids).size, v.notices.ids.length, 'notifikasi berulang');
+      assert.deepEqual([v.notices.badge, v.notices.toasts], [String(v.notices.unread), 0]);
+      assert.equal(Number(v.badgeAfter), v.notices.unread - 1, 'yang dibuka tercatat dibaca');
+      assert.deepEqual(v.report.steps, ['Koordinator', 'Revenue & Yield', 'Validasi Rust', 'Reporting Desk']);
+      assert.ok(v.report.states.every((state) => state === 'COMPLETED'), v.report.states.join());
+      assert.ok(v.report.text && v.report.example && v.report.bars > 14 && v.report.tables >= 2, JSON.stringify(v.report));
+      assert.deepEqual(v.report.actions, ['Pratinjau', 'Unduh PDF', 'Unduh HTML']);
+      assert.deepEqual(v.files.map(([type]) => type.split(';')[0]).sort(), ['application/pdf', 'text/html']);
+      assert.ok(v.files.every(([, size]) => size > 3000));
+      assert.equal(v.frame.sandbox, '');
+      assert.match(v.frame.hash, /^#ruang-koordinator\/laporan\/[0-9a-f-]{36}$/);
+      assert.deepEqual(v.talks, ['Buat laporan prioritas B2B', 'Buat laporan Pick Up']);
+      assert.deepEqual(v.panelCard, { body: 'none', actions: 3 });
+      for (const key of ['fitChat', 'fitPreview', 'fitMobile', 'fitLibrary']) assert.deepEqual(v[key], { wide: 0, out: [], covered: [], small: [] }, key);
+      assert.equal(v.repeat, 0, 'popup lama muncul lagi setelah muat ulang');
+      assert.equal(office.state.luna, 0, 'laporan dikirim ke Luna');
+    } finally {
+      await stop(vite);
+      await office.stop();
+    }
+  });
 } catch (error) {
   results.push({ name: 'Persiapan', status: 'gagal', note: error.message });
   console.log(`✖ Persiapan — ${error.message}`);

@@ -9,6 +9,10 @@ import { fetchConfig, getCode, setCode, getHistory } from './chat.js';
 import { LINKEDIN_ACCOUNTS, LINKEDIN_AGENT } from './linkedin.js';
 import { SALES_AGENT, SALES_VIEW } from './sales.js';
 import { createBriefing, BRIEFING_AGENT, BOARD_VIEW } from './briefing.js';
+import { createArchive } from './conversations.js';
+import { createNotifications } from './notifications.js';
+import { createWorkspace, PAGE } from './workspace.js';
+import { forgetReports, REPORT_VIEW } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons(document);
@@ -25,7 +29,7 @@ const OPS_ROOM = ROOMS.find((r) => r.board === 'operations');
 let stage = null;
 let tags = null;
 let selectedId = null;
-let open = ''; // panel di slot kanan: '' | 'chat' | 'ops'
+let open = ''; // '' | 'chat' | 'ops' di slot kanan, atau 'page' untuk halaman Koordinator
 const timers = new Map();
 
 try {
@@ -45,9 +49,15 @@ function setStatus(id, status) {
   c.status = status;
   if (status === 'done') timers.set(id, setTimeout(() => { if (c.status === 'done') c.status = 'idle'; }, 5000));
 }
+const archive = createArchive();
+const pageHash = (view) => `#${PAGE}${view ? `/${view}` : ''}`;
 const panel = createPanel({
+  archive,
   onSelect: (id) => go(hashFor(id), $('input')),
-  onView: (account) => go(hashFor(selectedId, account)),
+  onView: (account) => go(open === 'page' ? pageHash(account) : hashFor(selectedId, account)),
+  onReport: (report) => notifications.known(`laporan:${report.id}`),
+  onOpenReport: (id) => go(pageHash(`${REPORT_VIEW}/${id}`)),
+  onTalk: (id) => { if (id === BRIEFING_AGENT) workspace.history(); },
   onClose: () => go(''),
   onStatus: setStatus,
   onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'),
@@ -64,14 +74,31 @@ const panel = createPanel({
   },
   onBriefing: (refresh) => briefing.load(refresh),
 });
+const workspace = createWorkspace({
+  go: (hash) => go(hash),
+  archive,
+  conversation: panel.conversation,
+  ask: (text) => { go(pageHash()); panel.submit(text); },
+  canLoad: () => $('gate').hidden,
+  onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'),
+  onSeen: (id) => notifications.known(id),
+});
+const notifications = createNotifications({
+  isReady: () => $('gate').hidden,
+  onOpen: (link) => go(`#${link}`),
+  onNeedCode: () => lockOffice('Masukkan PIN kantor yang benar.'),
+});
 const briefing = createBriefing({
   isReady: () => $('gate').hidden,
   addMessage: panel.addMessage,
   // Dibuka otomatis hanya saat kantor sedang diam: tanpa panel, menu, atau draf.
   isIdle: () => !open && $('gate').hidden && $('more-menu').hidden && !$('input').value,
-  isReading: () => open === 'chat' && panel.isReading(BRIEFING_AGENT),
-  openChat: ({ quiet }) => go(hashFor(BRIEFING_AGENT), undefined, quiet),
-  onBoard: (b) => stage?.office.setBoard('sales', ['Morning Board', dateLabel(b.date), ...(b.synthetic ? ['Simulasi'] : []), b.headline]),
+  isReading: () => ['chat', 'page'].includes(open) && panel.isReading(BRIEFING_AGENT),
+  openChat: ({ quiet }) => go(open === 'page' ? pageHash() : hashFor(BRIEFING_AGENT), undefined, quiet),
+  onBoard: (b) => {
+    stage?.office.setBoard('sales', ['Morning Board', dateLabel(b.date), ...(b.synthetic ? ['Simulasi'] : []), b.headline]);
+    notifications.load();
+  },
   // Koordinator terlihat bekerja selama sumber dibaca.
   onPreparing: (busy) => { if (busy || stage?.office.byId.get(BRIEFING_AGENT)?.status === 'working') setStatus(BRIEFING_AGENT, busy ? 'working' : 'idle'); },
   // Peringatan lain, misalnya 3D yang tidak tersedia, tidak ditutup oleh briefing yang berhasil.
@@ -112,11 +139,14 @@ if (OPS) individualAgents.push(OPS);
 addGroup('', individualAgents);
 function mark() {
   $('home').setAttribute('aria-current', open ? 'false' : 'page');
+  $('room').setAttribute('aria-current', open === 'page' ? 'page' : 'false');
   for (const button of directory.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.key === (open === 'ops' ? OPS.id : selectedId)));
   }
 }
 $('home').onclick = () => go('', $('home'));
+$('room').onclick = () => go(pageHash(), $('room'));
+$('btn-expand').onclick = () => go(pageHash(panel.view));
 let returnFocus = null; // tombol atau kanvas yang membuka panel
 function setMenu(show) {
   $('more-menu').hidden = !show;
@@ -129,15 +159,19 @@ addEventListener('pointerdown', (e) => { if (!e.target.closest('.more-wrap')) se
 
 // ---------- slot kanan: satu panel saja (chat atau briefing Operations) ----------
 function setOpen(kind) {
-  if (kind !== 'chat' && selectedId) {
+  if (kind !== 'chat' && kind !== 'page' && selectedId) {
     if (stage) stage.office.byId.get(selectedId).selected = false;
     selectedId = null;
     panel.close();
     tags?.setSelected(null);
   }
   open = kind;
-  const host = kind === 'chat' ? $('panel') : $('dock');
-  if ($('composer').parentElement !== host) host.append($('composer'));
+  const host = { chat: $('panel'), page: $('ws-main') }[kind] || $('dock');
+  // Satu percakapan untuk panel dan halaman: elemennya dipindah, bukan digandakan.
+  const reader = kind === 'page' ? $('ws-main') : $('panel');
+  if ($('thread').parentElement !== reader) reader.append($('board'), $('thread'));
+  if ($('composer').parentElement !== host || host.lastElementChild !== $('composer')) host.append($('composer'));
+  $('workspace').hidden = kind !== 'page';
   $('dock').hidden = Boolean(kind);
   if (!kind) {
     $('input').placeholder = 'Tanya Koordinator…';
@@ -154,7 +188,7 @@ function setOpen(kind) {
 }
 // Kanvas tetap satu ukuran; kamera menggeser ruang ke area yang tidak ditempati panel atau kolom pesan.
 function fitStage() {
-  if (!stage) return;
+  if (!stage || open === 'page') return;
   const area = $('stage');
   const cover = open === 'chat' ? $('panel') : open === 'ops' ? $('ops-panel') : $('dock');
   if (open && !matchMedia('(max-width: 760px)').matches) stage.setInsets(area.offsetLeft + area.offsetWidth - cover.offsetLeft + 8, 0);
@@ -184,6 +218,10 @@ function applyHash(quiet = false) {
   if (OPS && id === OPS.id) {
     hash = hashFor(id);
     showOps();
+  } else if (id === PAGE) {
+    const known = view === REPORT_VIEW ? [view, /^[0-9a-f-]{36}$/.test(rest[0] || '') && rest[0]].filter(Boolean).join('/') : view === BOARD_VIEW ? versioned(view, rest[0]) : '';
+    hash = pageHash(known);
+    showPage(known, quiet);
   } else if (agentById(id)) {
     if (id === LINKEDIN_AGENT && view === 'linkedin') {
       const known = LINKEDIN_ACCOUNTS.some(([slug]) => slug === rest[0]);
@@ -205,15 +243,32 @@ function showHome() {
   if ($('gate').hidden) (returnFocus?.offsetWidth ? returnFocus : $('input')).focus({ preventScroll: true });
 }
 
+// ---------- halaman Koordinator ----------
+function showPage(known, quiet) {
+  const [view, id] = known.split('/');
+  const moved = open !== 'page';
+  if (selectedId && stage) stage.office.byId.get(selectedId).selected = false;
+  if (moved) setOpen('page');
+  selectedId = BRIEFING_AGENT;
+  panel.open(BRIEFING_AGENT, view === BOARD_VIEW ? known : '');
+  if (moved) panel.moved();
+  workspace.show(view, id);
+  briefing.hideBubble();
+  if (!quiet && $('gate').hidden) { if (view === REPORT_VIEW) $('ws-main').focus({ preventScroll: true }); else panel.focus(); }
+  mark();
+}
+
 // ---------- chat Sales ----------
 function showAgent(id, account, quiet) {
   const focused = document.activeElement;
   const again = selectedId === id;
   if (selectedId && stage) stage.office.byId.get(selectedId).selected = false;
   tags?.setSelected(id);
+  const back = open === 'page';
   if (open !== 'chat') setOpen('chat');
   selectedId = id;
   panel.open(id, account);
+  if (back) panel.moved();
   // Dibuka oleh briefing: fokus tetap di tempat manager bekerja.
   if (quiet) { if (focused === $('input')) focused.focus({ preventScroll: true }); } else if ($('gate').hidden) panel.focus();
   if (id === BRIEFING_AGENT) briefing.hideBubble();
@@ -359,7 +414,8 @@ if (OPS) {
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('more-menu').hidden) { setMenu(false); $('chips-more').focus(); return; }
-  if (open) go('');
+  if (notifications.open) { notifications.close(); $('notice-button').focus(); return; }
+  if (open && open !== 'page') go(''); // halaman penuh ditutup lewat navigasi, supaya Escape saat menulis tidak mengeluarkan manajer
 });
 
 // ---------- gerbang PIN kantor ----------
@@ -372,6 +428,8 @@ function showGate(message = '') {
 function lockOffice(message) {
   setCode('');
   briefing.reset();
+  notifications.reset();
+  forgetReports();
   reports.clear();
   reportRequests.clear();
   showGate(message);
@@ -393,7 +451,9 @@ $('gate-form').addEventListener('submit', async (e) => {
     reportRequests.clear();
     for (const room of ROOMS) loadReport(room);
     panel.load();
-    if (open === 'chat') panel.focus();
+    workspace.load();
+    notifications.load();
+    if (open === 'chat' || open === 'page') panel.focus();
     else (open ? $('ops-close') : $('input')).focus({ preventScroll: true });
     briefing.start();
   } catch {
@@ -428,5 +488,6 @@ $('btn-export').addEventListener('click', () => {
   applyHash();
   $('loading').classList.add('gone');
   setTimeout(() => $('loading').remove(), 900);
+  notifications.load();
   setTimeout(briefing.start, 700); // sesudah layar pemuatan memudar
 })();

@@ -5,6 +5,7 @@ import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } fro
 import { createLinkedin, LINKEDIN_ACCOUNTS, LINKEDIN_AGENT } from './linkedin.js';
 import { createSales, SALES_AGENT, SALES_VIEW } from './sales.js';
 import { createBoard, BRIEFING_AGENT, BOARD_VIEW } from './briefing.js';
+import { el as node, reportCard } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,7 +26,7 @@ function settle(...elements) {
   }
 }
 
-export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, canLoad, onLink, onBriefing }) {
+export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, canLoad, onLink, onBriefing, onReport, onOpenReport, onTalk, archive }) {
   const els = {
     name: $('who-name'),
     activity: $('task-activity'),
@@ -43,6 +44,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     export: $('btn-export'),
     reset: $('btn-reset'),
     close: $('btn-close'),
+    expand: $('btn-expand'),
   };
 
   const linkedin = createLinkedin({ onAccount: onView, onNeedCode });
@@ -101,9 +103,25 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     }
     return wrap;
   }
+  // Siapa mengerjakan apa pada satu permintaan: delegasi antaragen dan pemeriksaan backend, berurutan.
+  function trail(steps, done) {
+    const list = node('ol', {}, ...steps.map((step) => {
+      const line = node('li', {}, node('span', { textContent: step.name }), node('small', { textContent: step.label }));
+      line.dataset.state = step.state;
+      return line;
+    }));
+    if (!done) return node('div', { className: 'trail' }, list);
+    return node('details', { className: 'trail' }, node('summary', { textContent: `Dikerjakan melalui ${steps.length} langkah` }), list);
+  }
+  const STAGES = { berjalan: ['WORKING', 'Diperiksa'], selesai: ['COMPLETED', 'Selesai'], gagal: ['FAILED', 'Gagal'] };
+  function stepOf(event) {
+    const state = event.state.replace('TASK_STATE_', '');
+    const from = event.fromAgentId ? `dari ${agentById(event.fromAgentId)?.name} · ` : '';
+    return { id: event.id, name: agentById(event.agentId)?.name || event.agentId, state, label: `${from}${labels[state] || state}${event.partial ? ' (data parsial)' : ''}` };
+  }
   // Pesan briefing membawa jalan ke rincian versi yang sama.
-  function assistantBubble(m) {
-    const el = bubble('assistant', renderReply(m.content));
+  const assistantBubble = (m) => dress(bubble('assistant', renderReply(m.content)), m);
+  function dress(el, m) {
     if (m.briefing) {
       el.dataset.briefing = m.briefing;
       el.querySelector('.tools').remove();
@@ -114,6 +132,8 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       link.addEventListener('click', () => onView(`${BOARD_VIEW}/${m.briefing}`));
       el.querySelector('.bubble').append(link);
     }
+    if (m.report) el.querySelector('.bubble').append(reportCard(m.report, { onOpen: onOpenReport, onNeedCode }));
+    if (m.steps?.length > 1) el.prepend(trail(m.steps, true));
     return el;
   }
   const showStart = (el) => { els.messages.scrollTop = el.offsetTop - els.messages.offsetTop - 12; };
@@ -129,6 +149,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     saved?.();
     if (currentId !== id) { if (message.briefing) unseen.add(message.briefing); return; }
     const el = arrive(assistantBubble(message));
+    blank();
     if (near) showStart(el);
   }
 
@@ -150,6 +171,8 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   function paint(l) {
     if (!l.el) return;
     l.el.querySelector('.bubble').innerHTML = l.text ? renderReply(l.text) : typingHtml;
+    l.el.querySelector('.trail')?.remove();
+    if (l.steps.size > 1) l.el.prepend(trail([...l.steps.values()]));
     scrollDown();
   }
 
@@ -190,15 +213,20 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       els.messages.appendChild(l.el);
       paint(l);
     }
+    blank();
     scrollDown(true);
     const last = els.messages.lastElementChild;
     if (last?.dataset.briefing) showStart(last);
     syncSend();
   }
 
+  // Sapaan halaman Koordinator hanya untuk percakapan yang masih kosong.
+  const blank = () => { $('ws-start').hidden = currentId !== BRIEFING_AGENT || els.messages.childElementCount > 0; };
+
   function showView() {
     const report = Boolean(account);
     els.views.hidden = !views[currentId];
+    els.expand.hidden = currentId !== BRIEFING_AGENT;
     els.viewReport.textContent = views[currentId]?.label || '';
     els.viewChat.setAttribute('aria-current', String(!report));
     els.viewReport.setAttribute('aria-current', String(report));
@@ -230,26 +258,36 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     const unsent = () => { const list = getHistory(id); const at = own(list); return at < 0 ? list : list.toSpliced(at, 1); };
 
     arrive(bubble('user', '', { text }));
+    blank();
     if (!route) els.input.value = '';
     autosize();
 
     const tasks = new Map();
     activities.set(id, tasks);
     renderActivity(id);
-    const l = { text: '', el: null, abort: new AbortController() };
+    const l = { text: '', el: null, abort: new AbortController(), steps: new Map(), report: null };
     live.set(id, l);
     l.el = arrive(pendingBubble());
     scrollDown(true);
     onStatus(id, 'working');
     syncSend();
+    onTalk(id);
 
     try {
       const full = await streamChat(route || id, route ? sent.slice(-1) : sent, {
         signal: l.abort.signal,
         taskId: route ? undefined : pending.get(id),
         briefing: route ? briefing : history.findLast((m) => m.briefing)?.briefing,
+        onStage: (stage) => {
+          const [state, label] = STAGES[stage.state] || STAGES.berjalan;
+          l.steps.set(stage.id, { id: stage.id, name: stage.label, state, label });
+          paint(l);
+        },
+        onReport: (report) => { l.report = report; },
         onTask: (event) => {
           tasks.set(event.id, event);
+          l.steps.set(event.id, stepOf(event));
+          if (event.parentTaskId) paint(l);
           if (!event.parentTaskId) {
             if (event.state === 'TASK_STATE_INPUT_REQUIRED') pending.set(id, event.id);
             else pending.delete(id);
@@ -270,12 +308,18 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
           }
         },
       });
-      setHistory(id, [...settled(), { role: 'assistant', content: full }]);
+      const message = { role: 'assistant', content: full, ...(l.report && { report: l.report }), ...(l.steps.size > 1 && { steps: [...l.steps.values()] }) };
+      cancelAnimationFrame(l.raf);
+      setHistory(id, [...settled(), message]);
+      if (l.report) onReport(l.report);
       if (live.get(id) !== l) return;
       live.delete(id);
       if (l.el && currentId === id) {
         l.el.querySelector('.bubble').innerHTML = renderReply(full);
+        l.el.querySelector('.trail')?.remove();
         l.el.ariaBusy = null;
+        dress(l.el, message);
+        if (l.report) showStart(l.el);
       }
       onStatus(id, pending.has(id) ? 'idle' : 'done');
     } catch (err) {
@@ -303,6 +347,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     } finally {
       syncSend();
       if (!live.has(id)) flush();
+      onTalk(id);
     }
   }
 
@@ -341,7 +386,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   // Isi panel bergulir di belakang kolom pesan; ruang bawahnya mengikuti tinggi kolom itu.
   new ResizeObserver(() => {
     const near = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
-    $('panel').style.setProperty('--composer', `${els.form.offsetHeight}px`);
+    document.body.style.setProperty('--composer', `${els.form.offsetHeight}px`);
     if (near) scrollDown(true);
   }).observe(els.form);
   els.close.addEventListener('click', () => onClose());
@@ -349,6 +394,8 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
   els.viewReport.addEventListener('click', () => onView(views[currentId].first));
   els.reset.addEventListener('click', () => {
     if (!currentId) return;
+    // Percakapan Koordinator masuk riwayat, bukan hilang.
+    if (currentId === BRIEFING_AGENT) archive.save(getHistory(currentId), pending.get(currentId));
     live.get(currentId)?.abort.abort();
     live.delete(currentId);
     onStatus(currentId, 'idle');
@@ -356,6 +403,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     activities.delete(currentId);
     clearHistory(currentId);
     render(currentId);
+    onTalk(currentId);
   });
   els.messages.addEventListener('click', (e) => {
     const copyCode = e.target.closest('.copy');
@@ -377,9 +425,34 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     else if (copyMsg) write(copyMsg.closest('.msg').querySelector('.bubble').innerText, copyMsg);
   });
 
-  onHistoryChange(() => { if (currentId && !live.has(currentId)) render(currentId); });
+  onHistoryChange(() => { if (currentId && !live.has(currentId)) render(currentId); onTalk(currentId); });
+
+  // Percakapan Koordinator yang aktif. Selama jawaban ditulis percakapannya tidak dapat ditukar.
+  const conversation = {
+    messages: () => getHistory(BRIEFING_AGENT),
+    busy: () => live.has(BRIEFING_AGENT),
+    fresh() { if (!this.busy()) this.swap([]); },
+    open(id) {
+      if (this.busy()) return;
+      const found = archive.take(id);
+      if (found) this.swap(found.messages, found.taskId);
+    },
+    swap(messages, taskId) {
+      archive.save(getHistory(BRIEFING_AGENT), pending.get(BRIEFING_AGENT));
+      setHistory(BRIEFING_AGENT, messages);
+      if (taskId) pending.set(BRIEFING_AGENT, taskId);
+      else pending.delete(BRIEFING_AGENT);
+      activities.delete(BRIEFING_AGENT);
+      if (currentId === BRIEFING_AGENT) render(BRIEFING_AGENT);
+      onTalk(BRIEFING_AGENT);
+    },
+  };
 
   return {
+    conversation,
+    submit,
+    // Setelah elemen percakapan dipindah ke halaman lain, posisi gulirnya hilang.
+    moved() { autosize(); scrollDown(true); },
     addMessage,
     isReading: (id) => currentId === id && !account,
     // Kerangka panel tetap; hanya nama dan isi yang berganti. Memilih agen yang sama tidak menggambar ulang.
@@ -405,15 +478,16 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     },
     focus() {
       if (account) {
-        if (!els.views.contains(document.activeElement) && !views[currentId].el.contains(document.activeElement)) $('panel').focus({ preventScroll: true });
+        if (!els.views.contains(document.activeElement) && !views[currentId].el.contains(document.activeElement)) els.form.parentElement.focus({ preventScroll: true });
       } else if (matchMedia('(hover: hover)').matches) els.input.focus({ preventScroll: true });
-      else $('panel').focus({ preventScroll: true });
+      else els.form.parentElement.focus({ preventScroll: true });
     },
     close() {
       switchDraft(null);
       account = '';
       showView();
     },
+    get view() { return account; },
     get current() {
       return currentId;
     },
