@@ -32,7 +32,7 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Sales by Channels | Tanggal 1 sampai kemarin, dibanding tanggal yang sama bulan lalu (MoM) dan tahun lalu (YoY), apa pun periode yang dipilih | Dihitung di Rust dan diuji pada mock. Tanggalnya di luar izin |
 | Price check Google Hotels | Satu harga per platform untuk inap malam ini di ketiga properti, selisih terhadap Situs Resmi properti yang sama, dan rata-rata selisihnya | Snapshot SerpApi privat. Umurnya mengikuti pengambilan terakhir dan selalu ditampilkan |
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal, dengan rata-rata bila semuanya terbaca | Pilot harian, satu tanggal |
-| Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
+| Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Rancangan `ai_office_room_production_v1` siap ditinjau. View belum ada |
 | On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status in-house atau dijamin, tanpa tentative dan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
 | Live now, Today hour by hour, Strength of the day | Hari ini dibanding kemarin dan hari yang sama minggu lalu pada jam yang sama. Kuat sedikitnya 10% di atas rata-rata keduanya, lemah lebih dari 10% di bawahnya. Jam booking tidak ada di data yang dimuat, jadi acuan memperkirakan pembandingnya dari waktu chat | Izin VHP hari ini dan izin WhatsApp belum ada |
 | WhatsApp Enquiries | Chat tamu baru selain internal dan keluhan, serta yang bertipe permintaan kamar, menurut tanggal pesan pertama WITA. Penandaan mati 28 November–5 Desember 2026, jadi tanggal itu tidak dipakai sebagai pembanding | `wa_conversations` ada, role pembaca belum punya akses |
@@ -109,9 +109,7 @@ Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu ser
 
 ## Izin yang masih diperlukan
 
-Urutan yang dianjurkan sekarang ada di [permintaan akses data](data-access-request.md): view `hermes` yang sudah ada dipakai lebih dulu, dan view baru hanya untuk yang belum tercakup. Rancangan enam view di bawah tetap disimpan sebagai cadangan.
-
-Seluruh sisa bagian memerlukan satu persetujuan untuk enam view agregat di [rancangan yang belum dijalankan](sales-production-access.review.sql). Lima dapat dibuat dari tabel yang ada, sedangkan produksi per jam menunggu sumber jam booking. Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel.
+Daftar lengkap beserta langkah manager ada di [permintaan akses data](data-access-request.md). Bagian yang tersisa memerlukan persetujuan untuk delapan view agregat milik GRÜN AI Office di [rancangan yang belum dijalankan](sales-production-access.review.sql). Tujuh dapat dibuat dari tabel yang ada, sedangkan produksi per jam menunggu sumber jam booking. Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel. Skema `hermes` tidak dipakai.
 
 | View | Tabel sumber | Cakupan | Bagian yang terbuka |
 | --- | --- | --- | --- |
@@ -121,6 +119,8 @@ Seluruh sisa bagian memerlukan satu persetujuan untuk enam view agregat di [ranc
 | `ai_office_whatsapp_hourly_v1` | `wa_conversations` | 92 hari terakhir, per jam | WhatsApp Enquiries, sisi chat di Today hour by hour dan Strength of the day |
 | `ai_office_web_daily_v1` | `site_overview_analytic`, `traffic_by_source_analytic`, `bookings_analytic` | grunresorts. 92 hari terakhir dan 364–434 hari lalu | Google Analytics |
 | `ai_office_google_ads_daily_v1` | `account_performance_ads` | 92 hari terakhir dan 364–434 hari lalu | Google Ads, dikerjakan terakhir |
+| `ai_office_room_production_v1` | `all_reservation_list`, `_dlt_loads` | Tiga properti. 92 malam inap terakhir | Room Production |
+| `ai_office_guest_happiness_daily_v1` | `checkout_capture`, `glitch_submissions`, `review` | Tiga properti. 92 hari terakhir | Guest Happiness |
 
 Batas 92 hari menampung bulan lalu beserta periode sebelumnya. Rentang 364–434 hari menampung pembanding tahun lalu.
 
@@ -136,7 +136,6 @@ Yang harus dipastikan pemilik data:
 - **Pemuatan ganda:** satu reservasi dapat muncul di beberapa pemuatan, jadi rancangan hanya memakai pemuatan terakhirnya. View pilot dan HTML acuan belum melakukannya.
 - **Definisi VHP:** satu kanal per reservasi, aturan hari lengkap, serta kelengkapan riwayat Canggu dan Ubud.
 - **Google Analytics:** mata uang revenue. Rancangan hanya memakai snapshot terakhir per tanggal.
-- **View Hermes:** skema `hermes` sudah punya agregat reservasi, malam inap, WhatsApp, dan website untuk role lain. Pemilik database dapat memilih memperluasnya. Yang belum ada di sana: nama tiap OTA, riwayat lebih dari 400 hari, chat per jam, serta sesi organik dan berbayar.
 
 Tabel Meta Ads tidak ditemukan di skema `public`, jadi sumbernya perlu ditetapkan tersendiri. Persetujuan mengirim agregat ke GPT-6 Luna terpisah dari izin baca.
 
