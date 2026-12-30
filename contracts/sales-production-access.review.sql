@@ -360,7 +360,8 @@ WHERE m.malam::date >= p.awal
 GROUP BY p.property, m.malam, p.last_loaded_at;
 
 -- 7. Guest Happiness harian. Hanya jumlah: tanpa nama, kamar, nomor reservasi, komentar, atau nama petugas.
--- [USULAN] Skor rendah berarti 7 ke bawah dari 10. Ulasan berskala 5 dikonversi ke 10 dulu.
+-- [USULAN] Mengikuti pita Operations: 9–10 happy, 7–8 not sure, 0–6 unhappy. Checkout tanpa skor juga not sure.
+-- Ulasan rendah berarti 6 ke bawah dari 10, atau 3 bintang ke bawah. Skala 5 dikonversi ke 10 dulu.
 CREATE VIEW public.ai_office_guest_happiness_daily_v1 WITH (security_barrier = true) AS
 WITH batas AS (
     SELECT (now() AT TIME ZONE 'Asia/Makassar')::date AS hari_ini
@@ -375,7 +376,8 @@ checkout AS (
         count(*) AS jumlah,
         count(sentiment) AS berskor,
         sum(sentiment) AS total_skor,
-        count(*) FILTER (WHERE sentiment <= 7) AS rendah,
+        count(*) FILTER (WHERE sentiment >= 9) AS puas,
+        count(*) FILTER (WHERE sentiment <= 6) AS rendah,
         count(*) FILTER (WHERE asked_review) AS diminta_ulasan
     FROM public.checkout_capture
     GROUP BY 1, 2
@@ -399,8 +401,8 @@ ulasan AS (
         count(*) AS jumlah,
         count(score) AS berskor,
         sum(score * 10 / scale) AS total_skor,
-        count(*) FILTER (WHERE score * 10 / scale <= 7) AS rendah,
-        count(*) FILTER (WHERE score * 10 / scale <= 7 AND NOT has_reply) AS rendah_belum_dibalas
+        count(*) FILTER (WHERE score * 10 / scale <= 6) AS rendah,
+        count(*) FILTER (WHERE score * 10 / scale <= 6 AND NOT has_reply) AS rendah_belum_dibalas
     FROM public.review
     WHERE venue_kind = 'stay'
     GROUP BY 1, 2
@@ -424,7 +426,8 @@ SELECT
     CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.jumlah, 0) END AS checkouts,
     CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.berskor, 0) END AS scored_checkouts,
     c.total_skor AS checkout_score_sum,
-    CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.rendah, 0) END AS low_checkouts,
+    CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.puas, 0) END AS happy_checkouts,
+    CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.rendah, 0) END AS unhappy_checkouts,
     CASE WHEN t.hari::date >= a.checkout THEN coalesce(c.diminta_ulasan, 0) END AS asked_review,
     CASE WHEN t.hari::date >= a.glitch THEN coalesce(g.jumlah, 0) END AS glitches,
     CASE WHEN t.hari::date >= a.glitch THEN coalesce(g.berat, 0) END AS severe_glitches,

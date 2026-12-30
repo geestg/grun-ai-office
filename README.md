@@ -170,6 +170,8 @@ Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yan
 
 Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
+`python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama, dan briefing disalin dari `:43102`. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
+
 ### Halaman Koordinator, laporan, dan notifikasi
 
 Pilih **Koordinator** di bar atas, atau tombol perbesar di panel Koordinator, untuk membuka halaman penuh di `#ruang-koordinator`. Panel kecil dan halaman menampilkan percakapan yang sama. **Percakapan baru** menyimpan percakapan sebelumnya di riwayat. Riwayat ini berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain.

@@ -129,7 +129,7 @@ Jam booking tidak tersimpan di mana pun: `all_reservation_list`, `vhp_reservatio
 1. Kolom jam pembuatan dari VHP, yang diutamakan. Riwayat 56 hari terisi bila VHP mengirim jam untuk reservasi lama.
 2. Total hari berjalan yang disimpan pada setiap pemuatan. Selisihnya menjadi produksi per jam, dan riwayatnya baru terkumpul sejak diaktifkan.
 
-Yang harus dipastikan pemilik data:
+Definisi yang menunggu jawaban pemilik data ada di [daftar definisi metrik](metric-definitions.md). Latar belakangnya:
 
 - **Kapasitas:** jumlah kamar jual per properti, tanggal mulai berlaku, dan perlakuan kamar rusak jangka panjang. Tanpa ini target 80% dan persentase kamar tetap kosong.
 - **Status reservasi:** HTML acuan hanya mengecualikan `CANCEL RESERVATION`. Rancangan On the books memakai `GUARANTEED`, `IN HOUSE`, dan `CHECK OUT`, sama dengan Morning Board. Rancangan produksi masih mengikuti HTML, jadi `TENTATIVE`, `NO SHOW`, dan `ROOM SHARER` ikut terhitung sampai diputuskan.
