@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "on_the_books_v1",
+  "description": "Kamar terjual per properti dan tanggal inap. Kedatangan ≤ malam < keberangkatan, status bukan batal, termasuk complimentary. Belum ada view. Nilai null berarti belum tersedia.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "property",
+      "stay_date",
+      "rooms",
+      "last_loaded_at",
+      "is_complete"
+    ],
+    "properties": {
+      "property": {
+        "enum": [
+          "GRÜN Uluwatu",
+          "GRÜN Canggu",
+          "GRÜN Ubud"
+        ]
+      },
+      "stay_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Malam inap, bukan tanggal booking"
+      },
+      "rooms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "last_loaded_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Pemuatan VHP terakhir yang berhasil"
+      },
+      "is_complete": {
+        "type": "boolean"
+      }
+    }
+  }
+}

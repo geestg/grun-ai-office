@@ -270,13 +270,22 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
   // Tanggal briefing, tanggal data, dan waktu pemuatan disebut terpisah; targetnya belum terverifikasi.
   assert.match(first.headline, /^Pick Up terakhir tersedia untuk 22 Desember( 2026)?: 17 room nights\. Data hari ini belum tersedia\.$/);
   assert.equal(sales.headline, first.headline);
-  assert.match(first.text, /Pick Up terakhir tersedia untuk 22 Desember( 2026)?: 17 room nights dari 5 booking\. Data hari ini belum tersedia\. Target harian belum terverifikasi\./);
-  assert.match(first.text, /tanggal booking 22 Des.* · Fixture sintetis, dimuat 22 Des.* 09:00 WITA · parsial, usang \d+ hari/);
+  // Pesannya hanya memuat temuan utama; papan memuat satu angka dan konteksnya tanpa mengulang angka itu.
+  assert.equal(first.text.split('\n\n').length, 2);
+  assert.ok(first.text.endsWith(`\n\n${first.headline}`) && first.text.length < 220, first.text);
+  assert.deepEqual(sales.lead, { value: '17', unit: 'room nights' });
+  assert.match(sales.context, /^5 booking · data 22 Des( 2026)? · parsial$/);
+  assert.deepEqual(sales.table.rows.map((row) => row.slice(0, 3)), [['OTA', '15', 'Rp2.160.000'], ['RSV BY WHATSAPP', '2', 'Rp350.455']]);
+  assert.match(sales.finding, /17 room nights dari 5 booking\. Data hari ini belum tersedia\. Target harian belum terverifikasi\./);
+  // On the books memakai tanggal inap dari fixture berlabel, terpisah dari Pick Up dan tanpa okupansi.
+  const nights = first.items.find((item) => item.topic === 'inap');
+  assert.deepEqual([nights.basis, nights.source, nights.period_start, nights.weight, nights.table.rows.length], ['tanggal inap', 'Fixture sintetis', today, 0, 7]);
+  assert.doesNotMatch(JSON.stringify(nights), /%|kamar aktif|kapasitas jual \d/);
   assert.deepEqual([sales.period_end, sales.figures.find((figure) => figure.label === 'Target room nights per hari').value], [DATE, 'belum terverifikasi']);
   assert.equal(report.fill[0].percent, null);
   assert.doesNotMatch(first.text + JSON.stringify(sales), /Capaian|% dari target|\b67\b|53,6/);
   assert.equal(sales.figures.find((figure) => figure.label === 'Room nights').value, '17');
-  assert.match(first.text, /simulasi, data contoh/);
+  assert.match(first.text, /^Briefing [^\n]* · data contoh/);
   assert.equal((await open('/2020-01-01.1')).status, 404);
   assert.equal((await open('/..%2Fbukan')).status, 400);
   assert.equal((await (await open('', { method: 'POST' })).json()).id, first.id, 'isi sama tetap versi yang sama');

@@ -28,13 +28,24 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
 | Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
-| On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | Belum ada view. Perlu `property`, `stay_date`, `rooms`, `last_loaded_at`, `is_complete` |
+| On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
 | Today, hour by hour | Chat dan permintaan kamar WhatsApp per jam. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya | Izin WhatsApp belum ada |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
 
 Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event sebagai grup sendiri.
 
 Pick Up memakai tanggal booking. Room Production dan On the books memakai tanggal inap. Ketiganya tidak saling menggantikan: permintaan Room Production atau On the books dijawab “data belum tersedia” tanpa kueri, bukan dengan angka Pick Up. Definisi Room Production di atas perlu dicocokkan dengan laporan bernama sama di VHP sebelum view-nya dibuat.
+
+### On the books dan forecast VHP
+
+`backend/src/on_the_books.rs` memetakan view tanggal inap dan membandingkannya dengan Daily Forecast VHP:
+
+- Baris yang membawa tanggal booking, properti lain, malam di luar rentang, atau malam ganda ditolak seluruhnya. Malam tanpa baris tampil “belum tersedia”, bukan nol.
+- Forecast dibandingkan hanya untuk properti dan tanggal inap yang sama. Catatan forecast tanpa properti tidak dipakai. Forecast tidak pernah mengisi angka On the books.
+- Kamar aktif dan OOO dari forecast tidak dipakai sebagai kapasitas. Okupansi tidak dihitung sampai `CAPACITIES` terisi.
+- Laju tahun lalu dan anggaran dari acuan Yielding belum punya sumber, jadi temuan ini tampil di “Dipantau”, bukan prioritas.
+
+Untuk memakai data nyata diperlukan view dengan bentuk kontrak itu, izin tertulis pemilik VHP, serta properti dan filter pada catatan Daily Forecast.
 
 ### Waktu pemuatan VHP
 

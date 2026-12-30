@@ -401,11 +401,12 @@ impl SalesReport {
         &self.capacity_note
     }
 
-    pub(crate) fn shares(&self) -> impl Iterator<Item = (&str, f64)> {
+    /// Kanal, room nights, revenue, dan porsi revenue dalam persen.
+    pub(crate) fn channel_rows(&self) -> impl Iterator<Item = (&str, u64, u64, Option<f64>)> {
         self.channels
             .iter()
             .flatten()
-            .filter_map(|row| Some((row.label.as_str(), row.share?)))
+            .map(|row| (row.label.as_str(), row.metrics.room_nights, row.metrics.revenue_idr, row.share))
     }
 
     /// Angka yang tampil di panel, termasuk ADR yang dibulatkan, untuk penjaga pesan ke Luna.

@@ -8,6 +8,7 @@ mod google_hotels;
 mod hermes;
 mod http;
 mod luna;
+mod on_the_books;
 mod parity;
 mod planner;
 mod reporting;

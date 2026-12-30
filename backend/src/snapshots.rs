@@ -234,7 +234,7 @@ mod tests {
         // Pemuatan baru tanpa koreksi, termasuk saat view kanal belum menyusul.
         let second = "2026-12-30T12:57:00+08:00";
         let same = record("2026-12-30T13:05:00+08:00", read(second, [12, 31, 900], false));
-        assert_eq!((version(&same), same.report.shares().count()), (1, 1));
+        assert_eq!((version(&same), same.report.channel_rows().count()), (1, 1));
         assert_eq!(same.snapshot.as_ref().unwrap().loaded_at, at(second));
         assert!(!same.snapshot.unwrap().late());
 

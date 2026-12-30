@@ -106,16 +106,18 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     const el = bubble('assistant', renderReply(m.content));
     if (m.briefing) {
       el.dataset.briefing = m.briefing;
+      el.querySelector('.tools').remove();
       const link = document.createElement('button');
       link.type = 'button';
-      link.className = 'retry';
-      link.textContent = 'Buka Morning Board';
+      link.className = 'link';
+      link.textContent = 'Lihat Morning Board';
       link.addEventListener('click', () => onView(`${BOARD_VIEW}/${m.briefing}`));
       el.querySelector('.bubble').append(link);
     }
     return el;
   }
   const showStart = (el) => { els.messages.scrollTop = el.offsetTop - els.messages.offsetTop - 12; };
+  const unseen = new Set(); // briefing yang datang saat percakapannya tertutup, supaya masuknya tetap terlihat sekali
   const waiting = []; // pesan yang datang selagi agennya menjawab, supaya riwayat tidak saling menimpa
   function flush() {
     for (const { id, message, saved } of waiting.splice(0)) addMessage(id, message, saved);
@@ -125,7 +127,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     const near = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 140;
     setHistory(id, [...getHistory(id), message]);
     saved?.();
-    if (currentId !== id) return;
+    if (currentId !== id) { if (message.briefing) unseen.add(message.briefing); return; }
     const el = arrive(assistantBubble(message));
     if (near) showStart(el);
   }
@@ -137,12 +139,17 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     return el;
   }
 
+  // Jawaban yang sedang ditulis: satu bubble dari titik mengetik sampai teksnya selesai.
+  function pendingBubble() {
+    const el = bubble('assistant', typingHtml);
+    el.ariaBusy = 'true';
+    return el;
+  }
   const typingHtml = '<span class="typing" aria-label="Sedang mengetik"><i></i><i></i><i></i></span>';
 
   function paint(l) {
     if (!l.el) return;
-    const b = l.el.querySelector('.bubble');
-    b.innerHTML = l.text ? renderReply(l.text) : typingHtml;
+    l.el.querySelector('.bubble').innerHTML = l.text ? renderReply(l.text) : typingHtml;
     scrollDown();
   }
 
@@ -174,10 +181,12 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     const l = live.get(agentId);
     for (const item of live.values()) item.el = null;
     for (const m of history) {
-      els.messages.appendChild(m.role === 'user' ? bubble('user', '', { text: m.content }) : assistantBubble(m));
+      const el = m.role === 'user' ? bubble('user', '', { text: m.content }) : assistantBubble(m);
+      if (unseen.delete(m.briefing)) el.classList.add('new');
+      els.messages.appendChild(el);
     }
     if (l) {
-      l.el = bubble('assistant', typingHtml);
+      l.el = pendingBubble();
       els.messages.appendChild(l.el);
       paint(l);
     }
@@ -197,7 +206,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       view.el.hidden = !report || id !== currentId;
       if (view.el.hidden) view.stop();
     }
-    for (const el of [els.thread, els.form, els.export, els.reset]) el.hidden = report;
+    for (const el of [els.thread, els.export, els.reset]) el.hidden = report;
   }
 
   function syncSend() {
@@ -229,7 +238,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     renderActivity(id);
     const l = { text: '', el: null, abort: new AbortController() };
     live.set(id, l);
-    l.el = arrive(bubble('assistant', typingHtml));
+    l.el = arrive(pendingBubble());
     scrollDown(true);
     onStatus(id, 'working');
     syncSend();
@@ -264,7 +273,10 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       setHistory(id, [...settled(), { role: 'assistant', content: full }]);
       if (live.get(id) !== l) return;
       live.delete(id);
-      if (l.el && currentId === id) l.el.querySelector('.bubble').innerHTML = renderReply(full);
+      if (l.el && currentId === id) {
+        l.el.querySelector('.bubble').innerHTML = renderReply(full);
+        l.el.ariaBusy = null;
+      }
       onStatus(id, pending.has(id) ? 'idle' : 'done');
     } catch (err) {
       if (live.get(id) !== l) return;
@@ -305,6 +317,7 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
     const message = els.input.value;
     if (!message.trim()) return;
     if (!currentId) onSelect(BRIEFING_AGENT);
+    else if (account) onView(''); // ditulis di samping laporan, dijawab di percakapan
     submit(message);
   });
   els.input.addEventListener('input', () => {
@@ -317,6 +330,20 @@ export function createPanel({ onSelect, onView, onClose, onStatus, onNeedCode, c
       els.form.requestSubmit();
     }
   });
+  // Animasi masuk hanya sekali: tanpa ini, elemen yang sama bergerak lagi setiap kali tabnya dibuka.
+  for (const type of ['animationend', 'animationcancel']) els.messages.addEventListener(type, (e) => e.target.classList.remove('new'));
+  // Seluruh permukaan kolom pesan menerima klik, bukan hanya baris teksnya.
+  els.form.addEventListener('pointerdown', (e) => {
+    if (e.target !== els.form) return;
+    e.preventDefault();
+    els.input.focus({ preventScroll: true });
+  });
+  // Isi panel bergulir di belakang kolom pesan; ruang bawahnya mengikuti tinggi kolom itu.
+  new ResizeObserver(() => {
+    const near = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
+    $('panel').style.setProperty('--composer', `${els.form.offsetHeight}px`);
+    if (near) scrollDown(true);
+  }).observe(els.form);
   els.close.addEventListener('click', () => onClose());
   els.viewChat.addEventListener('click', () => onView(''));
   els.viewReport.addEventListener('click', () => onView(views[currentId].first));

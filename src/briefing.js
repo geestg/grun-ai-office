@@ -1,5 +1,6 @@
 import { getCode, getHistory } from './chat.js';
 import { dateLabel } from './report.js';
+import { icon } from './icons.js';
 
 // Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, pesan percakapan,
 // papan 3D, dan Morning Board di sini hanya menampilkan versi itu.
@@ -9,6 +10,8 @@ export const BOARD_VIEW = 'morning-board';
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
 const POLL_MS = 5 * 60_000; // versi baru dari pemuatan VHP berikutnya, tanpa membaca ulang sumber
 const READING_MS = 3200; // waktu membaca bubble sebelum percakapan terbuka sendiri
+// Panel yang sudah ada untuk tiap temuan. Temuan tanpa panel cukup dengan rinciannya.
+const LINKS = { penjualan: 'Buka Sales Production', yielding: 'Buka Paritas Tarif', sosial: 'Buka LinkedIn', tamu: 'Buka Operations' };
 const $ = (id) => document.getElementById(id);
 const store = {
   get() { try { return localStorage.getItem(KEY_SEEN) || ''; } catch { return ''; } },
@@ -77,40 +80,67 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
   const update = $('board-update');
   let current = 0;
 
-  function item(briefing, entry) {
+  const table = ({ head, rows }) => el('table', {},
+    el('thead', {}, el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent })))),
+    el('tbody', {}, ...rows.map(([first, ...cells]) => el('tr', {},
+      el('th', { scope: 'row', textContent: first }), ...cells.map((textContent) => el('td', { textContent }))))));
+
+  function details(briefing, entry) {
     const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
     const span = entry.period_start === entry.period_end
       ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`;
-    const link = el('button', { type: 'button', className: 'retry', textContent: 'Buka rincian' });
-    link.addEventListener('click', () => onLink(entry, briefing));
-    const card = el('section', { className: 'board-item' },
-      el('h3', { textContent: entry.title }),
-      el('p', { textContent: entry.finding }),
-      ...(entry.action ? [el('p', { className: 'action', textContent: entry.action })] : []),
+    const link = LINKS[entry.topic] && el('button', { type: 'button', className: 'link', textContent: LINKS[entry.topic] });
+    if (link) link.addEventListener('click', () => onLink(entry, briefing));
+    return el('div', { className: 'board-detail' },
+      el('p', { textContent: [entry.finding, entry.action].filter(Boolean).join(' ') }),
       ...(entry.owner ? [el('p', { textContent: `Pemilik: ${entry.owner}` })] : []),
-      el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])),
-      el('p', { className: 'note', textContent: `${entry.property} · data ${entry.basis} ${span}` }),
-      el('p', { className: 'note', textContent: `${entry.source}, ${time} · ${entry.completeness}${entry.snapshot_version ? ` · snapshot v${entry.snapshot_version}` : ''}` }),
-      ...(entry.stale_days ? [el('p', { className: 'stale', textContent: `Data usang ${entry.stale_days} hari` })] : []),
-      ...(entry.note ? [el('p', { className: 'note', textContent: entry.note })] : []),
-      link);
+      ...(entry.figures.length ? [el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))] : []),
+      ...(entry.table ? [table(entry.table)] : []),
+      el('p', { className: 'note', textContent: [
+        `${entry.property}, data ${entry.basis} ${span}.`,
+        `${entry.source}, ${time}, ${entry.completeness}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}.`,
+        entry.stale_days ? `Data usang ${entry.stale_days} hari.` : '', entry.note,
+      ].filter(Boolean).join(' ') }),
+      ...(link ? [link] : []));
+  }
+
+  // Satu temuan: angka utama, satu konteks, dan rincian yang tertutup. Versi dari build lama belum
+  // punya angka utama, jadi kalimat pendeknya dipakai.
+  function item(briefing, entry, main = false) {
+    const name = el(main ? 'h2' : 'h3', { textContent: entry.title });
+    const figure = entry.lead && el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit }));
+    const context = el('p', { className: 'context', textContent: entry.lead ? entry.context : entry.headline });
+    const more = el('i', { innerHTML: icon('chevron-down') });
+    const summary = main
+      ? el('summary', {}, 'Rincian', more)
+      : el('summary', {}, el('div', {}, name, ...(figure ? [figure] : []), context), more);
+    const card = el('section', { className: main ? 'board-main' : 'board-item' },
+      ...(main ? [name, ...(figure ? [figure] : []), context] : []),
+      el('details', {}, summary, details(briefing, entry)));
     card.dataset.topic = entry.topic;
     return card;
   }
 
+  const group = (title, ...children) => (children.length ? [el('h2', { className: 'group-title', textContent: title }), ...children] : []);
+  const more = (title, ...children) => el('details', { className: 'board-more' },
+    el('summary', {}, title, el('i', { innerHTML: icon('chevron-down') })), el('div', { className: 'board-detail' }, ...children));
+
   function fill(briefing) {
-    const active = briefing.items.filter((entry) => entry.weight > 0);
+    const [main, ...rest] = briefing.items.filter((entry) => entry.weight > 0);
     const watched = briefing.items.filter((entry) => entry.weight <= 0);
+    const alert = briefing.refresh_failed ? 'Sebagian sumber gagal dibaca. Angka terakhir dipertahankan.'
+      : briefing.source_alert ? 'Pemuatan VHP berikutnya terlambat.' : '';
     board.dataset.id = briefing.id;
     board.replaceChildren(
-      el('p', { textContent: `Briefing ${dateLabel(briefing.date)}` }),
-      ...(briefing.synthetic ? [el('p', { className: 'stale', textContent: 'Simulasi dengan data contoh, bukan hasil live' })] : []),
-      ...(active.length ? active.map((entry) => item(briefing, entry)) : [el('p', { textContent: briefing.headline })]),
-      ...(watched.length ? [el('h2', { textContent: 'Dipantau, tanpa tindakan' }), ...watched.map((entry) => item(briefing, entry))] : []),
-      el('h2', { textContent: 'Data belum tersedia' }),
-      el('dl', { className: 'gaps' }, ...briefing.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])),
-      el('p', { className: 'note', textContent: `Versi ${briefing.id}` }),
-      el('p', { className: briefing.source_alert ? 'stale' : 'note', textContent: briefing.source_check }),
+      el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }),
+        ...(briefing.synthetic ? [' · data contoh'] : [])),
+      ...(alert ? [el('p', { className: 'stale', textContent: alert })] : []),
+      main ? item(briefing, main, true) : el('p', { textContent: briefing.headline }),
+      ...group('Prioritas berikutnya', ...rest.map((entry) => item(briefing, entry))),
+      ...group('Dipantau', ...watched.map((entry) => item(briefing, entry))),
+      el('div', { className: 'board-foot' },
+        ...(briefing.gaps.length ? [more('Data belum tersedia', el('dl', { className: 'gaps' }, ...briefing.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])))] : []),
+        more('Sumber dan versi', el('p', { className: 'note', textContent: `${briefing.source_check} Versi ${briefing.id}.` }))),
     );
     board.hidden = false;
     status.textContent = '';
