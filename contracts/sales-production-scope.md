@@ -67,7 +67,7 @@ Polanya konsisten dengan tiga pemuatan sehari, sekitar 07:57, 12:57, dan 18:57 W
 Pemilik proyek memeriksa dua laporan di browser VHP pada 30 Desember 2026. Angkanya disimpan lokal di Asus, bukan di repo. Room Production tidak masuk aplikasi; Daily Forecast tampil di preview sebagai pembanding.
 
 - **Room Production, 29 Desember:** satu hari inap, berisi kolom Room dan room revenue. Properti, filter, dan arti kolom Room belum dicatat.
-- **Daily Forecast of Room Occupancy, dibaca 30 Desember:** GRÜN Uluwatu – Kuta-Bali, mulai 30 Desember 2026, tabelnya sampai 12 Januari 2027. Baru malam 30 Desember yang dicatat. Available Rooms adalah kamar aktif dikurangi terisi, dan OOO dikurangkan setelahnya, jadi kamar aktif masih memuat OOO. Hasil akhirnya negatif satu kamar; penyebabnya belum diketahui. Angka ini tidak menetapkan kapasitas jual.
+- **Daily Forecast of Room Occupancy, dibaca 30 Desember:** GRÜN Uluwatu – Kuta-Bali, mulai 30 Desember 2026, tabelnya sampai 12 Januari 2027. Pembacaan ulang pada hari yang sama mencatat ke-14 malamnya dan menggantikan catatan awal yang hanya memuat 30 Desember. Available Rooms adalah kamar aktif dikurangi terisi, dan OOO dikurangkan setelahnya, jadi kamar aktif masih memuat OOO. Semua baris lolos pemeriksaan kolom. Angka ini tidak menetapkan kapasitas jual.
 
 Keduanya memakai basis dan tanggal yang berbeda dari Pick Up 22 Desember, jadi tidak mengoreksi maupun membuktikan angka Pick Up. Keduanya baru dapat dicocokkan setelah view tanggal inap tersedia.
 
