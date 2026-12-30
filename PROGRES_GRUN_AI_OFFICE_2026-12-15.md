@@ -139,3 +139,15 @@ Bagian ini menggantikan status `:43112` dan jumlah tes pada handoff 14.55 WITA. 
 - **Briefing:** `2026-12-30.7` sama di `:43102` dan `:43112`. Proses pengikut menyalin versi baru setiap menit dan hanya membaca penyimpanan `:43102`.
 - **Restart host:** Windows dimulai ulang pukul 16:25 WITA. `:3101` dan timer pulih sendiri. `:43102` dan `:43112` tidak, jadi `:43102` dijalankan lagi dengan `--restart` pada rilis yang sama, `0d98940`.
 - **Timer 19:05 WITA:** belum jatuh tempo saat catatan ini dibuat. Run terakhir pukul 13:05 WITA berhasil.
+
+## Kantor tanpa label dan halaman Koordinator bertab · 30 Desember 2026, 17.33 WITA
+
+Bagian ini menggantikan tampilan dashboard pada catatan 16.50 WITA. `:43112` menjalankan `821e131`. Commit ini masih lokal.
+
+- **Kantor:** papan nama di lantai serta label dan titik di atas karakter dihapus. Nama tampil saat karakter diarahkan kursor atau mendapat fokus keyboard, dan ada di menu Tim. Bubble aktivitas kini menyebut nama agennya.
+- **Halaman Koordinator:** Ringkasan, Hasil Agen, dan Arsip. Ringkasan menempatkan Morning Board di samping laporan terbaru. Analisis, tabel, dan grafik dibuka lewat **Baca laporan**.
+- **Arsip:** semua versi, lima baris per halaman. Batas 200 entri di server dihapus supaya versi lama tidak hilang dari daftar. Versi briefing tetap disimpan 14 hari.
+- **Perbaikan:** detail laporan melebar melewati layar 390 px.
+- **Tes:** 125 tes Rust, 67 tes Node, dan E2E penuh berurutan 14 dari 14 pada kode yang di-commit.
+- **Uji live, zoom 100%:** pada 1366×768 laporan terbaru berakhir di piksel 616 dari 768, tanpa menggulir. Arsip memuat 18 versi dalam empat halaman dan versi tertua `2026-12-30.1` terbuka. PDF dan HTML terunduh. Pada 390×844 tidak ada yang melebar.
+- **Pembaruan otomatis:** halaman memeriksa hasil baru setiap 60 detik. Satu dari enam pengukuran tidak mencatat pemeriksaan itu dalam 64 detik; penyebabnya belum diketahui dan tidak terulang.
