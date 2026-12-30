@@ -271,8 +271,12 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
   assert.match(first.headline, /^Pick Up terakhir tersedia untuk 22 Desember( 2026)?: 17 room nights\. Data hari ini belum tersedia\.$/);
   assert.equal(sales.headline, first.headline);
   // Pesannya hanya memuat temuan utama; papan memuat satu angka dan konteksnya tanpa mengulang angka itu.
-  assert.equal(first.text.split('\n\n').length, 2);
-  assert.ok(first.text.endsWith(`\n\n${first.headline}`) && first.text.length < 220, first.text);
+  // Prioritas B2B menyusul dengan tindakannya, tanpa menunggu ditanya.
+  const b2b = first.items.find((item) => item.topic === 'b2b');
+  assert.deepEqual(first.text.split('\n\n').slice(1), [first.headline, `${b2b.headline} ${b2b.action}`], first.text);
+  assert.deepEqual([b2b.source, b2b.owner, b2b.lead.value, b2b.weight, b2b.table.rows.length], ['Fixture sintetis', 'Rani', '2', 92, 5]);
+  assert.match(b2b.action, /^Balas hari ini\. Langkah tercatat: /);
+  assert.equal('b2b' in first, false, 'catatan CRM lengkap tidak dikirim ke browser');
   assert.deepEqual(sales.lead, { value: '17', unit: 'room nights' });
   assert.match(sales.context, /^5 booking · data 22 Des( 2026)? · parsial$/);
   assert.deepEqual(sales.table.rows.map((row) => row.slice(0, 3)), [['OTA', '15', 'Rp2.160.000'], ['RSV BY WHATSAPP', '2', 'Rp350.455']]);
@@ -323,6 +327,48 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
   assert.match((await chat('Buat email dari angka ini: Rp2.510.455')).at(-1).error, /belum disetujui/);
   assert.equal(calls.length, 2);
   assert.deepEqual((await readdir(resolve(directory, 'briefings'))).filter((name) => name.endsWith('.json')), [`${first.id}.json`]);
+});
+
+test('Pipeline B2B dijawab dari versi briefing, dan nama klien tidak sampai ke Luna', async (t) => {
+  const { base, headers, calls, ask } = await mocks(t, '');
+  const { id } = await (await fetch(`${base}/api/office/briefing`, { headers })).json();
+  const chat = async (content) => {
+    const response = await fetch(`${base}/api/chat`, { method: 'POST', headers, body: JSON.stringify({ agentId: 'coordinator', briefing: id, messages: [{ role: 'user', content }] }) });
+    const events = (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+    return { text: events.map((event) => event.t ?? '').join(''), last: events.at(-1) };
+  };
+  for (const [question, expected] of [
+    ['Prospek mana yang perlu follow-up?', /Contoh Retret Pagi\*\*: Balas hari ini[\s\S]*Contoh Pernikahan Senja\*\*: Balas hari ini[\s\S]*Contoh Retret Yoga\*\*: Hubungi lagi/],
+    ['Siapa penanggung jawab prospek B2B?', /\| Bayu \| 2 \| 2 \| Rp235\.000\.000 \|[\s\S]*\| belum tercatat \| 1 \| 1 \|/],
+    ['Tenggat B2B apa yang dekat?', /Contoh Retret Pagi[\s\S]*Contoh Grup Kantor[\s\S]*3 peluang terbuka belum punya tenggat tertulis/],
+    ['Peluang penjualan terbesar?', /Contoh Pernikahan Senja[\s\S]*Rp240\.000\.000[\s\S]*Contoh Makan Malam\*\*[^\n]*Potensi belum tercatat/],
+    ['Bagaimana status Contoh Pernikahan Senja?', /- Pemilik: belum tercatat[\s\S]*Tetapkan pemilik dan tenggat\./],
+  ]) {
+    const { text } = await chat(question);
+    assert.ok(text.startsWith('Mengacu briefing') && text.includes(`versi ${id}. Data contoh, bukan hasil live.`), text);
+    assert.match(text, expected, question);
+    assert.match(text, /data Sales CRM ke Luna belum disetujui\.$/);
+  }
+  // Tanpa briefing, Koordinator meneruskan ke pemilik sumbernya.
+  const direct = await ask('coordinator', 'Prospek B2B mana yang perlu follow-up?');
+  assert.match(direct.text, /Contoh Retret Pagi/);
+  assert.ok(direct.events.some((event) => event.task?.agentId === 'revenue-yield' && event.task.parentTaskId));
+  assert.match((await chat('Buat email untuk Contoh Pernikahan Senja')).last.error, /memuat hasil [^.]*Sales CRM[^.]* yang belum disetujui/);
+  assert.equal(calls.length, 0);
+  const approved = await mocks(t, 'sales-crm');
+  approved.state.replies = ['Ada 5 peluang terbuka.'];
+  assert.match((await approved.ask('revenue-yield', 'Bagaimana pipeline B2B?')).text, /Ada 5 peluang terbuka\.$/);
+  assert.equal(approved.calls.length, 1);
+});
+
+test('Mode nyata tanpa izin CRM menyebut sebabnya dan tidak memakai fixture', async (t) => {
+  const { ask, base, headers } = await office(t, {});
+  const briefing = await (await fetch(`${base}/api/office/briefing`, { headers })).json();
+  assert.equal(briefing.items.some((item) => item.topic === 'b2b'), false);
+  assert.match(briefing.gaps.find((gap) => gap.title === 'Prioritas B2B').reason, /belum diizinkan/);
+  const { text } = await ask('coordinator', 'Prospek B2B mana yang perlu follow-up?');
+  assert.match(text, /data belum tersedia\. Sales CRM di Google Sheets belum diizinkan/);
+  assert.doesNotMatch(JSON.stringify(briefing) + text, /Contoh/);
 });
 
 test('Job briefing: diulang tanpa duplikasi, koreksi menjadi versi baru, kegagalan mempertahankan snapshot', async (t) => {

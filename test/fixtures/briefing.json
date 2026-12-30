@@ -5,7 +5,7 @@
   "created_at": "2026-12-30T08:00:00+08:00",
   "synthetic": true,
   "headline": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
-  "text": "Briefing 30 Desember 2026 · data contoh\n\nPick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
+  "text": "Briefing 30 Desember 2026 · data contoh\n\nPick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.\n\n2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027. Balas hari ini. Langkah tercatat: Kirim revisi penawaran sebelum 1 Jan 2027.",
   "items": [
     {
       "topic": "penjualan",
@@ -79,6 +79,97 @@
       ],
       "weight": 95,
       "snapshot_version": 1
+    },
+    {
+      "topic": "b2b",
+      "title": "Prioritas B2B",
+      "lead": {
+        "value": "2",
+        "unit": "kontak menunggu tindakan kita"
+      },
+      "context": "Contoh Retret Pagi · menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027",
+      "table": {
+        "head": [
+          "Kontak",
+          "Tindakan"
+        ],
+        "rows": [
+          [
+            "Contoh Retret Pagi",
+            "Balas hari ini. Menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027. Potensi Rp120.000.000, pemilik Rani."
+          ],
+          [
+            "Contoh Pernikahan Senja",
+            "Balas hari ini. Menunggu kita 9 hari, tiba 19 Mei 2027. Potensi Rp240.000.000, pemilik belum tercatat."
+          ],
+          [
+            "Contoh Grup Kantor",
+            "Minta kepastian. Tahap Tentative, tenggat 4 Jan 2027, tiba 13 Feb 2027. Potensi Rp85.000.000, pemilik Bayu."
+          ],
+          [
+            "Contoh Agen Utara",
+            "Minta kepastian. Tahap Waiting signature. Potensi belum tercatat, pemilik belum tercatat."
+          ],
+          [
+            "Contoh Retret Yoga",
+            "Hubungi lagi. Diam 21 hari, tiba 30 Mar 2027. Potensi Rp150.000.000, pemilik Bayu."
+          ]
+        ]
+      },
+      "headline": "2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027.",
+      "finding": "2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027.",
+      "action": "Balas hari ini. Langkah tercatat: Kirim revisi penawaran sebelum 1 Jan 2027.",
+      "owner": "Rani",
+      "property": "GRÜN Canggu, GRÜN Uluwatu",
+      "basis": "tindak lanjut",
+      "period_start": "2026-12-30",
+      "period_end": "2026-12-30",
+      "source": "Fixture sintetis",
+      "time_label": "diubah",
+      "source_time": "30 Desember 2026 07:00 WITA",
+      "completeness": "sesuai isian CRM",
+      "stale_days": null,
+      "figures": [
+        {
+          "label": "Menunggu balasan kita atau jatuh tempo",
+          "value": "2"
+        },
+        {
+          "label": "Perlu ditutup",
+          "value": "2"
+        },
+        {
+          "label": "Diam 14 hari atau lebih",
+          "value": "1"
+        },
+        {
+          "label": "Peluang terbuka",
+          "value": "5"
+        },
+        {
+          "label": "Potensi terbuka yang tercatat",
+          "value": "Rp595.000.000"
+        },
+        {
+          "label": "Peluang tanpa nilai",
+          "value": "1"
+        },
+        {
+          "label": "Peluang tanpa pemilik",
+          "value": "1"
+        },
+        {
+          "label": "Peluang tanpa tenggat",
+          "value": "3"
+        }
+      ],
+      "note": null,
+      "link": "",
+      "sources": [
+        "sales-crm"
+      ],
+      "weight": 92,
+      "snapshot_version": null
     },
     {
       "topic": "yielding",
@@ -269,11 +360,6 @@
     {
       "title": "Room Production",
       "reason": "Perlu kamar terjual dan revenue per malam inap yang sudah lewat. View yang diizinkan hanya memuat tanggal booking.",
-      "failed": null
-    },
-    {
-      "title": "Prioritas B2B",
-      "reason": "Sales CRM belum terhubung.",
       "failed": null
     }
   ],

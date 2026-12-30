@@ -34,6 +34,8 @@ LUNA_ENV = CONFIG / "luna.env"
 OFFICE_CODES = SERVICE / "fixture-runtime-4eb331b/office-codes.json"
 HOTELS = SERVICE / "google-hotels-2026-12-22"
 FORECAST = SERVICE / "vhp-forecast.json"
+# Berisi GRUN_SALES_CRM_SHEET=<id> setelah pemilik CRM menyetujui pembacaannya.
+CRM_ENV = CONFIG / "sales-crm.env"
 WINDSOR_ENV = HOME / "src/grun-ai-office/.env"
 
 
@@ -70,6 +72,7 @@ def environment():
     if FORECAST.exists():
         env["GRUN_VHP_FORECAST"] = str(FORECAST)
     env.update(private_env(WINDSOR_ENV, {"WINDSOR_API_KEY"}))
+    env.update(private_env(CRM_ENV, {"GRUN_SALES_CRM_SHEET"}))
     env.update(private_env(LUNA_ENV, {"GRUN_RUST_OPENAI_API_KEY", "GRUN_LUNA_APPROVED_SOURCES"}))
     return env
 

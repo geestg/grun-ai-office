@@ -54,7 +54,25 @@ impl Drive<'_> {
         body: Option<(&str, &[u8])>,
         token: Option<&str>,
     ) -> Result<Response> {
+        Self::send(method, url, body, token, false)
+    }
+
+    /// Unduhan yang dialihkan Google ke host lain. curl tidak meneruskan token ke host itu.
+    pub fn download(&self, url: &str) -> Result<Response> {
+        Self::send("GET", url, None, Some(self.token), true)
+    }
+
+    fn send(
+        method: &str,
+        url: &str,
+        body: Option<(&str, &[u8])>,
+        token: Option<&str>,
+        follow: bool,
+    ) -> Result<Response> {
         let mut command = Command::new("curl");
+        if follow {
+            command.args(["--disable", "--location", "--max-redirs", "2", "--proto-redir", "=https"]);
+        }
         command
             .args([
                 "--disable",

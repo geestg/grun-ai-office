@@ -3,6 +3,7 @@
 //! pada tanggal itu, atau oleh `--briefing-daily` yang memeriksa ulang sumber dan aman dijalankan berulang.
 
 use crate::{
+    b2b::{self, Pipeline, Question, Reason},
     consent::Source,
     coordinator_report::ReportQuestion,
     google_hotels,
@@ -35,7 +36,7 @@ const SOCIAL_SIGNAL: f64 = 20.0;
 const RETRY_MINUTES: i64 = 2;
 const KEEP_DAYS: u64 = 14;
 /// Naik bila cara menyusun briefing berubah, supaya versi hari ini dari build lama disusun ulang.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
     "Oktober", "November", "Desember",
@@ -48,6 +49,7 @@ pub enum Topic {
     Yielding,
     Inap,
     Tamu,
+    B2b,
     Sosial,
 }
 
@@ -156,6 +158,9 @@ pub struct Stored {
     /// Laporan Sales Production lengkap dari pembacaan yang sama, untuk chat.
     #[serde(default)]
     pub sales_text: Option<String>,
+    /// Catatan CRM dari pembacaan yang sama, untuk chat. Tidak dikirim ke browser.
+    #[serde(default)]
+    b2b: Option<Pipeline>,
     #[serde(default)]
     pub format: u32,
     pub checked_at: DateTime<FixedOffset>,
@@ -196,6 +201,7 @@ pub struct Collected {
     sales: Option<Value>,
     sales_text: Option<String>,
     linkedin: Option<Value>,
+    b2b: Option<Pipeline>,
     pick_up: Option<Checked>,
 }
 
@@ -208,12 +214,12 @@ fn day_near(date: NaiveDate, briefing: NaiveDate) -> String {
     }
 }
 
-fn day(date: NaiveDate) -> String {
+pub(crate) fn day(date: NaiveDate) -> String {
     format!("{} {} {}", date.day(), MONTHS[date.month0() as usize], date.year())
 }
 
 /// "22 Des", dengan tahun hanya bila berbeda dari tanggal briefing.
-fn short_day(date: NaiveDate, briefing: NaiveDate) -> String {
+pub(crate) fn short_day(date: NaiveDate, briefing: NaiveDate) -> String {
     let year = if date.year() == briefing.year() { String::new() } else { format!(" {}", date.year()) };
     format!("{} {}{year}", date.day(), &MONTHS[date.month0() as usize][..3])
 }
@@ -228,7 +234,7 @@ fn moment(at: DateTime<FixedOffset>) -> String {
 }
 
 /// Pemisah ribuan titik dan desimal koma, sama dengan tampilan panel.
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     let tenths = (value * 10.0).round() as u64;
     let (whole, fraction) = (tenths / 10, tenths % 10);
     let digits = whole.to_string();
@@ -245,7 +251,7 @@ fn number(value: f64) -> String {
     out
 }
 
-fn rupiah(value: f64) -> String {
+pub(crate) fn rupiah(value: f64) -> String {
     format!("Rp{}", number(value.round()))
 }
 
@@ -297,16 +303,18 @@ impl Collected {
     /// Membaca sumber yang diizinkan. Panggil dari thread blocking.
     pub fn read(sources: &Sources, snapshots: &Snapshots, date: NaiveDate, now: DateTime<FixedOffset>) -> Self {
         let mut found = Self { synthetic: hermes::fixture_enabled(), ..Self::default() };
-        // Penjualan dan LinkedIn sama-sama menunggu jaringan, jadi dibaca bersamaan.
+        // Penjualan, LinkedIn, dan CRM sama-sama menunggu jaringan, jadi dibaca bersamaan.
         let mut social = Self { synthetic: found.synthetic, ..Self::default() };
-        std::thread::scope(|scope| {
+        let pipeline = std::thread::scope(|scope| {
+            let pipeline = scope.spawn(|| sources.pipeline(date));
             scope.spawn(|| social.social(now));
             found.sales(sources, snapshots, date, now);
+            pipeline.join().expect("pembaca Sales CRM")
         });
         found.prices(sources, date);
         found.nights(sources, date);
         found.guests(date);
-        found.gaps.push(gap("Prioritas B2B", "Sales CRM belum terhubung dan belum punya izin baca."));
+        found.b2b(pipeline, date);
         found.items.append(&mut social.items);
         found.gaps.append(&mut social.gaps);
         found.linkedin = social.linkedin;
@@ -468,6 +476,21 @@ impl Collected {
         }
     }
 
+    fn b2b(&mut self, pipeline: Option<Result<Pipeline>>, date: NaiveDate) {
+        const TITLE: &str = "Prioritas B2B";
+        match pipeline {
+            Some(Ok(pipeline)) => {
+                self.items.push(b2b_item(&pipeline, date));
+                self.b2b = Some(pipeline);
+            }
+            Some(Err(error)) => {
+                eprintln!("Sales CRM: {error:#}");
+                self.gaps.push(failure(TITLE, "Sales CRM", Topic::B2b));
+            }
+            None => self.gaps.push(gap(TITLE, b2b::UNAVAILABLE)),
+        }
+    }
+
     fn guests(&mut self, date: NaiveDate) {
         const TITLE: &str = "Guest Happiness";
         let item = hermes::fixture_enabled()
@@ -516,7 +539,7 @@ impl Collected {
 
     /// Temuan yang kali ini gagal dibaca memakai hasil versi hari ini yang sudah ada.
     fn carry(&mut self, current: &Stored) {
-        for topic in [Topic::Penjualan, Topic::Sosial] {
+        for topic in [Topic::Penjualan, Topic::B2b, Topic::Sosial] {
             let broken = self.gaps.iter().any(|gap| gap.failed == Some(topic));
             let known = current.briefing.gaps.iter().any(|gap| gap.failed == Some(topic));
             let Some(item) = current.briefing.items.iter().find(|item| item.topic == topic) else {
@@ -534,6 +557,7 @@ impl Collected {
                     self.sales.clone_from(&current.sales);
                     self.sales_text.clone_from(&current.sales_text);
                 }
+                Topic::B2b => self.b2b.clone_from(&current.b2b),
                 _ => self.linkedin.clone_from(&current.linkedin),
             }
         }
@@ -569,6 +593,7 @@ impl Collected {
             sales: self.sales,
             linkedin: self.linkedin,
             sales_text: self.sales_text,
+            b2b: self.b2b,
             format: FORMAT,
             checked_at: now,
             refresh_failed: false,
@@ -669,6 +694,58 @@ fn nights_item(report: &OnTheBooks, date: NaiveDate) -> Item {
         sources: vec![Source::Vhp],
         // Tanpa laju tahun lalu atau anggaran, angka ini dipantau dan bukan prioritas.
         weight: 0,
+    }
+}
+
+/// Satu orang yang harus dihubungi lebih dulu, alasannya, dan tindakannya.
+fn b2b_item(pipeline: &Pipeline, date: NaiveDate) -> Item {
+    let found = pipeline.priorities(date);
+    let stale_days = pipeline.stale_days(date);
+    let waiting = pipeline.count(date, &[Reason::Overdue, Reason::Reply]);
+    let (count, unit) = if waiting > 0 { (waiting, "menunggu tindakan kita") } else { (found.len(), "perlu ditindaklanjuti") };
+    let figures = pipeline.figures(date);
+    let open = figures.iter().find(|figure| figure.0 == "Peluang terbuka").map(|figure| figure.1.clone()).unwrap_or_default();
+    let (headline, context, weight) = match found.first() {
+        Some((deal, reason)) => (
+            format!("{count} kontak B2B {unit}. Paling dulu {}: {}.", deal.name, deal.why(*reason, date)),
+            format!("{} · {}", deal.name, deal.why(*reason, date)),
+            match reason {
+                Reason::Reply | Reason::Overdue if deal.soon(date) => 92,
+                Reason::Reply | Reason::Overdue => 78,
+                _ => 60,
+            } - if stale_days.is_some() { 15 } else { 0 },
+        ),
+        None => (format!("Tidak ada tindak lanjut B2B yang mendesak dari {open} peluang terbuka."), format!("{open} peluang terbuka"), 0),
+    };
+    let stale = stale_days.map_or_else(String::new, |_| format!(" CRM terakhir diubah {}.", day_near(pipeline.modified.date_naive(), date)));
+    Item {
+        topic: Topic::B2b,
+        title: "Prioritas B2B".into(),
+        lead: lead(count.to_string(), format!("kontak {unit}")),
+        context,
+        table: Table::new(
+            ["Kontak", "Tindakan"],
+            found.iter().take(5).map(|(deal, reason)| [deal.name.clone(), deal.cell(*reason, date)]),
+        ),
+        finding: format!("{headline}{stale}"),
+        headline: format!("{headline}{stale}"),
+        action: found.first().map(|(deal, reason)| deal.action(*reason)),
+        owner: found.first().and_then(|(deal, _)| deal.owner.clone()),
+        property: pipeline.properties(),
+        basis: "tindak lanjut".into(),
+        period_start: date,
+        period_end: date,
+        source: pipeline.source.clone(),
+        time_label: "diubah".into(),
+        source_time: Some(moment(pipeline.modified)),
+        snapshot_version: None,
+        completeness: if pipeline.unread == 0 { "sesuai isian CRM" } else { "parsial" }.into(),
+        stale_days,
+        figures: figures.into_iter().map(|(label, value)| figure(label, value)).collect(),
+        note: pipeline.note(),
+        link: String::new(),
+        sources: vec![Source::SalesCrm],
+        weight,
     }
 }
 
@@ -874,12 +951,17 @@ fn social_item(snapshot: &Value, previous: Option<&Value>, week: DateRange) -> O
 }
 
 impl Briefing {
-    /// Pesan pendek: satu temuan utama. Sisanya dibuka di Morning Board dari versi yang sama.
+    /// Pesan pendek: satu temuan utama, lalu prioritas B2B dengan tindakannya. Sisanya di Morning Board.
     fn message(&self) -> String {
         let label = if self.synthetic { " · data contoh" } else { "" };
         // Koreksi pada hari yang sama tetap dapat dibedakan di riwayat.
         let updated = if self.revision > 1 { format!(" · diperbarui {}", self.created_at.with_timezone(&WITA).format("%H:%M WITA")) } else { String::new() };
         let mut out = format!("Briefing {}{label}{updated}\n\n{}", day(self.date), self.headline);
+        if let Some(item) = self.items.iter().find(|item| item.topic == Topic::B2b && item.weight > 0) {
+            // Bila B2B yang utama, kalimatnya sudah menjadi pembuka.
+            let finding = if item.headline == self.headline { String::new() } else { format!("{} ", item.headline) };
+            write!(out, "\n\n{finding}{}", item.action.as_deref().unwrap_or_default()).unwrap();
+        }
         let broken: Vec<_> = self.gaps.iter().filter(|gap| gap.failed.is_some()).map(|gap| gap.title.as_str()).collect();
         if !broken.is_empty() && !self.items.iter().any(|item| item.weight > 0) {
             write!(out, "\n\nGagal dibaca, akan dicoba lagi: {}.", broken.join(", ")).unwrap();
@@ -946,6 +1028,7 @@ impl Briefing {
                 Topic::Yielding => &["harga", "undercut", "paritas", "parity", "penawaran"],
                 Topic::Inap => &["otb", "books"],
                 Topic::Tamu => &["tamu", "guest", "happiness", "unhappy", "insiden"],
+                Topic::B2b => &["b2b", "crm", "pipeline"],
                 Topic::Sosial => &["linkedin", "tayangan"],
             })
         };
@@ -1172,6 +1255,7 @@ impl Briefings {
                 current.checked_at = now;
                 current.refresh_failed = refresh_failed;
                 current.pick_up = found.pick_up;
+                current.b2b = found.b2b;
                 self.save(&current)?;
                 *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
                 return Ok(current);
@@ -1243,9 +1327,21 @@ impl Stored {
         ))
     }
 
+    /// Pertanyaan pipeline atau nama klien, dijawab dari catatan CRM versi ini.
+    pub fn b2b_answer(&self, request: &str) -> Option<(String, Vec<Source>)> {
+        let pipeline = self.b2b.as_ref()?;
+        let question = Question::parse(request).or_else(|| Question::about(request, pipeline))?;
+        let label = if self.briefing.synthetic { " Data contoh, bukan hasil live." } else { "" };
+        Some((
+            format!("Mengacu briefing {}, versi {}.{label}\n\n{}", day(self.briefing.date), self.briefing.id, pipeline.answer(&question, self.briefing.date)),
+            vec![Source::SalesCrm],
+        ))
+    }
+
     /// Kalimat briefing. Potongannya di pesan pengguna diperlakukan sebagai data sumber.
     pub fn phrases(&self) -> Vec<String> {
-        let mut phrases = Vec::new();
+        // Nama klien dan agen ikut dijaga, karena CRM memuat data pihak lain.
+        let mut phrases: Vec<_> = self.b2b.iter().flat_map(|pipeline| &pipeline.deals).map(|deal| deal.name.clone()).collect();
         for item in &self.briefing.items {
             phrases.push(item.headline.clone());
             // Kalimat tanpa angka, misalnya "Data hari ini belum tersedia", boleh ditulis siapa saja.

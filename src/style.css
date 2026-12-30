@@ -309,10 +309,13 @@ summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); 
 @keyframes reveal { from { opacity: 0; translate: 0 -4px; } }
 .board-detail .note { margin-top: 12px; color: var(--ink-soft); font-size: 12px; }
 .board-detail .totals { gap: 6px 16px; font-size: 13px; }
-.board-detail .totals dd { font-weight: 600; text-align: right; }
+.board-detail .totals dd { font-weight: 600; text-align: right; white-space: nowrap; }
 .board-detail table { font-size: 13px; }
 .board-detail :is(td, th) + * { padding-left: 12px; }
 .board-detail td { white-space: nowrap; }
+[data-topic=b2b] td { white-space: normal; }
+[data-topic=b2b] .board-detail :is(td, thead th) { text-align: left; }
+[data-topic=b2b] tbody th { width: 34%; vertical-align: top; }
 .board-detail thead th { vertical-align: bottom; }
 .board-detail thead th + th { text-align: right; }
 .board-detail .link { margin-top: 4px; }

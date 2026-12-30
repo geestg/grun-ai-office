@@ -1,4 +1,5 @@
 mod access_log;
+mod b2b;
 mod briefing;
 mod company_drive;
 mod config;
@@ -32,6 +33,7 @@ fn read_sources(config: &config::Config) -> sources::Sources {
         sales: config.sales_source.clone(),
         hotels: config.google_hotels_snapshots.clone(),
         forecast: config.vhp_forecast.clone(),
+        crm: config.sales_crm.clone(),
     }
 }
 
@@ -55,6 +57,14 @@ async fn main() -> Result<()> {
         [action] if action == "--company-drive-check" => {
             let drive = company_drive::CompanyDrive::connect(&reporting::credential_path()?)?;
             println!("{}", drive.preflight()?);
+            return Ok(());
+        }
+        // Hanya jumlah catatan, tanpa nama atau nilai.
+        [action] if action == "--sales-crm-check" => {
+            let today = chrono::Utc::now().with_timezone(&sales_production::WITA).date_naive();
+            let pipeline = read_sources(&config).pipeline(today).context(b2b::UNAVAILABLE)??;
+            println!("{} catatan terbaca, {} isian tidak terbaca, usang {} hari.",
+                pipeline.deals.len(), pipeline.unread, pipeline.stale_days(today).unwrap_or(0));
             return Ok(());
         }
         [action] if action == "--supabase-ro-refresh" => {

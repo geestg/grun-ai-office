@@ -2,6 +2,8 @@
 //! Luna hanya merangkum hasil dari sumber yang disetujui, dan ringkasannya diperiksa terhadap angka yang sama.
 
 use crate::{
+    b2b::{self, Pipeline},
+    company_drive::CompanyDrive,
     consent::Source,
     coordinator_report::ReportQuestion,
     google_hotels, parity, reporting,
@@ -22,6 +24,7 @@ use std::{
 const LINKEDIN_KEEP: Duration = Duration::from_secs(600);
 const UNAVAILABLE: &str = "data belum tersedia";
 const SOCIAL: &str = "social-media";
+const B2B: &str = "revenue-yield";
 
 pub enum Lookup {
     /// Sumber terbaca dan berisi angka.
@@ -36,6 +39,7 @@ pub struct Sources {
     pub sales: Option<Arc<SalesSource>>,
     pub hotels: Option<PathBuf>,
     pub forecast: Option<PathBuf>,
+    pub crm: Option<String>,
 }
 
 fn words(request: &str) -> Vec<String> {
@@ -82,6 +86,8 @@ pub fn owner(request: &str) -> Option<&'static str> {
         Some(SOCIAL)
     } else if asks_price(&list) {
         Some(parity::AGENT)
+    } else if b2b::Question::parse(request).is_some() {
+        Some(B2B)
     } else {
         ReportQuestion::parse(request).map(|_| reporting::DESK)
     }
@@ -94,7 +100,8 @@ impl Sources {
         let list: Vec<_> = list.iter().map(String::as_str).collect();
         match agent {
             reporting::DESK => ReportQuestion::parse(request).map(|question| self.sales(question)),
-            "revenue-yield" => Some(
+            B2B if b2b::Question::parse(request).is_some() => b2b::Question::parse(request).map(|question| self.b2b(&question)),
+            B2B => Some(
                 match ReportQuestion::parse(request).filter(ReportQuestion::scoped) {
                     Some(question) => self.sales(question),
                     None => {
@@ -145,6 +152,31 @@ impl Sources {
                 "Kotak masuk belum terhubung karena izin baca Gmail belum diberikan. Tempel isi email untuk diringkas.".into(),
             )),
             _ => None,
+        }
+    }
+
+    /// `None` berarti Sales CRM belum diizinkan. Fixture hanya dibaca dalam mode fixture.
+    pub fn pipeline(&self, today: chrono::NaiveDate) -> Option<Result<Pipeline>> {
+        if crate::hermes::fixture_enabled() {
+            return Some(Pipeline::fixture(today));
+        }
+        let id = self.crm.as_deref()?;
+        Some((|| {
+            let drive = CompanyDrive::connect(&reporting::credential_path()?)?;
+            let (modified, [events, agents]) = drive.sheet(id, [b2b::EVENTS, b2b::AGENTS])?;
+            Pipeline::read(b2b::SOURCE, modified, &events, &agents)
+        })())
+    }
+
+    fn b2b(&self, question: &b2b::Question) -> Lookup {
+        let today = Utc::now().with_timezone(&google_hotels::wita()).date_naive();
+        match self.pipeline(today) {
+            Some(Ok(pipeline)) => Lookup::Read(pipeline.answer(question, today), vec![Source::SalesCrm]),
+            Some(Err(error)) => {
+                eprintln!("Sales CRM: {error:#}");
+                Lookup::Missing("Sales CRM gagal dibaca. Coba lagi sebentar.".into())
+            }
+            None => Lookup::Missing(format!("Pipeline B2B: {UNAVAILABLE}. {}", b2b::UNAVAILABLE)),
         }
     }
 
@@ -721,6 +753,7 @@ mod tests {
             ("Berapa tayangan LinkedIn Stilt Studios 7 hari terakhir?", Some("social-media")),
             ("Bandingkan harga tampil penjual Uluwatu 30 Desember 2026", Some("rate-parity")),
             ("/harga-tampil Uluwatu 2026-12-30", Some("rate-parity")),
+            ("Prospek B2B mana yang perlu follow-up?", Some("revenue-yield")),
             ("/tim Susun pemeriksaan rank OTA", None),
             ("Susun agenda rapat minggu depan", None),
         ] {

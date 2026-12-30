@@ -13,6 +13,7 @@ pub enum Source {
     Linkedin,
     GoogleHotels,
     CompanyDrive,
+    SalesCrm,
     Operations,
 }
 
@@ -23,6 +24,7 @@ impl Source {
             Self::Linkedin => "LinkedIn via Windsor.ai",
             Self::GoogleHotels => "Google Hotels",
             Self::CompanyDrive => "dokumen perusahaan",
+            Self::SalesCrm => "Sales CRM",
             Self::Operations => "Operations",
         }
     }
@@ -71,6 +73,7 @@ impl Consent {
                 "linkedin" => Source::Linkedin,
                 "google-hotels" => Source::GoogleHotels,
                 "company-drive" => Source::CompanyDrive,
+                "sales-crm" => Source::SalesCrm,
                 "operations" => bail!(
                     "Data Operations belum dapat dikirim ke Luna. Izin dan penyaring kolomnya menunggu Issue #10."
                 ),

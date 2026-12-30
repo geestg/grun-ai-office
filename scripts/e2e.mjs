@@ -736,7 +736,7 @@ try {
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
       assert.equal(v[`intro${w}`], 1, `${w}: briefing masuk sekali dengan gerak`);
-      assert.deepEqual(v[`glance${w}`], { same: true, top: 0, seen: true, next: true, open: 0, figures: 1, topics: 'penjualan,yielding,inap,sosial', draft: 'ok', composer: true }, `${w}: viewport pertama Morning Board`);
+      assert.deepEqual(v[`glance${w}`], { same: true, top: 0, seen: true, next: true, open: 0, figures: 1, topics: 'penjualan,b2b,yielding,inap,sosial', draft: 'ok', composer: true }, `${w}: viewport pertama Morning Board`);
       assert.deepEqual(v[`moved${w}`], { draft: 'ok', arrived: 0 }, `${w}: draf bertahan, riwayat tanpa animasi`);
       assert.deepEqual([v[`busy${w}`], v[`half${w}`]], [true, false], `${w}: teks tampil sebelum selesai`);
       assert.deepEqual(v[`talk${w}`], { same: true, sent: 1, arrived: 'msg user new|msg assistant new', short: true, fits: true, sides: true, above: true }, `${w}: bubble`);
@@ -812,7 +812,7 @@ try {
       for (const seen of [text, v[`chat${w}`].text, v[`items${w}`].text]) assert.ok(seen.includes(fact), `${w}: ${seen}`);
       // Data lama terbaca jelas, dan target tidak dihitung tanpa kapasitas resmi.
       assert.equal(text, 'Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.');
-      assert.match(v[`chat${w}`].text, /^Briefing \d+ \S+ \d{4} · data contoh.*17 room nights\. Data hari ini belum tersedia\.Lihat Morning Board$/);
+      assert.match(v[`chat${w}`].text, /^Briefing \d+ \S+ \d{4} · data contoh.*17 room nights\. Data hari ini belum tersedia\.2 kontak B2B menunggu tindakan kita\..*Balas hari ini\. Langkah tercatat: .*Lihat Morning Board$/);
       assert.match(v[`items${w}`].text, /data tanggal booking .*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA.*Data usang 8 hari/);
       assert.match(v[`target${w}`].rows, /^GRÜN Uluwatu17 terjual per hari · target belum terverifikasi\|/);
       assert.deepEqual([v[`target${w}`].lines, /\b67\b|53,6|80%/.test(v[`target${w}`].text)], [0, false]);

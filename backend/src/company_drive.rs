@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, FixedOffset};
 use fs2::FileExt;
 use grun_ai_office::drive_transport::{API, Drive, FOLDER_MIME, Response, UPLOAD, valid_id};
 use reqwest::Url;
@@ -114,6 +115,36 @@ impl CompanyDrive {
                 .context("Lokasi OAuth perusahaan tidak valid.")?
                 .to_owned(),
         })
+    }
+
+    /// Rentang beberapa tab sebagai CSV beserta waktu ubah terakhir. Sheet harus berada di Shared Drive yang sama.
+    pub fn sheet<const N: usize>(&self, id: &str, tabs: [(u32, &str); N]) -> Result<(DateTime<FixedOffset>, [String; N])> {
+        ensure!(valid_id(id), "ID Google Sheets tidak valid.");
+        let file = get(
+            &self.api(),
+            &format!("{API}/{id}"),
+            &[("supportsAllDrives", "true"), ("fields", "driveId,mimeType,modifiedTime,trashed")],
+        )?
+        .json("memeriksa Google Sheets")?;
+        ensure!(
+            file["driveId"] == self.drive_id && file["trashed"] == false && file["mimeType"] == "application/vnd.google-apps.spreadsheet",
+            "Google Sheets ini bukan berkas aktif di Shared Drive Sales & Marketing."
+        );
+        let modified = file["modifiedTime"].as_str().context("Waktu ubah Google Sheets tidak tersedia.")?.parse()?;
+        let read = |(gid, range): (u32, &str)| -> Result<String> {
+            let gid = gid.to_string();
+            let url = Url::parse_with_params(
+                &format!("https://docs.google.com/spreadsheets/d/{id}/export"),
+                [("format", "csv"), ("gid", gid.as_str()), ("range", range)],
+            )?;
+            String::from_utf8(self.api().download(url.as_str())?.checked("membaca Google Sheets")?).context("Isi Google Sheets bukan UTF-8.")
+        };
+        let read = &read;
+        let texts = std::thread::scope(|scope| {
+            tabs.map(|tab| scope.spawn(move || read(tab))).map(|job| job.join().expect("pembaca Google Sheets"))
+        });
+        let texts: Vec<_> = texts.into_iter().collect::<Result<_>>()?;
+        Ok((modified, texts.try_into().expect("jumlah tab tetap")))
     }
 
     fn api(&self) -> Drive<'_> {

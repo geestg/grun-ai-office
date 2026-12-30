@@ -19,6 +19,8 @@ pub struct Config {
     pub(crate) google_hotels_snapshots: Option<PathBuf>,
     /// Catatan Daily Forecast VHP milik operator, berkas privat di luar repo.
     pub(crate) vhp_forecast: Option<PathBuf>,
+    /// ID Google Sheets Sales CRM. Hanya diisi setelah pemilik CRM menyetujui pembacaannya.
+    pub(crate) sales_crm: Option<String>,
 }
 
 impl Config {
@@ -90,6 +92,7 @@ impl Config {
             vhp_forecast: env::var_os("GRUN_VHP_FORECAST")
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
+            sales_crm: Some(setting("GRUN_SALES_CRM_SHEET", "")).filter(|id| !id.is_empty()),
         })
     }
     pub fn luna_configured(&self) -> bool {
