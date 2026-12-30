@@ -5,7 +5,7 @@ import { createSeen, toPop } from '../src/notifications.js';
 import { adopt, requestText } from '../src/ask.js';
 import { arrange, groupsOf, moves, news } from '../src/desk.js';
 import { measure, spell } from '../src/motion.js';
-import { dataDate, meaningful } from '../src/reports.js';
+import { briefs, dataDate, meaningful } from '../src/reports.js';
 import { leads } from '../src/briefing.js';
 import { streamChat } from '../src/chat.js';
 import { startOffice } from './support/office.js';
@@ -132,6 +132,14 @@ test('Temuan penting melewati kalimat yang hanya menyalin KPI', () => {
   const kpis = [{ label: 'Booking', value: '14' }, { label: 'Room nights', value: '34' }, { label: 'Revenue booked', value: 'Rp120.840.255' }, { label: 'ADR', value: null }];
   assert.deepEqual(meaningful(['34 room nights dari 14 booking, revenue booked Rp120.840.255.', 'Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.', 'Pick Up 22 Desember 2026: 34 room nights. Direct membawa 11 malam.', 'Data tahun lalu belum tersedia.'], kpis),
     ['Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.', 'Direct membawa 11 malam.', 'Data tahun lalu belum tersedia.']);
+});
+
+test('Hasil agen: satu kalimat per laporan tanpa mengulang angka baris sebelumnya', () => {
+  const pickUp = { id: 'a', finding: 'Pick Up terakhir tersedia untuk 22 Desember: 34 room nights dari 14 booking. Data hari ini belum tersedia.' };
+  const sales = { id: 'b', finding: '34 room nights dari 14 booking, revenue booked Rp120.840.255.', findings: ['34 room nights dari 14 booking, revenue booked Rp120.840.255.', 'Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.'] };
+  assert.deepEqual([...briefs([pickUp, sales]).values()], ['Pick Up terakhir tersedia untuk 22 Desember: 34 room nights dari 14 booking.', 'Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.']);
+  assert.deepEqual([...briefs([sales]).values()], ['34 room nights dari 14 booking, revenue booked Rp120.840.255.']);
+  assert.deepEqual([...briefs([pickUp, { id: 'c', finding: '34 room nights dari 14 booking.' }, { id: 'd', finding: null }, { id: 'e', finding: 'Harga Situs Resmi belum tersedia.' }]).values()].slice(1), ['', '', 'Harga Situs Resmi belum tersedia.']);
 });
 
 test('Tanggal data ringkas, juga untuk rentang lintas bulan dan tahun', () => {

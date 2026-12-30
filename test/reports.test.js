@@ -191,6 +191,10 @@ test('Halaman Koordinator: hasil terjadwal terbit sendiri, tetap sama selama isi
 
   for (const id of ids) {
     const document = await (await app.get(`/api/office/reports/${id}`)).json();
+    if (id.endsWith('.revenue-yield')) {
+      const [top] = document.sections.find(({ title }) => title === 'Channels').rows;
+      assert.ok(document.findings.includes(`Kanal terbesar ${top[0]}: revenue ${top[3]}, ${top[5]} dari total.`), document.findings.join(' | '));
+    }
     assert.ok(document.sections.some((section) => section.chart) && document.findings.length && document.recommendations.length && document.origins.length, id);
     const pdf = await app.get(`/api/office/reports/${id}/laporan.pdf`);
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');

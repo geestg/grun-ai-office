@@ -65,10 +65,23 @@ export const statusLabel = ({ status, period, synthetic }) => el('span', { class
 
 const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
 const numbers = (text) => (text.replace(new RegExp(`\\b\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g'), '').match(/\d[\d.]*(?:,\d+)?/g) || []).map((found) => found.replace(/\.$/, ''));
+const sentences = (text) => text.split(/(?<=\.) (?=\p{Lu})/u);
+// Satu kalimat temuan per laporan. Kalimat yang sebagian besar angkanya sudah tertulis di baris sebelumnya dilewati,
+// jadi dua laporan tentang produksi yang sama tidak mengulang angka yang sama.
+export function briefs(entries) {
+  const said = new Set();
+  return new Map(entries.map(({ id, finding, findings = [] }) => {
+    const all = [finding, ...findings].filter(Boolean).flatMap(sentences);
+    const fresh = (sentence) => { const found = numbers(sentence); return found.length > 0 && found.filter((number) => said.has(number)).length * 2 < found.length; };
+    const text = all.find(fresh) || all.find((sentence) => !numbers(sentence).length && !said.has(sentence)) || '';
+    for (const part of [text, ...numbers(text)]) said.add(part);
+    return [id, text];
+  }));
+}
 // Temuan yang menambah makna: kalimat yang semua angkanya sudah ada di deretan KPI dilewati.
 export function meaningful(findings, kpis) {
   const known = new Set(kpis.flatMap(({ value }) => numbers(value ?? '')));
-  return findings.map((finding) => finding.split(/(?<=\.) (?=\p{Lu})/u).filter((sentence) => {
+  return findings.map((finding) => sentences(finding).filter((sentence) => {
     const found = numbers(sentence);
     return !found.length || !found.every((number) => known.has(number));
   }).join(' ')).filter(Boolean);

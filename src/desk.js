@@ -1,5 +1,5 @@
 import { agentById } from '../shared/roster.js';
-import { body, downloads, el, meaningful, office, report, statusLabel } from './reports.js';
+import { body, briefs, downloads, el, meaningful, office, report, statusLabel } from './reports.js';
 import { icon } from './icons.js';
 import { appear, collapse, createScroller, expand, fade, measure, shut, swap, tick } from './motion.js';
 
@@ -224,9 +224,9 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   }
 
   // ---------- baris laporan: dibuka di tempat, sama di Hasil agen dan Arsip ----------
-  function createRow(entry, scope, { time = false, agents = [entry.agent] } = {}) {
+  function createRow(entry, scope, { time = false, agents = [entry.agent], brief = '' } = {}) {
     const region = el('div', { className: 'row-detail', hidden: true, id: `${scope}-${entry.id}` });
-    const label = el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: entry.title }), !time && entry.finding && el('span', { className: 'finding', textContent: entry.finding }));
+    const label = el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: entry.title }), !time && el('span', { className: 'finding', textContent: brief }));
     const button = el('button', { type: 'button', className: time ? 'row timed' : 'row' }, time && el('time', { dateTime: entry.created_at, textContent: clock(entry.created_at) }), label, statusLabel(entry));
     button.insertAdjacentHTML('beforeend', icon('chevron-down'));
     button.setAttribute('aria-expanded', 'false');
@@ -263,7 +263,11 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
         const items = entries.map((entry) => {
           const own = options(entry);
           const known = rows.get(entry.id);
-          if (known && (!own.agents || known.reader.open || known.agents === own.agents.join())) return known.item;
+          if (known && (!own.agents || known.reader.open || known.agents === own.agents.join())) {
+            const line = known.button.querySelector('.finding');
+            if (line && line.textContent !== own.brief) line.textContent = own.brief;
+            return known.item;
+          }
           const made = createRow(entry, scope, own);
           rows.set(entry.id, made);
           added.push(made.item);
@@ -306,7 +310,8 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   function drawAgents() {
     const { results, waiting } = arrange(feed);
     agentFold.count(results.length);
-    agentRows.draw(agentList, results.map(({ entry }) => entry), (entry) => ({ agents: results.find((found) => found.entry === entry).agents }));
+    const lines = briefs(results.map(({ entry }) => entry));
+    agentRows.draw(agentList, results.map(({ entry }) => entry), (entry) => ({ agents: results.find((found) => found.entry === entry).agents, brief: lines.get(entry.id) }));
     agentRows.done(results.map(({ entry }) => entry));
     const stamp = JSON.stringify(waiting);
     if (idle.dataset.stamp === stamp) return;

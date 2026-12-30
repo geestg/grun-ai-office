@@ -5,7 +5,7 @@ use super::{Item, Stored, Topic, moment, notice::agent};
 use crate::{
     google_hotels::PriceCheck,
     parity,
-    reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, linkedin_document},
+    reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, linkedin_document, shown},
     sales_scope::DateRange,
 };
 use anyhow::{Result, ensure};
@@ -99,6 +99,12 @@ impl Stored {
         }
         for item in self.items(REVENUE) {
             self.add(&mut out, item);
+        }
+        // Setelah kalimat utama: kanal penyumbang terbesar, dari tabel Channels di atas.
+        if let Some(top) = rows("channels").first().filter(|row| rows("channels").len() > 1 && row["revenue_idr"].as_f64().is_some_and(|revenue| revenue > 0.0))
+            && let (Some(label), Some(revenue), Some(share)) = (top["label"].as_str(), shown(&top["revenue_idr"], Unit::Idr), shown(&top["share"], Unit::Percent))
+        {
+            out.findings.insert(out.findings.len().min(1), format!("Kanal terbesar {label}: revenue {revenue}, {share} dari total."));
         }
         for gap in rows("gaps") {
             let (Some(title), Some(reason)) = (gap["block"].as_str(), gap["needs"].as_str()) else { continue };
