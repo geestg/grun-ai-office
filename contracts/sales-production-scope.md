@@ -28,7 +28,7 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
 | Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
-| On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
+| On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status in-house atau dijamin, tanpa tentative dan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
 | Today, hour by hour | Chat dan permintaan kamar WhatsApp per jam. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya | Izin WhatsApp belum ada |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
 
@@ -41,11 +41,14 @@ Pick Up memakai tanggal booking. Room Production dan On the books memakai tangga
 `backend/src/on_the_books.rs` memetakan view tanggal inap dan membandingkannya dengan Daily Forecast VHP:
 
 - Baris yang membawa tanggal booking, properti lain, malam di luar rentang, atau malam ganda ditolak seluruhnya. Malam tanpa baris tampil “belum tersedia”, bukan nol.
-- Forecast dibandingkan hanya untuk properti dan tanggal inap yang sama. Catatan forecast tanpa properti tidak dipakai. Forecast tidak pernah mengisi angka On the books.
+- Forecast dibandingkan hanya untuk properti dan tanggal inap yang sama. Forecast tidak pernah mengisi angka On the books.
+- Definisinya harus sama dengan acuan Yielding, yaitu kamar in-house dan dijamin. Karena itu catatan hanya diterima dengan *Simulate Guaranteed As In-house* aktif, serta *Exclude Inhouse* dan *Show Occupied Include Tentative* nonaktif.
+- Kolomnya diperiksa: kamar aktif − terisi = Available Rooms, lalu dikurangi OOO. Catatan yang tidak cocok ditolak seluruhnya.
+- Catatan nyata berada di berkas privat yang ditunjuk `GRUN_VHP_FORECAST`, bentuknya sama dengan `vhp_forecast` di `backend/fixtures/on-the-books.json`. Selama view belum ada, malam yang tercatat tampil di “Dipantau” sebagai “Forecast VHP”, tanpa selisih.
 - Kamar aktif dan OOO dari forecast tidak dipakai sebagai kapasitas. Okupansi tidak dihitung sampai `CAPACITIES` terisi.
 - Laju tahun lalu dan anggaran dari acuan Yielding belum punya sumber, jadi temuan ini tampil di “Dipantau”, bukan prioritas.
 
-Untuk memakai data nyata diperlukan view dengan bentuk kontrak itu, izin tertulis pemilik VHP, serta properti dan filter pada catatan Daily Forecast.
+Untuk memakai data nyata diperlukan view dengan bentuk kontrak itu dan izin tertulis pemilik VHP.
 
 ### Waktu pemuatan VHP
 
@@ -61,10 +64,10 @@ Polanya konsisten dengan tiga pemuatan sehari, sekitar 07:57, 12:57, dan 18:57 W
 
 ### Pembanding dari browser VHP
 
-Pemilik proyek memeriksa dua laporan di browser VHP pada 30 Desember 2026. Angkanya disimpan lokal di Asus, bukan di repo, dan tidak masuk aplikasi.
+Pemilik proyek memeriksa dua laporan di browser VHP pada 30 Desember 2026. Angkanya disimpan lokal di Asus, bukan di repo. Room Production tidak masuk aplikasi; Daily Forecast tampil di preview sebagai pembanding.
 
 - **Room Production, 29 Desember:** satu hari inap, berisi kolom Room dan room revenue. Properti, filter, dan arti kolom Room belum dicatat.
-- **Daily Forecast, 30 Desember:** berisi kamar aktif, kamar terisi atau dijamin, dan OOO. Kamar terisi ditambah OOO lebih satu dari kamar aktif. Belum diketahui apakah kamar aktif sudah dikurangi OOO, atau apakah ada kelebihan pesanan, jadi angka ini tidak menetapkan kapasitas jual.
+- **Daily Forecast of Room Occupancy, dibaca 30 Desember:** GRÜN Uluwatu – Kuta-Bali, mulai 30 Desember 2026, tabelnya sampai 12 Januari 2027. Baru malam 30 Desember yang dicatat. Available Rooms adalah kamar aktif dikurangi terisi, dan OOO dikurangkan setelahnya, jadi kamar aktif masih memuat OOO. Hasil akhirnya negatif satu kamar; penyebabnya belum diketahui. Angka ini tidak menetapkan kapasitas jual.
 
 Keduanya memakai basis dan tanggal yang berbeda dari Pick Up 22 Desember, jadi tidak mengoreksi maupun membuktikan angka Pick Up. Keduanya baru dapat dicocokkan setelah view tanggal inap tersedia.
 

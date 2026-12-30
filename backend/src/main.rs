@@ -31,6 +31,7 @@ fn read_sources(config: &config::Config) -> sources::Sources {
     sources::Sources {
         sales: config.sales_source.clone(),
         hotels: config.google_hotels_snapshots.clone(),
+        forecast: config.vhp_forecast.clone(),
     }
 }
 

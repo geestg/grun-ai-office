@@ -35,6 +35,7 @@ pub enum Lookup {
 pub struct Sources {
     pub sales: Option<Arc<SalesSource>>,
     pub hotels: Option<PathBuf>,
+    pub forecast: Option<PathBuf>,
 }
 
 fn words(request: &str) -> Vec<String> {

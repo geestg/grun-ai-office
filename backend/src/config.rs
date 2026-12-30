@@ -17,6 +17,8 @@ pub struct Config {
     pub task_dir: PathBuf,
     pub(crate) sales_source: Option<Arc<SalesSource>>,
     pub(crate) google_hotels_snapshots: Option<PathBuf>,
+    /// Catatan Daily Forecast VHP milik operator, berkas privat di luar repo.
+    pub(crate) vhp_forecast: Option<PathBuf>,
 }
 
 impl Config {
@@ -83,6 +85,9 @@ impl Config {
             task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
             sales_source: SalesSource::from_env()?.map(Arc::new),
             google_hotels_snapshots: env::var_os("GRUN_GOOGLE_HOTELS_SNAPSHOTS")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
+            vhp_forecast: env::var_os("GRUN_VHP_FORECAST")
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
         })

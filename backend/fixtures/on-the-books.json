@@ -53,41 +53,56 @@
       "is_complete": true
     }
   ],
-  "vhp_forecast": [
-    {
-      "property": "GRÜN Uluwatu",
-      "stay_date": "2026-12-30",
-      "occupied": 45,
-      "active": 50,
-      "out_of_order": 6
+  "vhp_forecast": {
+    "property": "GRÜN Uluwatu",
+    "read_on": "2026-12-30",
+    "filters": {
+      "simulate_guaranteed_as_in_house": true,
+      "exclude_in_house": false,
+      "show_occupied_include_tentative": false,
+      "show_available_less_out_of_order": true
     },
-    {
-      "property": "GRÜN Uluwatu",
-      "stay_date": "2026-12-31",
-      "occupied": 47,
-      "active": 50,
-      "out_of_order": 6
-    },
-    {
-      "property": "GRÜN Uluwatu",
-      "stay_date": "2027-01-01",
-      "occupied": 44,
-      "active": 50,
-      "out_of_order": 6
-    },
-    {
-      "property": "GRÜN Uluwatu",
-      "stay_date": "2027-01-02",
-      "occupied": 40,
-      "active": 50,
-      "out_of_order": 6
-    },
-    {
-      "property": "GRÜN Uluwatu",
-      "stay_date": "2027-01-03",
-      "occupied": 31,
-      "active": 50,
-      "out_of_order": 6
-    }
-  ]
+    "nights": [
+      {
+        "stay_date": "2026-12-30",
+        "active": 50,
+        "occupied": 45,
+        "out_of_order": 6,
+        "available": 5,
+        "available_after_out_of_order": -1
+      },
+      {
+        "stay_date": "2026-12-31",
+        "active": 50,
+        "occupied": 47,
+        "out_of_order": 6,
+        "available": 3,
+        "available_after_out_of_order": -3
+      },
+      {
+        "stay_date": "2027-01-01",
+        "active": 50,
+        "occupied": 44,
+        "out_of_order": 6,
+        "available": 6,
+        "available_after_out_of_order": 0
+      },
+      {
+        "stay_date": "2027-01-02",
+        "active": 50,
+        "occupied": 40,
+        "out_of_order": 6,
+        "available": 10,
+        "available_after_out_of_order": 4
+      },
+      {
+        "stay_date": "2027-01-03",
+        "active": 50,
+        "occupied": 31,
+        "out_of_order": 6,
+        "available": 19,
+        "available_after_out_of_order": 13
+      }
+    ]
+  }
 }

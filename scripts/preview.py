@@ -33,6 +33,7 @@ STATE = SERVICE / "preview"
 LUNA_ENV = CONFIG / "luna.env"
 OFFICE_CODES = SERVICE / "fixture-runtime-4eb331b/office-codes.json"
 HOTELS = SERVICE / "google-hotels-2026-12-22"
+FORECAST = SERVICE / "vhp-forecast.json"
 WINDSOR_ENV = HOME / "src/grun-ai-office/.env"
 
 
@@ -66,6 +67,8 @@ def environment():
         "GRUN_SUPABASE_RO_V3_VIEW": "ai_office_sales_uluwatu_pickup_pilot",
         "GRUN_GOOGLE_HOTELS_SNAPSHOTS": str(HOTELS),
     }
+    if FORECAST.exists():
+        env["GRUN_VHP_FORECAST"] = str(FORECAST)
     env.update(private_env(WINDSOR_ENV, {"WINDSOR_API_KEY"}))
     env.update(private_env(LUNA_ENV, {"GRUN_RUST_OPENAI_API_KEY", "GRUN_LUNA_APPROVED_SOURCES"}))
     return env

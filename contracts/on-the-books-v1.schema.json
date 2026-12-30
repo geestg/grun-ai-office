@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "on_the_books_v1",
-  "description": "Kamar terjual per properti dan tanggal inap. Kedatangan ≤ malam < keberangkatan, status bukan batal, termasuk complimentary. Belum ada view. Nilai null berarti belum tersedia.",
+  "description": "Kamar terjual per properti dan tanggal inap. Kedatangan ≤ malam < keberangkatan, status in-house atau dijamin, termasuk complimentary, tanpa tentative dan batal. Belum ada view. Nilai null berarti belum tersedia.",
   "type": "array",
   "items": {
     "type": "object",

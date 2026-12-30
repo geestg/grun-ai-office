@@ -7,7 +7,7 @@ use crate::{
     coordinator_report::ReportQuestion,
     google_hotels,
     hermes::{self, Room},
-    on_the_books::OnTheBooks,
+    on_the_books::{Forecast, OnTheBooks},
     sales_blocks::{Blocks, ON_THE_BOOKS, ROOM_PRODUCTION, ROOM_PRODUCTION_NAMES, UNVERIFIED},
     sales_production::WITA,
     sales_scope::{DateRange, Property},
@@ -304,7 +304,7 @@ impl Collected {
             found.sales(sources, snapshots, date, now);
         });
         found.prices(sources, date);
-        found.nights(date);
+        found.nights(sources, date);
         found.guests(date);
         found.gaps.push(gap("Prioritas B2B", "Sales CRM belum terhubung dan belum punya izin baca."));
         found.items.append(&mut social.items);
@@ -445,15 +445,26 @@ impl Collected {
         self.gaps.push(gap(ROOM_PRODUCTION.block, ROOM_PRODUCTION.needs));
     }
 
-    /// Tanpa view tanggal inap yang berizin, hanya fixture sintetis yang mengisi bagian ini.
-    fn nights(&mut self, date: NaiveDate) {
+    /// Tanpa view tanggal inap yang berizin, hanya fixture sintetis yang mengisi On the books.
+    /// Catatan forecast VHP tampil sebagai pembanding dengan namanya sendiri.
+    fn nights(&mut self, sources: &Sources, date: NaiveDate) {
         match hermes::fixture_enabled().then(|| OnTheBooks::fixture(date)) {
             Some(Ok(report)) => self.items.push(nights_item(&report, date)),
             Some(Err(error)) => {
                 eprintln!("On the books: {error:#}");
                 self.gaps.push(gap(ON_THE_BOOKS.block, "Fixture On the books tidak valid."));
             }
-            None => self.gaps.push(gap(ON_THE_BOOKS.block, ON_THE_BOOKS.needs)),
+            None => {
+                self.gaps.push(gap(ON_THE_BOOKS.block, ON_THE_BOOKS.needs));
+                match sources.forecast.as_deref().map(Forecast::load) {
+                    Some(Ok(forecast)) => self.items.extend(forecast_item(&forecast, date)),
+                    Some(Err(error)) => {
+                        eprintln!("Forecast VHP: {error:#}");
+                        self.gaps.push(gap("Forecast VHP", "Catatan forecast tidak lolos pemeriksaan."));
+                    }
+                    None => {}
+                }
+            }
         }
     }
 
@@ -563,6 +574,50 @@ impl Collected {
             refresh_failed: false,
         }
     }
+}
+
+/// Pembanding untuk malam ini selama On the books belum punya sumber. Tidak ada selisih atau okupansi.
+fn forecast_item(forecast: &Forecast, date: NaiveDate) -> Option<Item> {
+    let property = Property::Uluwatu;
+    let night = forecast.night(property, date)?;
+    let signed = |rooms: i64| format!("{}{}", if rooms < 0 { "−" } else { "" }, number(rooms.unsigned_abs() as f64));
+    let occupied = number(night.occupied.into());
+    let finding = format!(
+        "Forecast VHP mencatat {occupied} kamar in-house atau dijamin untuk inap {}. On the books belum tersedia, jadi selisihnya belum dapat dihitung.",
+        day(night.stay_date)
+    );
+    let age = (date - forecast.read_on).num_days();
+    Some(Item {
+        topic: Topic::Inap,
+        title: "Forecast VHP Uluwatu".into(),
+        lead: lead(occupied, "kamar in-house atau dijamin"),
+        context: format!("inap {} · pembanding On the books", short_day(night.stay_date, date)),
+        table: None,
+        headline: finding.clone(),
+        finding,
+        action: None,
+        owner: None,
+        property: property.label().into(),
+        basis: "tanggal inap".into(),
+        period_start: night.stay_date,
+        period_end: night.stay_date,
+        source: "Daily Forecast of Room Occupancy, VHP Cloud".into(),
+        time_label: "dicatat dari browser".into(),
+        source_time: Some(day(forecast.read_on)),
+        snapshot_version: None,
+        completeness: "forecast".into(),
+        stale_days: (age > 0).then_some(age),
+        figures: vec![
+            figure("Kamar aktif, termasuk OOO", number(night.active.into())),
+            figure("OOO", number(night.out_of_order.into())),
+            figure("Available Rooms", signed(night.available)),
+            figure("Available Rooms setelah OOO", signed(night.available_after_out_of_order)),
+        ],
+        note: Some("Reservasi tentative tidak dihitung. Kamar aktif bukan kapasitas jual; kapasitas untuk target 80% belum terverifikasi.".into()),
+        link: String::new(),
+        sources: vec![Source::Vhp],
+        weight: 0,
+    })
 }
 
 fn nights_item(report: &OnTheBooks, date: NaiveDate) -> Item {
@@ -1547,6 +1602,27 @@ mod tests {
         assert!(briefing.answer(&briefing, "Berapa on the books Canggu?").is_none());
         let old = found("34").into_stored(now.date_naive(), 1, now).briefing;
         assert!(old.answer(&old, "Berapa OTB Uluwatu?").is_none(), "Pick Up tidak menjawab tanggal inap");
+    }
+
+    #[test]
+    fn a_recorded_forecast_is_shown_as_a_comparator_only() {
+        let now = at("2026-12-30T00:00:00Z");
+        let date = now.date_naive();
+        let fixture: Value = serde_json::from_str(include_str!("../fixtures/on-the-books.json")).unwrap();
+        let forecast: Forecast = serde_json::from_value(fixture["vhp_forecast"].clone()).unwrap();
+        assert!(forecast_item(&forecast, date + chrono::Days::new(10)).is_none(), "malam tanpa catatan tidak diisi");
+        let item = forecast_item(&forecast, date).unwrap();
+        assert_eq!((item.title.as_str(), item.lead.as_ref().unwrap().value.as_str(), item.weight), ("Forecast VHP Uluwatu", "45", 0));
+        assert_eq!(item.figures.last().unwrap().value, "−1");
+        assert!(!serde_json::to_string(&item).unwrap().replace("target 80%", "").contains('%'), "tanpa okupansi");
+
+        let mut collected = found("34");
+        collected.items.push(item);
+        let briefing = collected.into_stored(date, 1, now).briefing;
+        assert!(!briefing.text.contains("Forecast"));
+        let (text, sources) = briefing.answer(&briefing, "Berapa on the books Uluwatu?").unwrap();
+        assert!(text.contains("On the books belum tersedia") && !text.contains("34 room nights"), "{text}");
+        assert_eq!(sources, [Source::Vhp], "izin Luna mengikuti sumber VHP");
     }
 
     #[test]
