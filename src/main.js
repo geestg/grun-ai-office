@@ -12,7 +12,7 @@ import { createBoard, createBriefing, BRIEFING_AGENT } from './briefing.js';
 import { createArchive } from './conversations.js';
 import { createNotifications } from './notifications.js';
 import { createAsk } from './ask.js';
-import { AGENT_VIEW, clock, createDesk, PAGE, REPORT_VIEW, TOPIC_AGENT } from './desk.js';
+import { AGENT_VIEW, ARCHIVE_VIEW, clock, createDesk, PAGE, REPORT_VIEW, TOPIC_AGENT } from './desk.js';
 import { forgetReports } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,18 +24,18 @@ document.title = OFFICE.name;
 // Di kantor satu ruang keduanya hanya area kerja; ruang dengan karakter adalah sudut Operations.
 const ROOMS = FLOORS.map((f) => ({ id: f.room, name: f.name, color: f.color, board: f.character ? 'operations' : 'sales' }));
 const OPS_FLOOR = FLOORS.find((f) => f.character);
-const OPS = OPS_FLOOR ? { ...OPS_FLOOR.character, color: OPS_FLOOR.color, zoneName: 'Operations' } : null;
+const OPS = OPS_FLOOR ? { ...OPS_FLOOR.character, color: OPS_FLOOR.color } : null;
 const OPS_ROOM = ROOMS.find((r) => r.board === 'operations');
 
 let stage = null;
 let tags = null;
-let selectedId = ''; // agen yang laporannya terbuka, di panel atau di dashboard
-let open = ''; // '' | 'report' | 'ops' di slot kanan, atau 'page' untuk dashboard Koordinator
+let selectedId = ''; // agen yang laporannya terbuka, di panel atau di halaman Koordinator
+let open = ''; // '' | 'report' | 'ops' di slot kanan, atau 'page' untuk halaman Koordinator
 const timers = new Map();
 
 try {
   stage = createStage($('scene'), { ops: OPS });
-  tags = createTags(stage, $('tags'), { buttons: OPS ? { [OPS.id]: $('ops-tag') } : {} });
+  tags = createTags(stage, $('tags'), { buttons: OPS ? { [OPS.id]: $('ops-tag') } : {}, onSelect: (id, from) => go(agentHash(id), from) });
 } catch {
   $('scene').hidden = true;
   $('banner').hidden = false;
@@ -51,6 +51,7 @@ function setStatus(id, status) {
   if (status === 'done') timers.set(id, setTimeout(() => { if (c.status === 'done') c.status = 'idle'; }, 5000));
 }
 const pageHash = (...parts) => `#${[PAGE, ...parts].filter(Boolean).join('/')}`;
+const agentHash = (id) => (id === BRIEFING_AGENT ? pageHash() : pageHash(AGENT_VIEW, id));
 const needCode = () => lockOffice('Masukkan PIN kantor yang benar.');
 const canLoad = () => $('gate').hidden;
 
@@ -97,7 +98,6 @@ const desk = createDesk({
 const board = createBoard({
   onNeedCode: needCode,
   onUpdate: (refresh) => briefing.load(refresh),
-  onShown: (version) => desk.findings(version),
   onLink: (item, version) => {
     if (item.topic === 'penjualan' || item.topic === 'sosial') go(`#${item.link}/${version.id}`);
     else if (item.topic === 'tamu') go(hashFor(OPS.id));
@@ -159,7 +159,7 @@ function addGroup(name, agents) {
     button.textContent = agent.name;
     button.onclick = () => {
       setMenu(false);
-      go(OPS && agent.id === OPS.id ? hashFor(agent.id) : agent.id === BRIEFING_AGENT ? pageHash() : pageHash(AGENT_VIEW, agent.id), $('chips-more'));
+      go(OPS && agent.id === OPS.id ? hashFor(agent.id) : agentHash(agent.id), $('chips-more'));
     };
     group.append(button);
   }
@@ -204,7 +204,6 @@ function setOpen(kind) {
   $('panel').setAttribute('aria-hidden', String(kind !== 'report'));
   $('ops-panel').hidden = kind !== 'ops';
   $('ops-tag').setAttribute('aria-expanded', String(kind === 'ops'));
-  if (kind !== 'report') tags?.setSelected(null);
   if (!kind) stage?.setRing(null);
   mark();
   fitStage();
@@ -221,8 +220,8 @@ function fitStage() {
 addEventListener('resize', fitStage);
 
 // ---------- alamat: refresh, Back, dan masuk dengan PIN kembali ke konteks yang sama ----------
-// '' kantor, '#ruang-koordinator' dashboard, '#ruang-koordinator/laporan/<id>' satu laporan,
-// '#ruang-koordinator/agen/<agen>' hasil satu agen, '#social-media/linkedin/<akun>' laporan LinkedIn,
+// '' kantor, '#ruang-koordinator' Ringkasan, '.../agen' Hasil Agen, '.../arsip/<halaman>' Arsip,
+// '.../laporan/<id>' satu laporan, '.../agen/<agen>' hasil satu agen, '#social-media/linkedin/<akun>' laporan LinkedIn,
 // '#reporting-desk/sales-production' laporan Sales Production, '#operations-desk' briefing Operations.
 // Laporan yang dibuka dari briefing membawa versinya di akhir alamat.
 const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
@@ -240,10 +239,11 @@ function applyHash() {
   let rest = [];
   try { [id, view, ...rest] = decodeURIComponent(location.hash.slice(1)).split('/'); } catch {}
   const versioned = (name, version) => [name, VERSION.test(version || '') && version].filter(Boolean).join('/');
-  // Alamat lama Morning Board membuka versi itu sebagai laporan; tanpa versi, papannya ada di dashboard.
+  // Alamat lama Morning Board membuka versi itu sebagai laporan; tanpa versi, papannya ada di Ringkasan.
   const page = (name, value) => (name === 'morning-board' && VERSION.test(value || '') ? [REPORT_VIEW, value]
     : name === REPORT_VIEW && REPORT_ID.test(value || '') ? [name, value]
-      : name === AGENT_VIEW && agentById(value) && value !== BRIEFING_AGENT ? [name, value] : []);
+      : name === AGENT_VIEW ? [name, agentById(value) && value !== BRIEFING_AGENT ? value : '']
+        : name === ARCHIVE_VIEW ? [name, /^[1-9]\d{0,3}$/.test(value || '') ? value : ''] : []);
   let hash = '';
   if (OPS && id === OPS.id) {
     hash = hashFor(id);
@@ -275,13 +275,14 @@ function showHome() {
   if ($('gate').hidden) (returnFocus?.offsetWidth ? returnFocus : $('home')).focus({ preventScroll: true });
 }
 
-// ---------- dashboard Koordinator ----------
+// ---------- halaman Koordinator ----------
 function showPage(view, id) {
   if (open !== 'page') { setOpen('page'); notifications.clear(); } // temuannya tampil di dashboard dan tetap ada di lonceng
-  selectedId = view === AGENT_VIEW ? id : BRIEFING_AGENT;
+  selectedId = view === AGENT_VIEW && id ? id : BRIEFING_AGENT;
   desk.show(view, id);
   briefing.hideBubble();
-  if ($('gate').hidden && !ask.shown) $('workspace').focus({ preventScroll: true });
+  // Tab atau tombol halaman yang baru dipakai tetap memegang fokus.
+  if ($('gate').hidden && !ask.shown && !$('workspace').contains(document.activeElement)) $('workspace').focus({ preventScroll: true });
   mark();
 }
 
@@ -291,7 +292,6 @@ function showReport(id, view) {
   if (open !== 'report') setOpen('report');
   selectedId = id;
   panel.open(id, view);
-  tags?.setSelected(id);
   if (!again && $('gate').hidden) panel.focus();
   const c = stage?.office.byId.get(id);
   if (c) {
@@ -310,7 +310,7 @@ function greet(id) {
   stage.setRing(c, '#52796f');
   clearTimeout(ring);
   ring = setTimeout(() => { if (!open) stage.setRing(null); }, RESULT_MS);
-  if (id === BRIEFING_AGENT) tags.say(id, briefing.latest ? `Morning Board ${dateLabel(briefing.latest.date)}` : 'Morning Board belum tersedia', { ms: RESULT_MS, action: 'Buka laporan', onAction: () => go(pageHash()) });
+  if (id === BRIEFING_AGENT) tags.say(id, briefing.latest ? `Morning Board ${dateLabel(briefing.latest.date)}` : 'Morning Board belum tersedia', { ms: RESULT_MS, action: 'Buka laporan', onAction: () => go(agentHash(id)) });
   else if (entry) tags.say(id, `${entry.title.split(' · ')[0]}, terbit ${clock(entry.created_at)} WITA`, { ms: RESULT_MS, action: 'Lihat hasil', onAction: () => go(pageHash(AGENT_VIEW, id)) });
   else tags.say(id, reason.split('. ')[0].replace(/\.$/, '') || 'Belum ada hasil', { ms: RESULT_MS, action: 'Lihat agen', onAction: () => go(pageHash(AGENT_VIEW, id)) });
 }
@@ -328,9 +328,6 @@ stage?.onFrame(() => {
   const fit = [r.l, r.t, r.r, r.b, r.w, r.h].map((n) => Math.round(n)).join(',');
   $('stage').dataset.settled = fit === $('stage').dataset.roomFit ? '1' : '0';
   $('stage').dataset.roomFit = fit;
-  // pelat papan nama dalam koordinat viewport (px), untuk uji E2E terhadap kotak tag nama
-  const c = stage.renderer.domElement.getBoundingClientRect();
-  $('stage').dataset.signs = JSON.stringify(stage.signBoxes().map((s) => [s.id, ...[s.l + c.left, s.t + c.top, s.r + c.left, s.b + c.top].map((n) => Math.round(n * 10) / 10)]));
 });
 
 // ---------- ringkasan untuk papan 3D dan pintasan Operations ----------

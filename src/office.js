@@ -3,7 +3,7 @@ import { AGENTS, DIVISIONS } from '../shared/roster.js';
 import { box, mat, createCharacter } from './character.js';
 import * as F from './furniture.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { officePlan, walkPath, meetingChairAngles, plantSpots, DESK, SIGN } from './layout.js';
+import { officePlan, walkPath, meetingChairAngles, plantSpots, DESK } from './layout.js';
 
 const FLOOR_TOP = 0.1;
 const MAX_AWAY = 2;
@@ -16,29 +16,6 @@ function tint(hex, amount) {
 // Warna karpet zona: lantai dicampur sedikit warna divisi, supaya area terbaca tanpa mencolok.
 const FLOOR_COLOR = '#dfe3d6';
 const rugTone = (hex, k = 0.3) => `#${new THREE.Color(FLOOR_COLOR).lerp(new THREE.Color(hex), k).getHexString()}`;
-
-// Papan nama kecil: teks putih tebal di atas warna zona.
-function makeSign(text, color, w, h) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = Math.round((1024 * h) / w);
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#ffffff';
-  let size = Math.round(canvas.height * 0.62);
-  do {
-    ctx.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-    size -= 4;
-  } while (size > 30 && ctx.measureText(text.toUpperCase()).width > 940);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text.toUpperCase(), 512, canvas.height / 2 + 4);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-}
 
 // Papan laporan (layar dinding): kanvas yang digambar ulang saat laporan dimuat.
 function makeBoard(w, h, color) {
@@ -149,7 +126,7 @@ function addDesk(inner, seat, laptopColor, index, empty) {
   return desk;
 }
 
-// Membangun kantor satu ruang (open-plan). Area kerja dibedakan oleh karpet dan papan nama, bukan tembok.
+// Membangun kantor satu ruang (open-plan). Area kerja dibedakan oleh warna karpet, bukan tembok.
 export function buildOffice(scene, ops) {
   const plan = officePlan(DIVISIONS, AGENTS, ops);
   const { room, amenity } = plan;
@@ -163,20 +140,11 @@ export function buildOffice(scene, ops) {
 
   buildShell(inner, room);
 
-  // zona: karpet berwarna + papan nama kecil bertiang rendah, tepat di atas tengah karpet di layar
+  // zona: karpet berwarna
   for (const zone of plan.zones) {
     const rug = F.rug(zone.rug.w, zone.rug.d, rugTone(zone.color, zone.id === 'operations' ? 0.38 : 0.3));
     rug.position.set(zone.rug.x, 0, zone.rug.z);
     inner.add(rug);
-    // Papan rendah diputar ke arah kamera: kaki pendek + alas, pelat berbingkai, teks di sisi depan.
-    const { x, z, w, h, y0, yaw } = zone.sign;
-    const cy = y0 + h / 2;
-    const nx = Math.sin(yaw) * 0.04;
-    const nz = Math.cos(yaw) * 0.04;
-    place(inner, box(0.36, 0.04, 0.24, '#3b4252', 0, 0, 0), x, 0.02, z, yaw);
-    inner.add(box(0.08, y0, 0.08, '#3b4252', x, y0 / 2, z));
-    place(inner, box(w + SIGN.frame, h + SIGN.frame, 0.06, tint(zone.color, -0.25), 0, 0, 0), x, cy, z, yaw);
-    place(inner, makeSign(zone.name, tint(zone.color, -0.12), w, h), x + nx, cy, z + nz, yaw);
   }
 
   // meja: terisi oleh agen, atau kosong (kursi dan meja saja) untuk agen berikutnya

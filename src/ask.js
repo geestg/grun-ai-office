@@ -5,7 +5,7 @@ import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } fro
 import { titleOf } from './conversations.js';
 import { el as node, reportCard } from './reports.js';
 
-// Ask Coordinator: percakapan pendukung di samping dashboard, hanya terbuka bila manajer memilihnya.
+// Tanya Koordinator: percakapan pendukung di samping laporan, hanya terbuka bila manajer memilihnya.
 // Semua pertanyaan masuk ke Koordinator, yang meneruskannya ke agen terkait.
 const AGENT = 'coordinator';
 const PROPERTIES = ['Uluwatu', 'Canggu', 'Ubud'];

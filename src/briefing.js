@@ -3,7 +3,7 @@ import { dateLabel } from './report.js';
 import { icon } from './icons.js';
 
 // Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, papan 3D, dan
-// Morning Board di dashboard hanya menampilkan versi itu.
+// Morning Board di Ringkasan hanya menampilkan versi itu.
 export const BRIEFING_AGENT = 'coordinator';
 
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
@@ -43,7 +43,7 @@ function createBubble({ onOpen }) {
     const anchor = tag ? tag.left + tag.width / 2 : innerWidth / 2;
     const left = Math.min(Math.max(anchor - width * 0.3, 10), innerWidth - width - 10);
     const floor = $('topbar').getBoundingClientRect().bottom + 8;
-    const above = tag ? tag.top - root.offsetHeight - 12 : 0;
+    const above = tag ? tag.bottom - root.offsetHeight - 10 : 0;
     const top = Math.max(above, floor);
     root.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
     root.style.setProperty('--tail', `${Math.min(Math.max(anchor - left, 22), width - 22).toFixed(1)}px`);
@@ -72,8 +72,8 @@ function createBubble({ onOpen }) {
   };
 }
 
-// Morning Board di dashboard: versi terbaru, dengan rincian yang dibuka di tempat.
-export function createBoard({ onNeedCode, onLink, onUpdate, onShown }) {
+// Morning Board di Ringkasan: versi terbaru, dengan rincian yang dibuka di tempat.
+export function createBoard({ onNeedCode, onLink, onUpdate }) {
   const status = $('board-status');
   const board = $('board-report');
   const update = $('board-update');
@@ -166,7 +166,6 @@ export function createBoard({ onNeedCode, onLink, onUpdate, onShown }) {
       const stamp = JSON.stringify(briefing);
       if (stamp !== shown) fill(briefing);
       shown = stamp;
-      onShown(briefing);
     },
     trouble(message) { if (board.hidden) status.textContent = message; },
     reset() { shown = ''; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },

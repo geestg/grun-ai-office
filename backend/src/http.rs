@@ -464,7 +464,6 @@ async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
             .map(|found| (found.document.created_at(), found.document.entry(found.agent, Some(found.checked_at)))).collect();
         entries.extend(runtime.reports.list()?.iter().map(|document| (document.created_at(), document.entry(document.agent(), None))));
         entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        entries.truncate(200);
         let reports: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
         let tasks = runtime.last_tasks()?;
         let agents: Vec<_> = roster::agents().filter(|agent| agent.id != "coordinator").map(|agent| {

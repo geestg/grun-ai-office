@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createArchive } from '../src/conversations.js';
 import { createSeen, toPop } from '../src/notifications.js';
 import { adopt, requestText } from '../src/ask.js';
-import { arrange, news } from '../src/desk.js';
+import { arrange, news, pageOf } from '../src/desk.js';
 import { startOffice } from './support/office.js';
 
 function storage(limit = Infinity) {
@@ -39,7 +39,7 @@ test('Ruang simpan penuh melepas percakapan terlama, bukan yang baru disimpan', 
   assert.deepEqual([many.list().length, many.list()[0].title], [30, 'percakapan 34']);
 });
 
-test('Dashboard: laporan terbaru, hasil terakhir setiap agen, dan sisanya menurut waktu tanpa pengulangan', () => {
+test('Halaman Koordinator: laporan terbaru, hasil terakhir setiap agen, dan agen tanpa hasil', () => {
   const entry = (id, agent, created_at, scheduled = true) => ({ id, agent, created_at, scheduled });
   const reports = [
     entry('7', 'coordinator', '2026-12-30T05:13:00Z'), entry('7.rate-parity', 'rate-parity', '2026-12-30T05:13:00Z'),
@@ -51,8 +51,7 @@ test('Dashboard: laporan terbaru, hasil terakhir setiap agen, dan sisanya menuru
   assert.equal(found.latest.id, '7.rate-parity', 'Morning Board punya tempat sendiri');
   assert.deepEqual(found.working.map(({ agent }) => agent), ['rate-parity', 'reporting-desk', 'revenue-yield']);
   assert.deepEqual(found.waiting.map(({ agent }) => agent), ['meta-ads']);
-  assert.deepEqual(found.earlier.map(({ id }) => id), ['6', '6.rate-parity']);
-  assert.deepEqual(arrange({ reports: [], agents: [] }), { latest: null, working: [], waiting: [], earlier: [] });
+  assert.deepEqual(arrange({ reports: [], agents: [] }), { latest: null, working: [], waiting: [] });
   // Bubble kantor hanya untuk hasil sesudah kunjungan terakhir, satu per agen.
   assert.deepEqual(news(reports, '').map(({ id }) => id), ['7.rate-parity', 'khusus', '6.revenue-yield']);
   assert.deepEqual(news(reports, '2026-12-30T04:00:00Z').map(({ id }) => id), ['7.rate-parity']);
@@ -79,6 +78,16 @@ test('Popup hanya sekali per kejadian, yang terpenting dulu, tanpa mengulang bal
   assert.deepEqual(toPop(all, seen.read()), []);
   assert.deepEqual(seen.read(), { read: ['laporan:1'], popped: ['sumber-gagal:1', 'temuan:b2b:a'] });
   assert.deepEqual(toPop([...all, notice('sumber-gagal:2', 'tinggi')], seen.read()).map(({ id }) => id), ['sumber-gagal:2']);
+});
+
+test('Arsip: paling banyak lima baris per halaman dan setiap versi ada di tepat satu halaman', () => {
+  const entries = Array.from({ length: 212 }, (_, at) => at);
+  const pages = Array.from({ length: pageOf(entries, 1).pages }, (_, at) => pageOf(entries, at + 1));
+  assert.ok(pages.every(({ rows }) => rows.length >= 1 && rows.length <= 5));
+  assert.deepEqual(pages.flatMap(({ rows }) => rows), entries);
+  const { rows, ...last } = pageOf(entries, '43');
+  assert.deepEqual([rows, last], [[210, 211], { page: 43, pages: 43, from: 211, to: 212, total: 212 }]);
+  assert.deepEqual([pageOf(entries, '999').page, pageOf(entries, '').page, pageOf([], 3)], [43, 1, { rows: [], page: 1, pages: 1, from: 0, to: 0, total: 0 }]);
 });
 
 test('Setiap pilihan formulir laporan dipahami backend tanpa pertanyaan tambahan', async (t) => {

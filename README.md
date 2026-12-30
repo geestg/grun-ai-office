@@ -38,7 +38,7 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - Ketik permintaan biasa dari agen mana pun. Planner GPT-6 Luna menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
 - **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
 - **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga jumlah panggilan Luna dan mencegah siklus.
-- Ask Coordinator menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
+- Tanya Koordinator menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
 ## Pilot paritas tarif (Agent 2)
@@ -103,7 +103,7 @@ Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat status
 
 ### Laporan di chat Koordinator
 
-Masuk dengan PIN kantor, buka **Koordinator**, lalu **Ask Coordinator**. Dalam mode fixture sintetis, pertanyaan seperti “Rangkum Sales”, “Ringkas Operations”, atau “Ringkas Sales dan Operations” mengambil data dari fixture Rust ruang yang diminta. Koordinator juga dapat menampilkan matriks ADR, pickup, dan OTB 30 malam. Angka, label sintetis, dan status ketersediaan berasal dari fixture. Permintaan koordinasi dan delegasi memakai alur chat yang sudah ada.
+Masuk dengan PIN kantor, buka **Koordinator**, lalu **Tanya Koordinator**. Dalam mode fixture sintetis, pertanyaan seperti “Rangkum Sales”, “Ringkas Operations”, atau “Ringkas Sales dan Operations” mengambil data dari fixture Rust ruang yang diminta. Koordinator juga dapat menampilkan matriks ADR, pickup, dan OTB 30 malam. Angka, label sintetis, dan status ketersediaan berasal dari fixture. Permintaan koordinasi dan delegasi memakai alur chat yang sudah ada.
 
 Endpoint laporan Office masih melayani ringkasan papan dan briefing Operations. Endpoint laporan Hermes memakai bearer khusus ruang.
 
@@ -172,20 +172,21 @@ Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti pr
 
 `python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama. Hasil terjadwal disalin dari `:43102` saat dijalankan, lalu diperiksa setiap menit selama preview hidup, jadi `:43112` mengikuti jadwal yang sama tanpa penjadwal kedua. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
 
-### Dashboard Koordinator, laporan, dan notifikasi
+### Halaman Koordinator, laporan, dan notifikasi
 
-**Koordinator** di bar atas membuka `#ruang-koordinator`, dashboard laporan yang terisi tanpa permintaan:
+**Koordinator** di bar atas membuka `#ruang-koordinator`. Isinya tampil tanpa permintaan, dalam tiga bagian:
 
-- **Morning Board** dan **Temuan penting** dari versi briefing terbaru, dengan tindakan dan tautan ke hasil agennya.
-- **Laporan terbaru**, terbuka penuh: waktu terbit dan pemeriksaan, periode, sumber, status, angka, analisis, rekomendasi, grafik, dan tabel.
-- **Hasil pekerjaan agen**: hasil terakhir setiap agen, dibuka di tempat. Agen tanpa hasil disertai alasannya.
-- **Laporan sebelumnya** menurut waktu, per hari.
+- **Ringkasan**, tampilan awal: Morning Board di samping laporan terbaru. Laporan terbaru memuat periode, waktu terbit, sumber, status data, angka utama, dan temuan penting.
+- **Hasil Agen** (`/agen`): hasil terakhir setiap agen. Satu baris membuka hasil dan riwayat agen itu di `/agen/<agen>`, sama dengan menu Tim. Agen tanpa hasil disertai alasannya.
+- **Arsip** (`/arsip/<halaman>`): semua versi per tanggal, paling banyak lima baris per halaman.
 
-Isinya berasal dari briefing terjadwal, laporan yang diminta, dan tugas agen yang tersimpan. Hasil yang isinya tidak berubah tidak terbit ulang; hanya waktu pemeriksaannya yang maju. Halaman memeriksa hasil baru setiap menit. Bila manajer sedang membaca di bagian bawah, hasil baru menunggu tombol **Tampilkan laporan baru**. Setiap laporan dapat dibuka di halamannya sendiri (`#ruang-koordinator/laporan/<id>`) dan diunduh sebagai PDF atau HTML. Menu Tim membuka hasil satu agen di `#ruang-koordinator/agen/<agen>`.
+**Baca laporan** membuka detail di `/laporan/<id>`: analisis, rekomendasi, grafik, tabel, celah data, dan sumbernya. Unduhan PDF atau HTML dan **Tanya atau revisi** tersedia di Ringkasan dan di detail.
 
-**Ask Coordinator** membuka percakapan di samping dashboard untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. **Tanya atau revisi** pada laporan menyiapkan konteksnya. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
+Isinya berasal dari briefing terjadwal, laporan yang diminta, dan tugas agen yang tersimpan. Hasil yang isinya tidak berubah tidak terbit ulang; hanya waktu pemeriksaannya yang maju. Halaman memeriksa hasil baru setiap menit. Bila manajer sedang membaca di bagian bawah, hasil baru menunggu tombol **Tampilkan laporan baru**. Versi briefing disimpan 14 hari; laporan khusus tidak dihapus otomatis.
 
-Di kantor, bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, atau menerbitkan hasil baru. Mengeklik karakter menampilkan hasil terakhirnya atau alasan belum ada hasil.
+**Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. **Tanya atau revisi** pada laporan menyiapkan konteksnya. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
+
+Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim. Bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, atau menerbitkan hasil baru. Mengeklik karakter menampilkan hasil terakhirnya atau alasan belum ada hasil.
 
 Laporan khusus diminta lewat formulir **Laporan khusus** atau pesan, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
 

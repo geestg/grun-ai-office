@@ -36,8 +36,6 @@ pub(crate) use request::{Order, Request};
 
 pub(crate) const COMPLETE: &str = "lengkap";
 pub(crate) const PARTIAL: &str = "parsial";
-/// Riwayat yang dikirim ke browser. Berkas yang lebih lama tetap tersimpan.
-const LISTED: usize = 200;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -354,6 +352,7 @@ impl Document {
         entry["checked_at"] = json!(checked_at.unwrap_or(self.created_at));
         entry["source"] = json!(names.join(", "));
         entry["kpis"] = json!(self.shown_kpis());
+        entry["findings"] = json!(self.findings.iter().take(3).collect::<Vec<_>>());
         entry
     }
 
@@ -757,7 +756,6 @@ impl Library {
             }
         }
         found.sort_by_key(|document| std::cmp::Reverse(document.created_at));
-        found.truncate(LISTED);
         Ok(found)
     }
 }

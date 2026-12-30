@@ -1,60 +1,39 @@
 import * as THREE from 'three';
 
-const GAP = 1;
-// Layar sempit: tag yang bertumpuk digeser ke atas secukupnya. Diproses dari yang paling depan (bawah),
-// jadi urutan tag tetap mengikuti urutan karakter. Tiap kotak: { x, y (dasar tag), w, h } → jarak geser.
-export function stackTags(boxes) {
-  const placed = [];
-  const lifts = new Map();
-  for (const box of [...boxes].sort((a, b) => b.y - a.y)) {
-    let y = box.y;
-    for (let moved = true; moved;) {
-      moved = false;
-      for (const p of placed) {
-        if (Math.abs(p.x - box.x) < (p.w + box.w) / 2 + GAP && y > p.y - p.h - GAP && p.y > y - box.h - GAP) {
-          y = p.y - p.h - GAP;
-          moved = true;
-        }
-      }
-    }
-    placed.push({ ...box, y });
-    lifts.set(box.id, box.y - y);
-  }
-  return lifts;
-}
-
-// Tag nama kecil di atas kepala tiap karakter: titik status + nama. Tidak ada label ruang yang melayang.
-// buttons: { [agentId]: HTMLElement } memakai elemen yang sudah ada (mis. tombol Operations yang bisa difokus).
-export function createTags(stage, container, { buttons = {} } = {}) {
+// Nama karakter tidak tampil permanen. Setiap karakter punya tombol di atas kepalanya yang terlihat saat
+// karakternya diarahkan kursor atau tombolnya mendapat fokus; Enter membuka hasil kerjanya (onSelect).
+// buttons: { [agentId]: HTMLElement } memakai tombol yang sudah ada di halaman (Operations).
+export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
   const items = new Map();
   const v = new THREE.Vector3();
 
   for (const c of stage.office.chars) {
-    const el = buttons[c.agent.id] || document.createElement('div');
+    const own = buttons[c.agent.id];
+    const el = own || document.createElement('button');
     el.classList.add('tag');
     el.dataset.agent = c.agent.id;
-    el.replaceChildren();
     const dot = document.createElement('span');
     dot.className = 's';
     const name = document.createElement('span');
     name.className = 'n';
     name.textContent = c.agent.name;
-    el.append(dot, name);
-    if (!buttons[c.agent.id]) container.appendChild(el);
-    items.set(c.agent.id, { c, el, last: '' });
+    el.replaceChildren(dot, name);
+    if (!own) {
+      el.type = 'button';
+      el.addEventListener('click', () => onSelect(c.agent.id, el));
+      container.append(el);
+    }
+    items.set(c.agent.id, { c, el, last: '', bubble: null });
   }
 
   let hoveredId = null;
-  let selectedId = null;
 
   const body = new THREE.Vector3();
   const canvas = stage.renderer.domElement;
-  const narrow = matchMedia('(max-width: 760px)');
   stage.onFrame(() => {
     const rect = canvas.getBoundingClientRect();
-    const boxes = [];
     for (const [id, it] of items) {
-      const { c, el } = it;
+      const { c, el, bubble } = it;
       c.headAnchor(v);
       const p = stage.project(v);
       // titik tubuh dalam koordinat viewport: sasaran klik kanvas untuk uji E2E
@@ -63,7 +42,7 @@ export function createTags(stage, container, { buttons = {} } = {}) {
       const q = stage.project(body);
       el.dataset.bodyX = (rect.left + q.x).toFixed(1);
       el.dataset.bodyY = (rect.top + q.y).toFixed(1);
-      const state = `${p.visible ? 1 : 0}|${c.status}|${id === selectedId ? 1 : 0}|${id === hoveredId ? 1 : 0}|${c.action || ''}|${c.routine}`;
+      const state = `${p.visible ? 1 : 0}|${c.status}|${id === hoveredId ? 1 : 0}|${c.action || ''}|${c.routine}`;
       if (state !== it.last) {
         it.last = state;
         el.dataset.action = c.action || c.routine; // mis. wave, out (berjalan), seated
@@ -72,27 +51,22 @@ export function createTags(stage, container, { buttons = {} } = {}) {
         el.classList.toggle('on', p.visible);
         el.classList.toggle('working', c.status === 'working');
         el.classList.toggle('done', c.status === 'done');
-        el.classList.toggle('selected', id === selectedId);
         el.classList.toggle('hover', id === hoveredId);
       }
-      it.p = p;
-      if (narrow.matches) boxes.push({ id, x: p.x, y: p.y, w: el.offsetWidth, h: el.offsetHeight });
-    }
-    const lifts = stackTags(boxes);
-    for (const [id, { p, el }] of items) {
-      el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - (lifts.get(id) || 0)).toFixed(1)}px, 0) translate(-50%, -100%)`;
-      const { bubble } = items.get(id);
+      el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
       if (!bubble) continue;
       // Bubble digeser secukupnya supaya utuh di dalam kanvas; ekornya tetap menunjuk karakternya.
       const half = bubble.offsetWidth / 2 + 8;
-      const shift = Math.min(Math.max(p.x, half), Math.max(half, rect.width - half)) - p.x;
-      bubble.style.setProperty('--shift', `${shift.toFixed(1)}px`);
-      bubble.classList.toggle('below', p.y - el.offsetHeight - bubble.offsetHeight < 96);
+      const x = Math.min(Math.max(p.x, half), Math.max(half, rect.width - half));
+      const below = p.y - bubble.offsetHeight < 74;
+      bubble.style.setProperty('--shift', `${(p.x - x).toFixed(1)}px`);
+      bubble.classList.toggle('below', below);
+      bubble.style.transform = `translate3d(${x.toFixed(1)}px, ${(p.y + (below ? 9 : -4)).toFixed(1)}px, 0) translate(-50%, ${below ? 0 : -100}%)`;
     }
   });
 
-  // Bubble aktivitas: sementara, dan hanya untuk pekerjaan yang benar-benar terjadi. `ms` nol berarti sampai
-  // pekerjaannya selesai.
+  // Bubble aktivitas: sementara, dan hanya untuk pekerjaan yang benar-benar terjadi. Isinya menyebut nama
+  // agennya, karena namanya tidak tertulis di kantor. `ms` nol berarti sampai pekerjaannya selesai.
   function quiet(id) {
     const it = items.get(id);
     if (!it?.bubble) return;
@@ -107,31 +81,26 @@ export function createTags(stage, container, { buttons = {} } = {}) {
     quiet(id);
     const bubble = document.createElement('div');
     bubble.className = 'say';
+    bubble.dataset.from = id;
+    bubble.ariaHidden = 'true'; // hasil yang sama ada di halaman Koordinator dan notifikasi
+    const name = document.createElement('small');
+    name.textContent = it.c.agent.name;
     const line = document.createElement('span');
     line.textContent = text;
-    bubble.append(line);
+    bubble.append(name, line);
     if (action) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.tabIndex = -1; // jalan keyboard ke hasil yang sama ada di menu Tim
+      button.tabIndex = -1; // jalan keyboard ke hasil yang sama adalah tombol karakternya dan menu Tim
       button.textContent = action;
       button.addEventListener('click', () => { quiet(id); onAction(); });
       bubble.append(button);
     }
     it.bubble = bubble;
     it.el.classList.add('saying');
-    it.el.append(bubble);
+    container.append(bubble);
     if (ms) it.timer = setTimeout(() => quiet(id), ms);
   }
 
-  return {
-    say,
-    quiet,
-    setHovered(id) { hoveredId = id; },
-    // Langsung di elemennya, tidak menunggu frame kanvas berikutnya.
-    setSelected(id) {
-      selectedId = id;
-      for (const [key, { el }] of items) el.classList.toggle('selected', key === id);
-    },
-  };
+  return { say, quiet, setHovered(id) { hoveredId = id; } };
 }

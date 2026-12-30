@@ -81,17 +81,16 @@ function table({ head, numeric, rows, total }) {
     total && el('tfoot', {}, row(total))));
 }
 
-export const chevron = () => el('i', { innerHTML: icon('chevron-down') });
+const chevron = () => el('i', { innerHTML: icon('chevron-down') });
 
-export const more = (title, ...children) => el('details', {}, el('summary', {}, title, chevron()), ...children);
+const more = (title, ...children) => el('details', {}, el('summary', {}, title, chevron()), ...children);
 
 const sectionOf = (section) => el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section),
   section.chart ? more('Tabel', table(section)) : table(section), section.note && el('p', { className: 'note', textContent: section.note }));
 const list = (title, items) => el('div', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
 
-// Isi laporan yang dibaca langsung di halaman: angka, analisis, rekomendasi, dan grafik pertama. Sisanya
-// dibuka di tempat yang sama. `full` membuka semuanya, untuk halaman satu laporan.
-export function body(document, full = false) {
+// Isi lengkap satu laporan: angka, analisis, rekomendasi, grafik, tabel, celah data, dan sumbernya.
+export function body(document) {
   const lead = document.sections.find((section) => section.chart) || document.sections[0];
   const rest = document.sections.filter((section) => section !== lead);
   const gaps = document.gaps.length > 0 && el('section', {}, el('h4', { textContent: 'Data yang belum tersedia' }),
@@ -99,14 +98,11 @@ export function body(document, full = false) {
   const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
     document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  const tail = [...rest.map(sectionOf), gaps, sources].filter(Boolean);
-  const whole = more('Seluruh laporan', ...tail);
-  whole.className = 'whole';
   return [
     document.kpis.length > 0 && el('dl', { className: 'kpis' }, ...document.kpis.map(({ label, value }) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value ?? 'belum tersedia' })))),
     el('div', { className: 'reading' }, list('Analisis', document.findings), list('Rekomendasi', document.recommendations)),
     lead && sectionOf(lead),
-    ...(full ? tail : [whole]),
+    ...rest.map(sectionOf), gaps, sources,
   ].filter(Boolean);
 }
 
