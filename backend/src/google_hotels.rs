@@ -482,6 +482,11 @@ pub(crate) struct PriceCheck {
     platforms: Vec<Platform>,
 }
 
+/// Pecahan panjang dapat bergeser saat JSON dibaca kembali, lalu harga yang sama terbaca sebagai perubahan.
+fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
 impl PriceCheck {
     /// `None` bila tidak satu pun properti punya harga tersimpan untuk malam itu.
     pub(crate) fn read(directory: &Path, check_in: NaiveDate) -> Option<Self> {
@@ -512,8 +517,8 @@ impl PriceCheck {
                 if price.is_none_or(|known| amount < known.amount) {
                     *price = Some(Price {
                         amount,
-                        difference_idr: offer["comparison"]["difference_idr"].as_f64(),
-                        difference_pct: offer["comparison"]["difference_pct"].as_f64(),
+                        difference_idr: offer["comparison"]["difference_idr"].as_f64().map(hundredths),
+                        difference_pct: offer["comparison"]["difference_pct"].as_f64().map(hundredths),
                     });
                 }
             }
@@ -539,7 +544,7 @@ impl PriceCheck {
         }
         for platform in &mut platforms {
             let gaps: Vec<_> = platform.prices.iter().flatten().filter_map(|price| price.difference_pct).collect();
-            platform.average_pct = (!gaps.is_empty()).then(|| gaps.iter().sum::<f64>() / gaps.len() as f64);
+            platform.average_pct = (!gaps.is_empty()).then(|| hundredths(gaps.iter().sum::<f64>() / gaps.len() as f64));
         }
         platforms.sort_by(|a, b| a.average_pct.unwrap_or(f64::MAX).total_cmp(&b.average_pct.unwrap_or(f64::MAX)));
         Some(Self { check_in, check_out: check_in + Days::new(1), properties, platforms })
@@ -793,6 +798,13 @@ mod tests {
         let text = check.markdown();
         assert!(text.contains("| Agoda | -10% | -20% | — | -15% |") && text.contains("- Ubud: data belum tersedia."), "{text}");
         assert!(PriceCheck::build(night, &[None, None, None]).is_none());
+        // Briefing membandingkan harga baru dengan harga yang pernah disimpan sebagai JSON.
+        for step in 1..400 {
+            let gap = |part: i32| Some(-100.0 / 7.0 * f64::from(step * part) / 13.0);
+            let check = PriceCheck::build(night, &[scan(vec![offer("Agoda", None, 900.0, gap(1))]), scan(vec![offer("Agoda", None, 800.0, gap(3))]), None]);
+            let fresh = json!(check);
+            assert_eq!(serde_json::from_str::<Value>(&fresh.to_string()).unwrap(), fresh);
+        }
         let partial = PriceCheck::build(night, &[scan(vec![]), scan(vec![offer("Grün", None, 500.0, None), offer("Agoda", None, 400.0, Some(-20.0))]), None]).unwrap();
         assert!(partial.properties[0].is_empty() && !partial.properties[1].is_empty() && !partial.properties[2].is_empty());
         assert!(partial.markdown().contains("- Uluwatu: Google Hotels tidak menampilkan harga. Dipindai 2026-12-30 13:10 WITA."));
