@@ -109,10 +109,27 @@ Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu ser
 
 ## Izin yang masih diperlukan
 
-Kapasitas memerlukan keputusan terpisah: jumlah kamar Uluwatu yang dapat dijual, tanggal mulai berlaku, perlakuan kamar rusak jangka panjang, dan nama pemilik angkanya.
+Seluruh sisa bagian memerlukan satu persetujuan untuk lima view agregat di [rancangan yang belum dijalankan](sales-production-access.review.sql). Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel.
 
-1. Persetujuan tertulis pemilik VHP untuk daftar properti dan tanggal minimum–maksimum yang boleh dibaca. Persetujuan baru diperlukan untuk tanggal Uluwatu selain 22 Desember 2026 serta seluruh tanggal Canggu dan Ubud. Periode bergulir juga memerlukan batas maju yang disetujui secara eksplisit.
-2. Persetujuan pemilik database atas definisi reservasi unik, kelengkapan per tanggal, dan pemetaan satu kanal per reservasi. Setelah itu, pemilik database dapat meninjau pembuatan view agregat dan pemberian `SELECT` hanya kepada role pembaca dengan pembatasan cakupan di sisi database. Tetapkan nama view, role, dan periode yang disetujui sebelum mengubah pembatasan adapter live.
-3. Untuk bagian v3 lain, persetujuan baca terpisah per sumber, periode, properti, dan kolom agregat diperlukan untuk WhatsApp, GA, Google Ads, Meta Ads, booking funnel, dan workbook. Pembanding historis dan OTB live juga memerlukan cakupan VHP tersendiri. Kontrak ini mencakup produksi harian dan Pick Up saja.
+| View | Tabel sumber | Cakupan | Bagian yang terbuka |
+| --- | --- | --- | --- |
+| `ai_office_sales_daily_v3` | `all_reservation_list`, `_dlt_loads` | Tiga properti. Tanggal booking 92 hari terakhir dan 364–434 hari lalu | Pick Up, Channels, Property × Channel, Sales by Channels, MoM, YoY, Day by day, pembatalan, dan sisi booking Live now serta Fill-up |
+| `ai_office_on_the_books_v1` | `all_reservation_list`, `_dlt_loads` | Tiga properti. Malam ini dan 29 malam berikutnya | On the books |
+| `ai_office_whatsapp_hourly_v1` | `wa_conversations` | 92 hari terakhir, per jam | WhatsApp Enquiries, Today hour by hour, Strength of the day |
+| `ai_office_web_daily_v1` | `site_overview_analytic`, `traffic_by_source_analytic`, `bookings_analytic` | grunresorts. 92 hari terakhir dan 364–434 hari lalu | Google Analytics |
+| `ai_office_google_ads_daily_v1` | `account_performance_ads` | 92 hari terakhir dan 364–434 hari lalu | Google Ads, dikerjakan terakhir |
+
+Batas 92 hari menampung bulan lalu beserta periode sebelumnya. Rentang 364–434 hari menampung pembanding tahun lalu.
+
+Yang harus dipastikan pemilik data:
+
+- **Kapasitas:** jumlah kamar jual per properti, tanggal mulai berlaku, dan perlakuan kamar rusak jangka panjang. Tanpa ini target 80% dan persentase kamar tetap kosong.
+- **On the books:** HTML acuan hanya mengecualikan reservasi batal, sedangkan kontrak repo juga mengecualikan tentative. Kode status tentative diperlukan.
+- **Definisi VHP:** satu kanal per reservasi, aturan hari lengkap, serta kelengkapan riwayat Canggu dan Ubud.
+- **Google Analytics:** satu baris final per tanggal, supaya sesi tidak terjumlah ganda, dan mata uang revenue.
+
+Tabel Meta Ads tidak ditemukan di skema `public`, jadi sumbernya perlu ditetapkan tersendiri. Persetujuan mengirim agregat ke GPT-6 Luna terpisah dari izin baca.
+
+Setelah view tersedia, adapter live masih perlu dibuka dari cakupan pilot dan membaca `channel_detail`, pembatalan, serta view WhatsApp, web, dan On the books.
 
 Acuan: [Issue #18](https://github.com/geestg/grun-ai-office/issues/18) dan [Sales Production v3](../README.md#sales-production-v3-di-koordinator).
