@@ -151,3 +151,49 @@ Bagian ini menggantikan tampilan dashboard pada catatan 16.50 WITA. `:43112` men
 - **Tes:** 125 tes Rust, 67 tes Node, dan E2E penuh berurutan 14 dari 14 pada kode yang di-commit.
 - **Uji live, zoom 100%:** pada 1366×768 laporan terbaru berakhir di piksel 616 dari 768, tanpa menggulir. Arsip memuat 18 versi dalam empat halaman dan versi tertua `2026-12-30.1` terbuka. PDF dan HTML terunduh. Pada 390×844 tidak ada yang melebar.
 - **Pembaruan otomatis:** halaman memeriksa hasil baru setiap 60 detik. Satu dari enam pengukuran tidak mencatat pemeriksaan itu dalam 64 detik; penyebabnya belum diketahui dan tidak terulang.
+
+## Handoff: Koordinator satu halaman dan gerak · 31 Desember 2026, 00.45 WITA
+
+Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 WITA. `:43112` menjalankan `6000f84`. Semua commit masih lokal di `feat/coordinator-workspace`. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`.
+
+| Commit lokal | Hasil |
+| --- | --- |
+| `282f9ff` | Halaman Koordinator satu halaman, skala visual tunggal, gerak, kaca, dan perbaikan regresi |
+| `6000f84` | Satu kalimat temuan per baris Hasil agen, dan kanal terbesar pada temuan Pick Up |
+
+- **Halaman:** Morning Board di kiri dan laporan terbaru di kanan. Di ponsel laporan lebih dulu. **Baca laporan**, Hasil agen, dan Arsip dibuka di tempat. Arsip menampilkan lima versi per tanggal, dengan tombol untuk seluruh versinya.
+- **Gerak:** angka hanya bergerak bila metrik, properti, periode, dan satuannya sama. Menu Tim, notifikasi, dan Tanya Koordinator mengembang dari tombolnya. Lenis hanya menghaluskan roda tetikus. Dengan `prefers-reduced-motion`, semuanya langsung ke keadaan akhir.
+- **Dependensi baru, versi tetap:** `motion` 15.0.3 dan `lenis` 1.3.32. Yang sudah ada: `three` 0.186.1, `vite` 8.4.4, `concurrently` 10.0.6, Node 22.22.2.
+
+**Regresi yang diperbaiki**
+
+| Gejala | Penyebab | Perbaikan |
+| --- | --- | --- |
+| PageDown setelah roda hanya bergeser 178 dari 602 px | Sisa animasi Lenis menimpa gulir bawaan | Tombol gulir, batang gulir, dan sentuhan menghentikan Lenis |
+| Agen tertinggal dalam status bekerja | Status di layar menunggu bingkai berikutnya, tugas turunan tidak ditutup saat jawaban selesai, dan koneksi yang mati tanpa ditutup ditunggu selamanya | Status ditulis langsung, tugas ditutup di setiap akhir jawaban, dan 45 detik tanpa data dianggap terputus |
+| Reduced motion masih mencatat animasi | Transisi CSS dipersingkat, tidak dimatikan | Transisi dimatikan |
+| E2E dapat memakai biner Rust lama | Runner tidak membangunnya | Runner menjalankan `cargo build` lebih dulu |
+| E2E gagal setelah WSL dimulai ulang | Pendaftaran `WSLInterop` hilang, dan Chrome 159 `--dump-dom` macet juga untuk halaman kosong | Program Windows dipanggil lewat `/init`, dan DOM dibaca lewat CDP |
+
+- **Polling 64 detik:** pada `:43112`, pemeriksaan tercatat di detik 61,6, 121,6, dan 181,6. Penyebab satu pengukuran lama yang kosong tidak terbukti. Satu celah yang bisa menimbulkannya sudah ditutup: permintaan yang macet kini berakhir setelah 20 detik.
+- **Tes:** 125 tes Rust, 73 tes Node, build produksi, dan 15 dari 15 langkah E2E lulus. E2E dijalankan pada `6000f84` dalam dua bagian bersamaan. Kontras teks terendah 5,11:1.
+- **Uji live `:43112`, zoom 100%:** pada 1366×768 dan 1920×1080, judul, periode, status, KPI, dan **Baca laporan** terlihat tanpa menggulir (tepi bawah tombol di piksel 481). Pada 390×844 tidak ada yang melebar. PDF dan HTML terunduh, dan tidak ada galat JavaScript.
+
+**Run timer 19:05 WITA, 30 Desember 2026: tidak berhasil**
+
+- WSL mati pukul 18:27 sampai 23:54 WITA, jadi run tidak berjalan pada waktunya.
+- Run susulan dari `Persistent=true` mulai 23:54:59 WITA. Refresh Supabase gagal pukul 23:55:10; layanan lain di host juga gagal memakai jaringan pada menit itu. Pukul 23:55:15 manajer pengguna systemd dihentikan dan prosesnya ikut berhenti: `Result=signal`, `code=killed, status=15/TERM`.
+- Timer sudah mencatat pemicunya, jadi run tidak diulang. Briefing terakhir tanggal itu tetap `2026-12-30.7` (13:38 WITA). Tidak ada versi baru atau ganda. Snapshot Pick Up mempertahankan angkanya dan mencatat `failed_at` 23:54:59.
+- `2026-12-30.7` di `:43102` dan `:43112` sama kecuali waktu pemeriksaannya: 13:38 dan 17:02 WITA.
+- Briefing tidak dijalankan manual. Pembuatan versi baru oleh jadwal sore dan penyalinannya ke `:43112` belum terbukti.
+
+**Yang masih kurang**
+
+- **Nomor versi 31 Desember:** membuka `:43112` setelah tengah malam menerbitkan `2026-12-31.1` di penyimpanannya sendiri. Run 08:05 di `:43102` akan memakai nomor yang sama, lalu salinannya menimpa versi itu. Bila `:43112` sudah punya nomor lebih tinggi, versi jadwal tidak tampil sebagai yang terbaru.
+- **Ketahanan jadwal:** run susulan mulai sebelum jaringan siap dan tidak diulang setelah dihentikan. Unit belum diubah karena termasuk baseline.
+- **`:43102`** dijalankan lagi pada rilis yang sama, `0d98940`, setelah WSL dimulai ulang.
+- **Dari handoff sebelumnya:** akses data, definisi metrik, `luna.env`, dan integrasi dengan `main` masih menunggu.
+
+**Langkah berikutnya:** periksa jurnal run 08:05 WITA 31 Desember, cocokkan versinya di `:43102` dan `:43112`, lalu putuskan perbaikan unit timer.
+
+Tangkapan layar memuat data perusahaan, jadi disimpan di luar repo: `~/.local/state/grun-ai-office/preview-workspace/tangkapan-2026-12-31/`.
