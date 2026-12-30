@@ -5,11 +5,11 @@
   "created_at": "2026-12-30T08:00:00+08:00",
   "synthetic": true,
   "headline": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
-  "text": "**Briefing 30 Desember 2026 (simulasi, data contoh)**\n\n**1. Penjualan Uluwatu**\n\nPick Up terakhir tersedia untuk 22 Desember: 17 room nights dari 5 booking. Data hari ini belum tersedia. Target harian belum terverifikasi. Izin baca VHP berhenti di tanggal itu. Tanggal berikutnya memerlukan persetujuan tertulis pemilik VHP.\n\n*tanggal booking 22 Des · Fixture sintetis, dimuat 22 Des 09:00 WITA · parsial, usang 8 hari*\n\nData belum tersedia: Prioritas B2B.\n\nVersi 2026-12-30.1 · dibuat 30 Desember 2026 08:00 WITA",
+  "text": "**Briefing 30 Desember 2026 (simulasi, data contoh)**\n\n**1. Pick Up Uluwatu**\n\nPick Up terakhir tersedia untuk 22 Desember: 17 room nights dari 5 booking. Data hari ini belum tersedia. Target harian belum terverifikasi. Izin baca VHP berhenti di tanggal itu. Tanggal berikutnya memerlukan persetujuan tertulis pemilik VHP.\n\n*tanggal booking 22 Des · Fixture sintetis, dimuat 22 Des 09:00 WITA · parsial, usang 8 hari*\n\nData belum tersedia: Prioritas B2B.\n\nVersi 2026-12-30.1 · dibuat 30 Desember 2026 08:00 WITA",
   "items": [
     {
       "topic": "penjualan",
-      "title": "Penjualan Uluwatu",
+      "title": "Pick Up Uluwatu",
       "headline": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
       "finding": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights dari 5 booking. Data hari ini belum tersedia. Target harian belum terverifikasi.",
       "action": "Izin baca VHP berhenti di tanggal itu. Tanggal berikutnya memerlukan persetujuan tertulis pemilik VHP.",
@@ -42,7 +42,8 @@
       "sources": [
         "vhp"
       ],
-      "weight": 95
+      "weight": 95,
+      "snapshot_version": 1
     },
     {
       "topic": "sosial",
@@ -71,7 +72,8 @@
       "sources": [
         "linkedin"
       ],
-      "weight": 0
+      "weight": 0,
+      "snapshot_version": null
     }
   ],
   "gaps": [
@@ -81,5 +83,7 @@
       "failed": null
     }
   ],
-  "refresh_failed": false
+  "refresh_failed": false,
+  "source_check": "Diperiksa 30 Desember 2026 08:00 WITA. Pemuatan VHP terakhir 22 Desember 2026 09:00 WITA, snapshot Pick Up 22 Desember 2026 v1. Pemuatan berikutnya terlambat.",
+  "source_alert": true
 }

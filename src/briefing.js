@@ -7,6 +7,7 @@ export const BRIEFING_AGENT = 'coordinator';
 export const BOARD_VIEW = 'morning-board';
 
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
+const POLL_MS = 5 * 60_000; // versi baru dari pemuatan VHP berikutnya, tanpa membaca ulang sumber
 const READING_MS = 3200; // waktu membaca bubble sebelum percakapan terbuka sendiri
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -89,7 +90,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
       ...(entry.owner ? [el('p', { textContent: `Pemilik: ${entry.owner}` })] : []),
       el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])),
       el('p', { className: 'note', textContent: `${entry.property} · data ${entry.basis} ${span}` }),
-      el('p', { className: 'note', textContent: `${entry.source}, ${time} · ${entry.completeness}` }),
+      el('p', { className: 'note', textContent: `${entry.source}, ${time} · ${entry.completeness}${entry.snapshot_version ? ` · snapshot v${entry.snapshot_version}` : ''}` }),
       ...(entry.stale_days ? [el('p', { className: 'stale', textContent: `Data usang ${entry.stale_days} hari` })] : []),
       ...(entry.note ? [el('p', { className: 'note', textContent: entry.note })] : []),
       link);
@@ -109,6 +110,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
       el('h2', { textContent: 'Data belum tersedia' }),
       el('dl', { className: 'gaps' }, ...briefing.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])),
       el('p', { className: 'note', textContent: `Versi ${briefing.id}` }),
+      el('p', { className: briefing.source_alert ? 'stale' : 'note', textContent: briefing.source_check }),
     );
     board.hidden = false;
     status.textContent = '';
@@ -184,9 +186,10 @@ export function createBriefing({ isReady, addMessage, openChat, isIdle, isReadin
     return retries > 0 && Date.now() - loadedAt > RETRY_MS && latest.gaps.some((gap) => gap.failed);
   };
 
-  function load(refresh = false) {
-    if (!refresh && !outdated()) return Promise.resolve(latest);
-    if (!pending) {
+  // `quiet` hanya menanyakan versi tersimpan, jadi Koordinator tidak terlihat bekerja.
+  function load(refresh = false, quiet = false) {
+    if (!refresh && !quiet && !outdated()) return Promise.resolve(latest);
+    if (!pending && !quiet) {
       onPreparing(true);
       if (latest?.date === witaToday()) retries -= 1;
       else retries = 5;
@@ -197,7 +200,7 @@ export function createBriefing({ isReady, addMessage, openChat, isIdle, isReadin
       onBoard(briefing);
       delivering = delivering.then(() => deliver(briefing));
       return briefing;
-    }).finally(() => { pending = null; onPreparing(false); });
+    }).finally(() => { pending = null; if (!quiet) onPreparing(false); });
     return pending;
   }
 
@@ -222,8 +225,12 @@ export function createBriefing({ isReady, addMessage, openChat, isIdle, isReadin
     latest = null;
     bubble.hide();
   }
-  // Sumber yang sudah terbaca tidak diperiksa berkala.
-  const check = () => { if (latest && outdated() && !document.hidden) start(); };
+  // Server hanya membaca sumber lagi bila harinya berganti atau pembacaan sebelumnya gagal.
+  const check = () => {
+    if (!latest || document.hidden || !isReady()) return;
+    if (outdated()) start();
+    else if (Date.now() - loadedAt > POLL_MS) load(false, true).catch(() => { /* dicoba lagi pada pemeriksaan berikutnya */ });
+  };
   document.addEventListener('visibilitychange', check);
   setInterval(check, 60_000);
   return { start, load, reset, hideBubble: bubble.hide, get latest() { return latest; } };

@@ -7,6 +7,8 @@ Modelnya selalu GPT-6 Luna. Rahasia dibaca dari berkas privat dan tidak pernah d
 
     python3 scripts/preview.py            bangun HEAD lalu ganti preview
     python3 scripts/preview.py --restart  jalankan ulang rilis terakhir, misalnya setelah key diisi
+    python3 scripts/preview.py --briefing perbarui snapshot dan briefing preview satu kali
+    python3 scripts/preview.py --timer    pasang unit timer briefing preview tanpa mengaktifkannya
 """
 
 import json
@@ -32,6 +34,12 @@ LUNA_ENV = CONFIG / "luna.env"
 OFFICE_CODES = SERVICE / "fixture-runtime-4eb331b/office-codes.json"
 HOTELS = SERVICE / "google-hotels-2026-12-22"
 WINDSOR_ENV = HOME / "src/grun-ai-office/.env"
+
+
+UNITS = HOME / ".config/systemd/user"
+JOB = "grun-briefing-preview"
+# Pemuatan VHP teramati pukul 07:57, 12:57, dan 18:57 WITA. Jeda delapan menit memberi waktu selesai.
+SCHEDULE = ("08:05", "13:05", "19:05")
 
 
 def private_env(path, names):
@@ -116,10 +124,55 @@ def stop(pid):
     sys.exit("Preview lama tidak berhenti.")
 
 
+def briefing(release):
+    """Satu kali jalan memakai rilis dan penyimpanan preview yang sedang dipakai."""
+    env = environment()
+    os.chdir(release)
+    os.execve(release / "grun-ai-office", [JOB, "--briefing-daily"], env)
+
+
+def timer():
+    times = "\n".join(f"OnCalendar=*-*-* {at}:00 Asia/Makassar" for at in SCHEDULE)
+    service = f"""[Unit]
+Description=GRÜN AI Office preview: briefing setelah pemuatan VHP
+StartLimitIntervalSec=1h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {ROOT}/scripts/preview.py --briefing
+UMask=0077
+TimeoutStartSec=5min
+Restart=on-failure
+RestartSec=10min
+"""
+    schedule = f"""[Unit]
+Description=Jadwal briefing preview GRÜN AI Office (WITA)
+
+[Timer]
+{times}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+    UNITS.mkdir(parents=True, exist_ok=True)
+    (UNITS / f"{JOB}.service").write_text(service)
+    (UNITS / f"{JOB}.timer").write_text(schedule)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    print(f"Unit {JOB} terpasang, belum aktif. Jadwal: {', '.join(SCHEDULE)} WITA.")
+    print(f"Uji sekali: systemctl --user start {JOB}.service")
+    print(f"Aktifkan:   systemctl --user enable --now {JOB}.timer")
+
+
 def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     record = STATE / "running.json"
+    if sys.argv[1:] == ["--timer"]:
+        return timer()
+    if sys.argv[1:] == ["--briefing"]:
+        return briefing(Path(json.loads(record.read_text())["release"]))
     if sys.argv[1:] == ["--restart"]:
         last = json.loads(record.read_text())
         sha, release = last["sha"], Path(last["release"])

@@ -360,7 +360,7 @@ async fn produce_briefing(
     let briefings = state.runtime.briefings.clone();
     let result = tokio::task::spawn_blocking(move || {
         let now = Utc::now().with_timezone(&crate::sales_production::WITA);
-        let collect = |date| Collected::read(&sources, date, now);
+        let collect = |date| Collected::read(&sources, &briefings.snapshots, date, now);
         if refresh { briefings.refresh(now, collect) } else { briefings.open(now, collect) }
     });
     stored_response(result.await, |stored| Json(stored.public()).into_response())

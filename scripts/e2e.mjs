@@ -624,7 +624,7 @@ try {
       assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
       assert.deepEqual(v[`empty${w}`], { text: 'Koordinator\nPercakapan\nMorning Board', messages: 0, ready: true }, `${w}: chat kosong`);
       assert.equal(v[`sales${w}`] && v[`changed${w}`], true, `${w}: laporan Sales Production termuat`);
-      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Fill-up target|Channels|Day by day|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
+      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Pick Up|Fill-up target|Channels|Day by day|Room Production|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
       assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production lengkap Canggu minggu lalu.' });
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
     }
@@ -720,6 +720,11 @@ try {
         // Refresh dan kembali ke kantor memakai pesan yang sudah ada.
         { nav: `${vite.url}/?r=${w}` }, { waitFor: ready, timeout: 20000 }, { wait: 1500 },
         { as: `again${w}`, eval: `({ shown: ${shown}, messages: (${messages}).join(), panel: document.body.dataset.panel, requests: ${requests} })` },
+        // Job menerbitkan versi terkoreksi saat kantor terbuka: tab menerimanya tanpa muat ulang atau ketikan.
+        { eval: `(() => { fetch('/api/office/briefing', { method: 'POST' }).then(() => { const now = Date.now; Date.now = () => now() + 360000; document.dispatchEvent(new Event('visibilitychange')); }); return true; })()` },
+        { as: `pushed${w}`, waitFor: `${shown} && (${messages}).length === 2`, timeout: 8000 },
+        { as: `versions${w}`, eval: `(${messages}).join()` },
+        { waitFor: `document.body.dataset.panel === 'chat' && !${shown}`, timeout: 8000 },
         // Hari WITA berikutnya datang saat manager mengetik di panel lain.
         ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="grun-mail"]'), { wait: 400 },
         ...clickOn('#input'), { type: 'draf manager' },
@@ -728,7 +733,7 @@ try {
         { wait: 4500 },
         { as: `kept${w}`, eval: `({ shown: ${shown}, focus: document.activeElement.id, draft: document.getElementById('input').value, agent: ${$text('who-name')}, messages: (${messages}).length })` },
         ...clickOn('#briefing-open'),
-        { as: `clicked${w}`, waitFor: `${$text('who-name')} === 'Koordinator' && !${shown} && document.querySelectorAll('.msg[data-briefing]').length === 2`, timeout: 8000 },
+        { as: `clicked${w}`, waitFor: `${$text('who-name')} === 'Koordinator' && !${shown} && document.querySelectorAll('.msg[data-briefing]').length === 3`, timeout: 8000 },
         { eval: `(() => { localStorage.clear(); return true; })()` },
       );
     }
@@ -739,7 +744,7 @@ try {
       const { text, still, ...place } = v[`place${w}`];
       assert.equal(still, w === 390, `${w}: mengikuti prefers-reduced-motion`);
       assert.deepEqual(place, { inside: true, above: true, tail: true }, `${w}: bubble keluar dari Koordinator`);
-      assert.match(v[`message${w}`], /^\d{4}-\d{2}-\d{2}\.1$/, `${w}: satu pesan setelah animasi`);
+      assert.match(v[`message${w}`], /^\d{4}-\d{2}-\d{2}\.\d+$/, `${w}: satu pesan setelah animasi`);
       assert.equal(v[`opened${w}`], true, `${w}: percakapan terbuka sendiri`);
       assert.deepEqual({ ...v[`chat${w}`], text: 0 }, { briefings: 1, text: 0, requests: 1, overflow: false }, `${w}: satu pesan dan satu permintaan`);
       assert.equal(v[`board${w}`] && v[`detail${w}`], true, `${w}: Morning Board dan rincian terbuka`);
@@ -754,8 +759,11 @@ try {
       assert.deepEqual([v[`target${w}`].lines, /\b67\b|53,6|80%/.test(v[`target${w}`].text)], [0, false]);
       assert.equal(v[`nights${w}`], '17', `${w}: rincian memakai angka yang sama`);
       assert.deepEqual(v[`again${w}`], { shown: false, messages: v[`message${w}`], panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
+      const [before, after] = v[`versions${w}`].split(',').map((id) => Number(id.split('.')[1]));
+      assert.deepEqual([v[`pushed${w}`], after], [true, before + 1], `${w}: versi baru dari job tampil sendiri`);
+      assert.match(v[`items${w}`].text, /parsial · snapshot v1/);
       assert.equal(v[`next${w}`], true, `${w}: briefing hari berikutnya`);
-      assert.deepEqual(v[`kept${w}`], { shown: true, focus: 'input', draft: 'draf manager', agent: 'GRÜN Mail', messages: 2 }, `${w}: fokus dan draf terjaga`);
+      assert.deepEqual(v[`kept${w}`], { shown: true, focus: 'input', draft: 'draf manager', agent: 'GRÜN Mail', messages: 3 }, `${w}: fokus dan draf terjaga`);
       assert.equal(v[`clicked${w}`], true, `${w}: bubble membuka percakapan`);
     }
   });

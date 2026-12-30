@@ -27,11 +27,36 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Fill-up target | Room nights terjual per hari dibagi 80% kamar yang dapat dijual | Pilot harian. Target belum terverifikasi sampai kapasitas resmi dikonfirmasi, jadi hanya room nights aktual yang tampil |
 | Channels | Booking, room nights, revenue, ADR, dan porsi revenue per kanal | Pilot Pick Up. VHP di view ini hanya memakai label `OTA`, tanpa nama OTA |
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal | Pilot harian, satu tanggal |
+| Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
 | On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status bukan batal. Acuan tetap menghitung complimentary di sini | Belum ada view. Perlu `property`, `stay_date`, `rooms`, `last_loaded_at`, `is_complete` |
 | Today, hour by hour | Chat dan permintaan kamar WhatsApp per jam. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya | Izin WhatsApp belum ada |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
 
 Grup kanal mengikuti kontrak v3 repo: Event masuk Direct. Acuan memisahkan Event sebagai grup sendiri.
+
+Pick Up memakai tanggal booking. Room Production dan On the books memakai tanggal inap. Ketiganya tidak saling menggantikan: permintaan Room Production atau On the books dijawab “data belum tersedia” tanpa kueri, bukan dengan angka Pick Up. Definisi Room Production di atas perlu dicocokkan dengan laporan bernama sama di VHP sebelum view-nya dibuat.
+
+### Waktu pemuatan VHP
+
+| Pemuatan terakhir yang terlihat (WITA) | Masih terakhir saat dibaca |
+| --- | --- |
+| 24 Desember 07:57:07 | 24 Desember sekitar 11:00 |
+| 26 Desember 12:56:47 | 26 Desember sekitar 17:00 |
+| 28 Desember 18:57:12 | 28 Desember sekitar 21:00 |
+| 29 Desember 18:57:19 | 30 Desember 03:25 |
+| 30 Desember 07:57:09 | 30 Desember 09:53 |
+
+Polanya konsisten dengan tiga pemuatan sehari, sekitar 07:57, 12:57, dan 18:57 WITA. Pola ini disimpulkan dari `last_loaded_at`, bukan dari konfigurasi pipeline, jadi pemilik pipeline perlu mengonfirmasinya. Job briefing disarankan pukul 08:05, 13:05, dan 19:05 WITA.
+
+### VHP x GRÜN Integration API
+
+Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu serta Collective. API belum dipanggil.
+
+- **Akses:** koleksi hanya memuat `{{baseUrl}}`. Host produksi tidak ada di dokumen, koleksi, atau konfigurasi aplikasi. Dokumen menyebut URL dan kredensial produksi diberikan setelah go-live, dan masa staging 30 hari.
+- **Filter tanggal Reservation List (`rsvList`):** `fromDate` dan `toDate` hanya dijelaskan sebagai “data range”. Dokumen tidak menyebut apakah filternya memakai `creation-date`, `arrival-date`, atau tanggal menginap. Jangan pakai sampai diuji: minta satu tanggal, lalu periksa kolom tanggal mana yang selalu berada di dalam rentang.
+- **Kecocokan laporan:** `creation-date`, `nights`, `room-qty`, `reservation-status`, `complimentary`, dan `total-revenue` cukup untuk Pick Up. On the books dapat dihitung dari kedatangan dan keberangkatan bila filternya menjangkau semua reservasi yang menginap. Room Production lebih cocok dari `inhouseGuestList`, yang punya `inhouse-date`.
+- **Data tamu:** respons `rsvList` dan `inhouseGuestList` selalu membawa nama, email, dan telepon, tanpa pilihan kolom. Izin yang ada hanya mencakup view agregat. Pembacaan API memerlukan izin tersendiri, dan hanya agregat yang boleh disimpan.
+- **Biaya:** panduan ETL internal menyebut request API VHP berbayar. Tetapkan tarif dan batas panggilan sebelum menjadwalkannya.
 
 ### Perbedaan antaracuan
 

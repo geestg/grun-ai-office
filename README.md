@@ -172,11 +172,19 @@ Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti pr
 
 ### Briefing pembuka
 
-Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, pesan percakapan, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di Morning Board membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian. `--briefing-daily` menjalankan jalur yang sama dari terminal. Tidak ada penjadwal yang dipasang.
+Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, pesan percakapan, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di Morning Board membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
+
+`--briefing-daily` membaca ulang sumber satu kali dan aman diulang. Agregat Pick Up disimpan di `TASK_DATA_DIR/snapshots/pick-up/<properti>/<tanggal bisnis>.json`, satu berkas per properti, jenis laporan, dan tanggal bisnis WITA:
+
+- Input yang sama tidak menambah snapshot, versi briefing, atau pesan. Pemuatan baru dengan angka yang sama hanya memajukan waktu pemeriksaan di Morning Board.
+- Angka yang dikoreksi menaikkan versi snapshot dan menerbitkan versi briefing berikutnya. Kantor yang sedang terbuka menerimanya dalam lima menit tanpa muat ulang.
+- Bila sumber gagal atau barisnya hilang, snapshot terakhir tetap dipakai beserta tanggalnya, statusnya tampil, dan perintah keluar dengan kode gagal. Pemuatan ditandai terlambat setelah 14 jam.
+
+Di Asus, `python3 scripts/preview.py --briefing` menjalankan job itu untuk preview. `python3 scripts/preview.py --timer` memasang unit `grun-briefing-preview` tanpa mengaktifkannya, dengan jadwal 08:05, 13:05, dan 19:05 WITA. Tidak ada penjadwal untuk layanan `:3101`.
 
 Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, bubble dan pesan menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu panel dan chat menulis "belum terverifikasi".
 
-Urutan prioritas mengikuti dampak: Pick Up yang belum punya target terverifikasi atau penjualan di bawah target, penawaran di bawah Situs Resmi, tamu yang perlu dipulihkan, lalu LinkedIn bila berubah sedikitnya 20% dari pekan sebelumnya. Data usang turun peringkat dan diberi umur. Dalam mode fixture, seluruh briefing berlabel simulasi. Guest Happiness, pace, dan prioritas B2B tampil sebagai data yang belum tersedia sampai sumbernya diizinkan.
+Urutan prioritas mengikuti dampak: Pick Up yang belum punya target terverifikasi atau penjualan di bawah target, penawaran di bawah Situs Resmi, tamu yang perlu dipulihkan, lalu LinkedIn bila berubah sedikitnya 20% dari pekan sebelumnya. Data usang turun peringkat dan diberi umur. Dalam mode fixture, seluruh briefing berlabel simulasi. Guest Happiness, Room Production, On the books, dan prioritas B2B tampil sebagai data yang belum tersedia sampai sumbernya diizinkan.
 
 Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan tujuh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan bahwa datanya belum tersedia. Fixture tidak dipakai sebagai pengganti.
 

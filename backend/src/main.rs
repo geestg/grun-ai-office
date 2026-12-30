@@ -17,6 +17,7 @@ mod sales_blocks;
 mod sales_production;
 mod sales_scope;
 mod sales_v3;
+mod snapshots;
 mod sources;
 mod store;
 mod supabase_sales;
@@ -63,13 +64,16 @@ async fn main() -> Result<()> {
             println!("Sesi Supabase RO diperbarui.");
             return Ok(());
         }
-        // Satu kali jalan memakai jalur yang sama dengan kantor. Tidak ada penjadwal yang dipasang.
+        // Satu kali jalan untuk penjadwal: selalu membaca sumber, dan aman diulang.
         [action] if action == "--briefing-daily" => {
             let now = chrono::Utc::now().with_timezone(&sales_production::WITA);
             let sources = read_sources(&config);
-            let stored = briefing::Briefings::new(&config.task_dir)
-                .open(now, |date| briefing::Collected::read(&sources, date, now))?;
-            println!("{}", stored.briefing.id);
+            let briefings = briefing::Briefings::new(&config.task_dir);
+            let stored = briefings
+                .refresh(now, |date| briefing::Collected::read(&sources, &briefings.snapshots, date, now))?;
+            println!("{}", stored.job_report(now));
+            // Kode keluar gagal membuat systemd mengulang; briefing terakhir tetap tersimpan.
+            anyhow::ensure!(!stored.refresh_failed, "Sebagian sumber gagal dibaca. Angka terakhir dipertahankan.");
             return Ok(());
         }
         [action, id] if action == "--publish-company-report" => {

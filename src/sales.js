@@ -30,8 +30,9 @@ function summary(r) {
     ['Revenue booked', rupiah(r.totals.revenue_idr)], ['ADR', rupiah(r.totals.adr_idr)],
   ];
   return [
+    el('h3', { textContent: 'Pick Up' }),
     el('p', { textContent: `${r.property} · tanggal booking ${period} (WITA)` }),
-    note(`${r.source} · pemuatan ${r.loaded_at || EMPTY} · status ${r.status}`),
+    note(`${r.source} · pemuatan ${r.loaded_at || EMPTY} · status ${r.status}${r.snapshot_version ? ` · snapshot v${r.snapshot_version}` : ''}`),
     rows
       ? el('dl', { className: 'totals' }, ...rows.flatMap(([label, value]) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))
       : el('p', { textContent: r.status === 'gagal dibaca' ? 'Supabase gagal dibaca. Coba muat ulang.' : `Produksi: ${EMPTY}.` }),

@@ -57,6 +57,7 @@ pub(crate) struct Blocks {
     fill: bool,
     channels: bool,
     days: bool,
+    rooms: bool,
     otb: bool,
     hours: bool,
 }
@@ -66,6 +67,7 @@ impl Blocks {
         fill: true,
         channels: true,
         days: true,
+        rooms: true,
         otb: true,
         hours: true,
     };
@@ -78,6 +80,7 @@ impl Blocks {
         }
         let words = || question.split(|c: char| !c.is_alphanumeric());
         let fill = has(&["fill-up target", "fill up target", "target fill-up", "target hunian"]);
+        let rooms = has(&ROOM_PRODUCTION_NAMES);
         let otb = words().any(|word| word == "otb") || has(&["on the books"]);
         let sales = fill
             || otb
@@ -86,6 +89,7 @@ impl Blocks {
             });
         let asked = Self {
             fill,
+            rooms,
             otb,
             channels: sales
                 && words().any(|word| word == "channels")
@@ -99,6 +103,11 @@ impl Blocks {
     /// Hanya blok berbasis tanggal booking yang punya sumber, jadi yang lain tidak memicu kueri.
     pub(crate) fn reads(self) -> bool {
         self.fill || self.channels || self.days
+    }
+
+    /// Room Production memakai tanggal inap, jadi tidak pernah dijawab dengan angka Pick Up.
+    pub(crate) fn room_production(self) -> bool {
+        self.rooms
     }
 }
 
@@ -148,9 +157,9 @@ struct Fill {
 }
 
 #[derive(Serialize)]
-struct Gap {
-    block: &'static str,
-    needs: &'static str,
+pub(crate) struct Gap {
+    pub(crate) block: &'static str,
+    pub(crate) needs: &'static str,
 }
 
 #[derive(Serialize)]
@@ -173,9 +182,17 @@ pub(crate) struct SalesReport {
     channels_failed: bool,
     days: Vec<Day>,
     gaps: Vec<Gap>,
+    /// Versi snapshot yang menjadi dasar angka ini. Kosong untuk pembacaan langsung.
+    snapshot_version: Option<u32>,
 }
 
-const ON_THE_BOOKS: Gap = Gap {
+pub(crate) const ROOM_PRODUCTION_NAMES: [&str; 2] = ["room production", "produksi kamar"];
+pub(crate) const ROOM_PRODUCTION: Gap = Gap {
+    block: "Room Production",
+    needs: "Perlu kamar terjual dan revenue per malam inap yang sudah lewat. View yang diizinkan hanya memuat tanggal booking.",
+};
+
+pub(crate) const ON_THE_BOOKS: Gap = Gap {
     block: "On the books",
     needs: "Perlu kamar terisi per tanggal inap (kedatangan sampai sebelum keberangkatan). View yang diizinkan hanya memuat tanggal booking.",
 };
@@ -206,14 +223,9 @@ pub(crate) fn read(
     now: DateTime<FixedOffset>,
     blocks: Blocks,
 ) -> SalesReport {
-    let length = range.dates().count() as u64;
-    let window = DateRange {
-        start: range.end - Days::new(length.max(WINDOW) - 1),
-        end: range.end,
-    };
     let found = source
         .filter(|_| blocks.reads())
-        .map(|source| source.produced(property, range, window, now))
+        .map(|source| fetch(source, property, range, now))
         .transpose();
     let (days, failed) = match found {
         Ok(days) => (days.flatten(), false),
@@ -223,7 +235,35 @@ pub(crate) fn read(
         }
     };
     let synthetic = source.is_some_and(SalesSource::synthetic);
-    build(property, range, window, days, now, synthetic, failed, CAPACITIES)
+    rebuild(property, range, days, now, synthetic, failed)
+}
+
+/// Tanggal yang tampil di Day by day untuk periode ini.
+fn window(range: DateRange) -> DateRange {
+    let length = range.dates().count() as u64;
+    DateRange { start: range.end - Days::new(length.max(WINDOW) - 1), end: range.end }
+}
+
+/// Agregat sumber untuk satu laporan. `None` berarti di luar cakupan dan sumber tidak dipanggil.
+pub(crate) fn fetch(
+    source: &SalesSource,
+    property: Property,
+    range: DateRange,
+    now: DateTime<FixedOffset>,
+) -> anyhow::Result<Option<BTreeMap<NaiveDate, Produced>>> {
+    source.produced(property, range, window(range), now)
+}
+
+/// Laporan dari agregat yang sudah dibaca, langsung dari sumber atau dari snapshot.
+pub(crate) fn rebuild(
+    property: Property,
+    range: DateRange,
+    days: Option<BTreeMap<NaiveDate, Produced>>,
+    now: DateTime<FixedOffset>,
+    synthetic: bool,
+    failed: bool,
+) -> SalesReport {
+    build(property, range, window(range), days, now, synthetic, failed, CAPACITIES)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -313,11 +353,21 @@ fn build(
                 room_nights: days.get(&date).map(|day| day.metrics[1]),
             })
             .collect(),
-        gaps: [ON_THE_BOOKS, HOURS].into_iter().chain(OTHERS).collect(),
+        gaps: [ROOM_PRODUCTION, ON_THE_BOOKS, HOURS].into_iter().chain(OTHERS).collect(),
+        snapshot_version: None,
     }
 }
 
 impl SalesReport {
+    pub(crate) fn with_snapshot(mut self, version: u32) -> Self {
+        self.snapshot_version = Some(version);
+        self
+    }
+
+    pub(crate) fn business_date(&self) -> NaiveDate {
+        self.period_end
+    }
+
     pub(crate) fn failed(&self) -> bool {
         self.status == "gagal dibaca" || self.channels_failed
     }
@@ -379,7 +429,7 @@ impl SalesReport {
         };
         writeln!(out, "## Sales Production · {}{label}\n", self.property).unwrap();
         if blocks.reads() {
-            writeln!(out, "Tanggal booking {period} WITA. Booking batal dan complimentary tidak dihitung.").unwrap();
+            writeln!(out, "### Pick Up\n\nTanggal booking {period} WITA. Booking batal dan complimentary tidak dihitung.").unwrap();
             self.summary(&mut out);
         }
         if blocks.fill {
@@ -391,7 +441,7 @@ impl SalesReport {
         if blocks.days {
             self.day_by_day(&mut out);
         }
-        for (asked, gap) in [(blocks.otb, &ON_THE_BOOKS), (blocks.hours, &HOURS)] {
+        for (asked, gap) in [(blocks.rooms, &ROOM_PRODUCTION), (blocks.otb, &ON_THE_BOOKS), (blocks.hours, &HOURS)] {
             if asked {
                 writeln!(out, "\n### {}\n\n{UNAVAILABLE}. {}", gap.block, gap.needs).unwrap();
             }
@@ -406,7 +456,8 @@ impl SalesReport {
 
     fn summary(&self, out: &mut String) {
         let loaded = self.loaded_at.as_deref().unwrap_or(UNAVAILABLE);
-        writeln!(out, "Sumber {} · pemuatan {loaded} · status {}.\n", self.source, self.status).unwrap();
+        let version = self.snapshot_version.map_or_else(String::new, |version| format!(" · snapshot v{version}"));
+        writeln!(out, "Sumber {} · pemuatan {loaded} · status {}{version}.\n", self.source, self.status).unwrap();
         match &self.totals {
             Some(total) => writeln!(
                 out,
@@ -639,6 +690,8 @@ mod tests {
         assert!(Blocks::asked("tampilkan sales production lengkap uluwatu 22 desember 2026") == Some(Blocks::ALL));
         let otb = Blocks::asked("on the books uluwatu").unwrap();
         assert!(otb.otb && !otb.reads());
+        let rooms = Blocks::asked("berapa revenue room production uluwatu 22 desember 2026").unwrap();
+        assert!(rooms.room_production() && !rooms.reads(), "tanggal inap tidak dijawab dengan Pick Up");
         for other in [
             "tampilkan pick up uluwatu, rinci per kanal",
             "buat caption acara nonton football di uluwatu",

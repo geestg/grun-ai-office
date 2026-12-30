@@ -75,30 +75,34 @@ async function mocks(t, approved) {
     res.writeHead(200, { 'x-request-id': 'req-uji' });
     res.end(chunk({ content: reply.text ?? reply }) + 'data: [DONE]\n\n');
   });
-  const loaded = '2026-12-22T01:00:00Z';
+  // Pemuatan VHP yang dapat diganti atau diputus oleh tes.
+  const vhp = { loaded: '2026-12-22T01:00:00Z', ota: [4, 15, 2160000], down: false };
   const supabase = http.createServer((req, res) => {
     reads.push(req.url);
+    if (vhp.down) { res.writeHead(400); res.end(); return; }
+    const { loaded, ota: [bookings, nights, revenue] } = vhp;
     res.end(JSON.stringify([req.url.includes('pickup')
       ? { property: PROPERTY, business_date: DATE, pick_up_pilot: { source: 'VHP fixture', period_start: DATE, period_end: DATE,
         updated_at: loaded, is_complete: false, data: [
           { source_of_business: 'RSV BY WHATSAPP', bookings: 1, room_nights: 2, revenue_booked_idr: '350455.00' },
-          { source_of_business: 'OTA', bookings: 4, room_nights: 15, revenue_booked_idr: '2160000.00' }] } }
-      : { property: PROPERTY, business_date: DATE, bookings: 5, room_nights: 17, revenue_booked_idr: '2510455.00', last_loaded_at: loaded }]));
+          { source_of_business: 'OTA', bookings, room_nights: nights, revenue_booked_idr: `${revenue}.00` }] } }
+      : { property: PROPERTY, business_date: DATE, bookings: bookings + 1, room_nights: nights + 2, revenue_booked_idr: `${revenue + 350455}.00`, last_loaded_at: loaded }]));
   });
   t.after(() => Promise.all([luna, supabase].map((server) => {
     server.closeAllConnections();
     return new Promise((done) => server.close(done));
   })));
-  const app = await office(t, {
+  const env = {
     GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${await listen(luna)}/v1/chat/completions`,
     GRUN_HERMES_FIXTURE: '1',
     GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${await listen(supabase)}`,
     GRUN_SUPABASE_RO_VIEW: 'ai_office_sales_uluwatu_pilot',
     GRUN_SUPABASE_RO_V3_VIEW: 'ai_office_sales_uluwatu_pickup_pilot',
     GRUN_LUNA_APPROVED_SOURCES: approved,
-  });
+  };
+  const app = await office(t, env);
   assert.deepEqual([app.config.provider, app.config.model, app.config.configured], ['openai', MODEL, true]);
-  return { ...app, calls, reads, state };
+  return { ...app, calls, reads, state, vhp, env };
 }
 
 test('Luna merangkum VHP yang disetujui, dan kegagalannya terlihat', async (t) => {
@@ -310,6 +314,66 @@ test('Briefing satu versi per hari menjadi konteks pertanyaan lanjutan tanpa sam
   assert.match((await chat('Buat email dari angka ini: Rp2.510.455')).at(-1).error, /belum disetujui/);
   assert.equal(calls.length, 2);
   assert.deepEqual((await readdir(resolve(directory, 'briefings'))).filter((name) => name.endsWith('.json')), [`${first.id}.json`]);
+});
+
+test('Job briefing: diulang tanpa duplikasi, koreksi menjadi versi baru, kegagalan mempertahankan snapshot', async (t) => {
+  const { base, headers, reads, vhp, env, directory } = await mocks(t, '');
+  // Proses terpisah dengan penyimpanan yang sama dengan server, seperti yang dijalankan timer.
+  const job = async () => {
+    const child = spawn(binary, ['--briefing-daily'], { cwd: directory, env: { PATH: process.env.PATH, ACCESS_CODE: PIN, TASK_DATA_DIR: directory, ...env } });
+    let out = '';
+    child.stdout.on('data', (data) => { out += data; });
+    child.stderr.on('data', (data) => { out += data; });
+    const [code] = await once(child, 'close');
+    return { code, out };
+  };
+  const get = async (path) => (await fetch(base + path, { headers })).json();
+  const files = async (path) => (await readdir(resolve(directory, path))).filter((name) => name.endsWith('.json')).sort();
+  const snapshot = async () => JSON.parse(await readFile(resolve(directory, `snapshots/pick-up/uluwatu/${DATE}.json`), 'utf8'));
+  const nights = (briefing) => briefing.items[0].figures.find((figure) => figure.label === 'Room nights').value;
+
+  const first = await job();
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /\.1: versi baru\./);
+  assert.doesNotMatch(first.out, /17 room nights|2\.?510\.?455/, 'log job tanpa angka bisnis');
+  assert.match((await job()).out, /\.1: tidak berubah\./);
+  const opened = await get('/api/office/briefing');
+  assert.deepEqual([await files('briefings'), await files('snapshots/pick-up/uluwatu')], [[`${opened.id}.json`], [`${DATE}.json`]]);
+  assert.deepEqual([(await snapshot()).version, reads.length], [1, 4], 'membuka kantor memakai hasil job');
+
+  // Pemuatan baru dengan angka yang sama hanya memajukan waktu pemeriksaan.
+  vhp.loaded = '2026-12-22T05:00:00Z';
+  assert.match((await job()).out, /tidak berubah\. .*Pemuatan VHP terakhir 22 Desember 2026 13:00 WITA/);
+  const same = await get('/api/office/briefing');
+  assert.deepEqual([same.id, same.text], [opened.id, opened.text]);
+  assert.match(same.source_check, /13:00 WITA, snapshot Pick Up 22 Desember 2026 v1\. Pemuatan berikutnya terlambat\./);
+  assert.equal(same.source_alert, true);
+
+  // Koreksi angka: versi baru yang sama di pesan, Morning Board, panel, dan chat.
+  Object.assign(vhp, { loaded: '2026-12-22T11:00:00Z', ota: [3, 12, 1800000] });
+  assert.match((await job()).out, /\.2: versi baru\./);
+  const corrected = await get('/api/office/briefing');
+  const panel = await get(`/api/office/sales-production?briefing=${corrected.id}`);
+  assert.deepEqual([corrected.items[0].snapshot_version, panel.snapshot_version, nights(corrected), panel.totals.room_nights], [2, 2, '14', 14]);
+  assert.equal(nights(await get(`/api/office/briefing/${opened.id}`)), '17', 'pesan lama tetap dapat ditelusuri');
+  const chat = await (await fetch(`${base}/api/chat`, { method: 'POST', headers, body: JSON.stringify({ agentId: 'coordinator', briefing: corrected.id,
+    messages: [{ role: 'user', content: 'Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026.' }] }) })).text();
+  assert.match(chat, /snapshot v2/);
+  assert.match(chat, /- Room nights: 14/);
+
+  // Sumber putus: kode keluar gagal, pesan dan angka terakhir tetap, statusnya terlihat.
+  vhp.down = true;
+  const failed = await job();
+  assert.equal(failed.code, 1, failed.out);
+  const kept = await get('/api/office/briefing');
+  assert.deepEqual([kept.id, nights(kept), kept.refresh_failed, kept.source_alert], [corrected.id, '14', true, true]);
+  assert.match(kept.source_check, /Sebagian sumber gagal dibaca, jadi angka terakhir dipertahankan\./);
+  const stored = await snapshot();
+  assert.deepEqual([stored.version, stored.loads.map((load) => load.version), stored.failed_at !== null], [2, [1, 1, 2], true]);
+  vhp.down = false;
+  assert.equal((await job()).code, 0);
+  assert.equal((await get('/api/office/briefing')).source_check.includes('gagal'), false);
+  for (const read of reads) assert.match(decodeURIComponent(read), new RegExp(`property=eq\\.${PROPERTY.replace(' ', '[+ ]')}.*(booking|business)_date=eq\\.${DATE}`));
 });
 
 test('Tanpa key, chat menyebut Luna belum dikonfigurasi dan pengaturan model lain ditolak', async (t) => {

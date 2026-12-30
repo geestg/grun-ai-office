@@ -117,6 +117,10 @@
   ],
   "gaps": [
     {
+      "block": "Room Production",
+      "needs": "Perlu kamar terjual dan revenue per malam inap yang sudah lewat. View yang diizinkan hanya memuat tanggal booking."
+    },
+    {
       "block": "On the books",
       "needs": "Perlu kamar terisi per tanggal inap."
     },
@@ -125,5 +129,6 @@
       "needs": "VHP mencatat tanggal booking tanpa jam."
     }
   ],
-  "channels_failed": false
+  "channels_failed": false,
+  "snapshot_version": 1
 }

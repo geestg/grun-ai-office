@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt::Write};
 
 use anyhow::{Result, ensure};
 use chrono::{DateTime, FixedOffset, NaiveDate};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     sales_production::{WITA, adr},
@@ -102,7 +102,8 @@ pub(crate) fn pilot_coverage(out: &mut String) {
     writeln!(out, "{}", coverage()).unwrap();
 }
 
-/// Produksi satu tanggal booking yang sudah lolos pemeriksaan pemuatan.
+/// Produksi satu tanggal booking yang sudah lolos pemeriksaan pemuatan. Hanya agregat, tanpa data tamu.
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Produced {
     pub(crate) metrics: [u64; 3],
     pub(crate) loaded: DateTime<FixedOffset>,

@@ -1,15 +1,16 @@
 //! Briefing harian Koordinator. Satu versi tersimpan per tanggal bisnis WITA menjadi sumber untuk
-//! bubble, pesan percakapan, Morning Board, dan panel rincian. Tidak ada penjadwal: versi dibuat saat
-//! kantor pertama dibuka pada tanggal itu, atau lewat `--briefing-daily` yang memakai jalur yang sama.
+//! bubble, pesan percakapan, Morning Board, dan panel rincian. Versi dibuat saat kantor pertama dibuka
+//! pada tanggal itu, atau oleh `--briefing-daily` yang memeriksa ulang sumber dan aman dijalankan berulang.
 
 use crate::{
     consent::Source,
     coordinator_report::ReportQuestion,
     google_hotels,
     hermes::{self, Room},
-    sales_blocks::{self, Blocks, UNVERIFIED},
+    sales_blocks::{Blocks, ON_THE_BOOKS, ROOM_PRODUCTION, ROOM_PRODUCTION_NAMES, UNVERIFIED},
     sales_production::WITA,
     sales_scope::{DateRange, Property},
+    snapshots::{Snapshot, Snapshots, write_json},
     sources::{self, Sources},
 };
 use anyhow::{Context, Result, ensure};
@@ -22,10 +23,9 @@ use std::{
     collections::HashMap,
     fmt::Write as _,
     fs::{self, File, OpenOptions},
-    io::Write as _,
     path::PathBuf,
     sync::Mutex,
-    time::Instant,
+    time::{Instant, SystemTime},
 };
 
 /// Perubahan mingguan di bawah batas ini tidak dianggap sinyal media sosial.
@@ -34,7 +34,7 @@ const SOCIAL_SIGNAL: f64 = 20.0;
 const RETRY_MINUTES: i64 = 2;
 const KEEP_DAYS: u64 = 14;
 /// Naik bila cara menyusun briefing berubah, supaya versi hari ini dari build lama disusun ulang.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
     "Oktober", "November", "Desember",
@@ -74,6 +74,9 @@ pub struct Item {
     /// "dimuat" untuk waktu pemuatan sumber, "diambil" untuk waktu kita membacanya.
     time_label: String,
     source_time: Option<String>,
+    /// Versi snapshot sumber, sama dengan yang tampil di panel rincian.
+    #[serde(default)]
+    snapshot_version: Option<u32>,
     completeness: String,
     /// Umur data dalam hari bila sudah usang untuk tanggal bisnis ini.
     stale_days: Option<i64>,
@@ -121,6 +124,31 @@ pub struct Stored {
     pub checked_at: DateTime<FixedOffset>,
     /// Pemeriksaan terakhir tidak berhasil membaca semua sumber.
     pub refresh_failed: bool,
+    /// Snapshot Pick Up pada pemeriksaan terakhir. Pemuatan baru tanpa koreksi hanya memajukan bagian ini.
+    #[serde(default)]
+    pick_up: Option<Checked>,
+}
+
+/// Keadaan sumber saat diperiksa, terpisah dari isi versi yang tidak pernah berubah.
+#[derive(Clone, Deserialize, Serialize)]
+struct Checked {
+    business_date: NaiveDate,
+    version: u32,
+    loaded_at: DateTime<FixedOffset>,
+    late: bool,
+    failed: bool,
+}
+
+impl Checked {
+    fn new(snapshot: &Snapshot, failed: bool) -> Self {
+        Self {
+            business_date: snapshot.business_date,
+            version: snapshot.version,
+            loaded_at: snapshot.loaded_at,
+            late: snapshot.late(),
+            failed,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -131,6 +159,7 @@ pub struct Collected {
     sales: Option<Value>,
     sales_text: Option<String>,
     linkedin: Option<Value>,
+    pick_up: Option<Checked>,
 }
 
 /// Tanggal data di dalam kalimat. Tahunnya hanya ditulis bila berbeda dari tanggal briefing.
@@ -223,25 +252,22 @@ impl Item {
         .replace(&format!(" {}", self.period_end.year()), "")
     }
 
-    /// Isi yang menentukan apakah sebuah versi benar-benar baru. Waktu pengambilan kita tidak ikut.
+    /// Isi yang menentukan apakah sebuah versi benar-benar baru. Pemuatan atau pengambilan ulang dengan
+    /// angka yang sama bukan versi baru.
     fn content(&self) -> Self {
-        let mut item = self.clone();
-        if item.time_label == "diambil" {
-            item.source_time = None;
-        }
-        item
+        Self { source_time: None, ..self.clone() }
     }
 }
 
 impl Collected {
     /// Membaca sumber yang diizinkan. Panggil dari thread blocking.
-    pub fn read(sources: &Sources, date: NaiveDate, now: DateTime<FixedOffset>) -> Self {
+    pub fn read(sources: &Sources, snapshots: &Snapshots, date: NaiveDate, now: DateTime<FixedOffset>) -> Self {
         let mut found = Self { synthetic: hermes::fixture_enabled(), ..Self::default() };
         // Penjualan dan LinkedIn sama-sama menunggu jaringan, jadi dibaca bersamaan.
         let mut social = Self { synthetic: found.synthetic, ..Self::default() };
         std::thread::scope(|scope| {
             scope.spawn(|| social.social(now));
-            found.sales(sources, date, now);
+            found.sales(sources, snapshots, date, now);
         });
         found.prices(sources, date);
         found.guests(date);
@@ -253,15 +279,25 @@ impl Collected {
         found
     }
 
-    fn sales(&mut self, sources: &Sources, date: NaiveDate, now: DateTime<FixedOffset>) {
-        const TITLE: &str = "Pick Up dan penjualan";
+    fn sales(&mut self, sources: &Sources, snapshots: &Snapshots, date: NaiveDate, now: DateTime<FixedOffset>) {
+        const TITLE: &str = "Pick Up";
         let Some(source) = sources.sales.as_deref() else {
             self.gaps.push(gap(TITLE, "Sumber VHP belum dikonfigurasi."));
             return;
         };
         let property = Property::Uluwatu;
-        let booked = source.latest_booking_date(date);
-        let report = sales_blocks::read(Some(source), property, DateRange::day(booked), now, Blocks::ALL);
+        let reading = match snapshots.pick_up(source, property, source.latest_booking_date(date), now) {
+            Ok(reading) => reading,
+            Err(error) => {
+                eprintln!("Snapshot Pick Up: {error:#}");
+                self.gaps.push(failure(TITLE, "Snapshot", Topic::Penjualan));
+                return;
+            }
+        };
+        self.pick_up = reading.snapshot.as_ref().map(|snapshot| Checked::new(snapshot, reading.failed));
+        let report = reading.report;
+        // Bila sumber gagal, ini tanggal snapshot terakhir.
+        let booked = report.business_date();
         self.sales = serde_json::to_value(&report).ok();
         self.sales_text = Some(report.markdown(Blocks::ALL));
         let Some((bookings, nights, revenue, adr)) = report.figures() else {
@@ -272,8 +308,9 @@ impl Collected {
             });
             return;
         };
-        if report.failed() {
-            self.gaps.push(failure("Rincian kanal penjualan", "Supabase", Topic::Penjualan));
+        if reading.failed {
+            let title = if self.pick_up.is_some() { TITLE } else { "Rincian kanal Pick Up" };
+            self.gaps.push(failure(title, "Supabase", Topic::Penjualan));
         }
         let target = report.target();
         let age = (date - booked).num_days();
@@ -301,7 +338,7 @@ impl Collected {
         let zero = if nights == 0 && bookings == 0 { " Angka nol ini terkonfirmasi sumber." } else { "" };
         self.items.push(Item {
             topic: Topic::Penjualan,
-            title: "Penjualan Uluwatu".into(),
+            title: "Pick Up Uluwatu".into(),
             headline: format!(
                 "{when}: {} room nights{}.{today}",
                 number(nights as f64),
@@ -331,7 +368,11 @@ impl Collected {
             source: report.source().into(),
             time_label: "dimuat".into(),
             source_time: report.loaded().map(moment),
-            completeness: report.status().into(),
+            snapshot_version: self.pick_up.as_ref().map(|checked| checked.version),
+            completeness: match &self.pick_up {
+                Some(checked) if checked.failed => format!("{}, sumber gagal dibaca", report.status()),
+                _ => report.status().into(),
+            },
             stale_days,
             figures,
             note: Some(report.capacity_note().into()),
@@ -359,10 +400,9 @@ impl Collected {
             Some(item) => self.items.push(item),
             None => self.gaps.push(gap(TITLE, "Belum ada harga tampil untuk inap malam ini.")),
         }
-        self.gaps.push(gap(
-            "Pace dan on the books",
-            "View tanggal inap belum tersedia, jadi pace dan pickup yang dibutuhkan belum dapat dihitung.",
-        ));
+        for missing in [ROOM_PRODUCTION, ON_THE_BOOKS] {
+            self.gaps.push(gap(missing.block, missing.needs));
+        }
     }
 
     fn guests(&mut self, date: NaiveDate) {
@@ -461,6 +501,7 @@ impl Collected {
         };
         briefing.text = briefing.message();
         Stored {
+            pick_up: self.pick_up,
             briefing,
             sales: self.sales,
             linkedin: self.linkedin,
@@ -520,6 +561,7 @@ fn price_item(report: &Value, date: NaiveDate) -> Option<Item> {
         source: "Google Hotels".into(),
         time_label: "diambil".into(),
         source_time: Some(moment(checked)),
+        snapshot_version: None,
         completeness: "lengkap".into(),
         stale_days,
         figures: vec![
@@ -566,6 +608,7 @@ fn guest_item(report: &Value, date: NaiveDate) -> Option<Item> {
             .as_str()
             .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
             .map(moment),
+        snapshot_version: None,
         completeness: "aturan masih usulan".into(),
         stale_days,
         figures: vec![
@@ -625,6 +668,7 @@ fn social_item(snapshot: &Value, previous: Option<&Value>, week: DateRange) -> O
         source: "Windsor.ai".into(),
         time_label: "diambil".into(),
         source_time: Some(moment(retrieved)),
+        snapshot_version: None,
         completeness: "lengkap".into(),
         stale_days: None,
         figures,
@@ -699,7 +743,9 @@ impl Briefing {
         let words: Vec<_> =
             lower.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
         let has = |terms: &[&str]| words.iter().any(|word| terms.contains(word));
-        if lower.starts_with('/') || has(&TASKS) || has(&OTHER) {
+        // Laporan tanggal inap dijawab terpisah, bukan dengan angka Pick Up.
+        let stays = lower.contains("on the books") || ROOM_PRODUCTION_NAMES.iter().any(|name| lower.contains(name));
+        if lower.starts_with('/') || stays || has(&TASKS) || has(&OTHER) {
             return None;
         }
         let named = has(&["briefing"]);
@@ -791,8 +837,9 @@ fn same_period(words: &[&str], named: bool, item: &Item, today: NaiveDate) -> bo
 
 pub struct Briefings {
     directory: PathBuf,
-    /// Versi tersimpan tidak berubah, jadi cukup dibaca sekali dari disk.
-    kept: Mutex<HashMap<(NaiveDate, u32), Stored>>,
+    pub snapshots: Snapshots,
+    /// Salinan per versi, dibaca ulang bila berkasnya berubah, misalnya oleh `--briefing-daily`.
+    kept: Mutex<HashMap<(NaiveDate, u32), (SystemTime, Stored)>>,
     finished: Mutex<Option<Instant>>,
 }
 
@@ -800,6 +847,7 @@ impl Briefings {
     pub fn new(tasks: &std::path::Path) -> Self {
         Self {
             directory: tasks.join("briefings"),
+            snapshots: Snapshots::new(tasks),
             kept: Mutex::default(),
             finished: Mutex::default(),
         }
@@ -836,13 +884,13 @@ impl Briefings {
 
     fn load(&self, version: (NaiveDate, u32)) -> Result<Stored> {
         let mut kept = self.kept.lock().expect("mutex briefing");
-        if let Some(stored) = kept.get(&version) {
+        let file = File::open(self.directory.join(format!("{}.{}.json", version.0, version.1)))?;
+        let changed = file.metadata()?.modified()?;
+        if let Some((_, stored)) = kept.get(&version).filter(|(at, _)| *at == changed) {
             return Ok(stored.clone());
         }
-        let path = self.directory.join(format!("{}.{}.json", version.0, version.1));
-        let stored: Stored =
-            serde_json::from_reader(File::open(path)?).context("Briefing tersimpan tidak valid.")?;
-        kept.insert(version, stored.clone());
+        let stored: Stored = serde_json::from_reader(file).context("Briefing tersimpan tidak valid.")?;
+        kept.insert(version, (changed, stored.clone()));
         Ok(stored)
     }
 
@@ -868,13 +916,8 @@ impl Briefings {
     }
 
     fn save(&self, stored: &Stored) -> Result<()> {
-        let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
-        serde_json::to_writer(temporary.as_file_mut(), stored)?;
-        temporary.as_file_mut().flush()?;
-        temporary.as_file().sync_all()?;
-        temporary.persist(self.directory.join(format!("{}.json", stored.briefing.id)))?;
+        write_json(&self.directory, &format!("{}.json", stored.briefing.id), stored)?;
         let mut kept = self.kept.lock().expect("mutex briefing");
-        kept.insert((stored.briefing.date, stored.briefing.revision), stored.clone());
         for (date, revision) in self.versions()? {
             if date + Days::new(KEEP_DAYS) < stored.briefing.date {
                 fs::remove_file(self.directory.join(format!("{date}.{revision}.json")))?;
@@ -934,6 +977,7 @@ impl Briefings {
                 // Identitas dan teksnya tetap; hanya waktu pemeriksaan yang maju.
                 current.checked_at = now;
                 current.refresh_failed = refresh_failed;
+                current.pick_up = found.pick_up;
                 self.save(&current)?;
                 *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
                 return Ok(current);
@@ -962,7 +1006,31 @@ impl Stored {
     pub fn public(&self) -> Value {
         let mut public = json!(self.briefing);
         public["refresh_failed"] = json!(self.refresh_failed);
+        public["source_check"] = json!(self.source_check());
+        public["source_alert"] = json!(self.refresh_failed || self.pick_up.as_ref().is_some_and(|checked| checked.late));
         public
+    }
+
+    /// Keadaan sumber pada pemeriksaan terakhir. Ini boleh berubah tanpa menerbitkan versi atau pesan baru.
+    fn source_check(&self) -> String {
+        let mut text = format!("Diperiksa {}.", moment(self.checked_at));
+        if let Some(checked) = &self.pick_up {
+            write!(text, " Pemuatan VHP terakhir {}, snapshot Pick Up {} v{}.", moment(checked.loaded_at), day(checked.business_date), checked.version)
+                .unwrap();
+            if checked.late {
+                text.push_str(" Pemuatan berikutnya terlambat.");
+            }
+        }
+        if self.refresh_failed {
+            text.push_str(" Sebagian sumber gagal dibaca, jadi angka terakhir dipertahankan.");
+        }
+        text
+    }
+
+    /// Hasil satu kali jalan untuk log penjadwal, tanpa angka bisnis.
+    pub fn job_report(&self, now: DateTime<FixedOffset>) -> String {
+        let outcome = if self.briefing.created_at == now { "versi baru" } else { "tidak berubah" };
+        format!("Briefing {}: {outcome}. {}", self.briefing.id, self.source_check())
     }
 
     /// Laporan lengkap dari versi ini bila permintaannya mencakup properti dan tanggal yang sama.
@@ -1045,6 +1113,7 @@ mod tests {
             source: "VHP via Supabase".into(),
             time_label: "dimuat".into(),
             source_time: Some("29 Desember 2026 18:57 WITA".into()),
+            snapshot_version: None,
             completeness: "parsial".into(),
             stale_days: Some(8),
             figures: vec![figure("Room nights", nights), figure("Capaian target", "58%")],
@@ -1060,7 +1129,7 @@ mod tests {
     }
 
     fn broken() -> Collected {
-        Collected { gaps: vec![failure("Pick Up dan penjualan", "Supabase", Topic::Penjualan)], ..Collected::default() }
+        Collected { gaps: vec![failure("Pick Up", "Supabase", Topic::Penjualan)], ..Collected::default() }
     }
 
     #[test]
@@ -1101,6 +1170,27 @@ mod tests {
     }
 
     #[test]
+    fn a_new_load_with_the_same_figures_keeps_the_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let briefings = Briefings::new(directory.path());
+        let load = |at: &str, version| {
+            let mut found = found("34");
+            found.items[0].source_time = Some(at.into());
+            found.items[0].snapshot_version = Some(version);
+            found
+        };
+        let first = briefings.refresh(at("2026-12-30T00:05:00Z"), |_| load("07:57", 1)).unwrap();
+        assert!(first.job_report(at("2026-12-30T00:05:00Z")).starts_with("Briefing 2026-12-30.1: versi baru."));
+        // Proses lain memeriksa ulang; server yang masih menyimpan salinannya membaca hasil terbaru.
+        let job = Briefings::new(directory.path());
+        let same = job.refresh(at("2026-12-30T05:05:00Z"), |_| load("12:57", 1)).unwrap();
+        assert_eq!((same.briefing.id.as_str(), &same.briefing.text), ("2026-12-30.1", &first.briefing.text));
+        let seen = briefings.open(at("2026-12-30T05:06:00Z"), |_| panic!("sudah ada")).unwrap();
+        assert!(seen.source_check().starts_with("Diperiksa 30 Desember 2026 13:05 WITA."), "{}", seen.source_check());
+        assert_eq!(job.refresh(at("2026-12-30T11:05:00Z"), |_| load("18:57", 2)).unwrap().briefing.id, "2026-12-30.2");
+    }
+
+    #[test]
     fn a_briefing_from_an_older_build_is_written_again() {
         let directory = tempfile::tempdir().unwrap();
         let briefings = Briefings::new(directory.path());
@@ -1124,7 +1214,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let briefings = Briefings::new(directory.path());
         let first = briefings.open(at("2026-12-30T00:00:00Z"), |_| broken()).unwrap().briefing;
-        assert!(first.headline.contains("Belum ada data") && first.text.contains("Gagal dibaca, akan dicoba lagi: Pick Up dan penjualan."));
+        assert!(first.headline.contains("Belum ada data") && first.text.contains("Gagal dibaca, akan dicoba lagi: Pick Up."));
         let soon = briefings.open(at("2026-12-30T00:01:00Z"), |_| panic!("belum waktunya")).unwrap();
         assert_eq!(soon.briefing.id, first.id);
         assert_eq!(briefings.open(at("2026-12-30T00:02:00Z"), |_| broken()).unwrap().briefing.id, first.id);
@@ -1198,6 +1288,8 @@ mod tests {
             "Berapa engagement rate Instagram?",
             "Apa target booking untuk tim?",
             "Berapa booking Canggu?",
+            "Berapa revenue Room Production Uluwatu 22 Desember 2026?",
+            "Berapa booking on the books Uluwatu?",
             "Berapa room nights Uluwatu 20 Desember 2026?",
             "Tampilkan Pick Up Uluwatu untuk 20 sampai 22 Desember 2026, berapa totalnya?",
             "Buat caption tentang booking kamar, apa idenya?",
