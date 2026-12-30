@@ -446,3 +446,20 @@ test('Tanpa key, chat menyebut Luna belum dikonfigurasi dan pengaturan model lai
     { GRUN_LUNA_APPROVED_SOURCES: 'semua' },
   ]) assert.equal((await office(t, env)).config, null, JSON.stringify(Object.keys(env)));
 });
+
+test('Laporan pada cakupan pilot memakai angka VHP, berstatus parsial, dan tidak memanggil Luna', async (t) => {
+  const { ask, base, headers, calls, reads } = await mocks(t, 'vhp');
+  const answer = await ask('coordinator', 'Buat laporan Pick Up Uluwatu 22 Desember 2026');
+  assert.deepEqual(answer.last, { done: true });
+  const card = answer.events.find((event) => event.report)?.report;
+  assert.deepEqual([card?.kind, card?.property, card?.status], ['pick-up', PROPERTY, 'parsial'], answer.text);
+  assert.match(answer.text, /- Booking: 5\n- Room nights: 17\n- Revenue booked: Rp2\.510\.455\n/);
+  const document = await fetch(`${base}/api/office/reports/${card.id}`, { headers }).then((response) => response.json());
+  assert.ok(document.gaps.length && document.origins.every((origin) => origin.status === 'parsial'), JSON.stringify(document.origins));
+  const before = reads.length;
+  const outside = await ask('coordinator', 'Buat laporan Pick Up Canggu 22 Desember 2026');
+  assert.match(outside.text, /belum dapat dibuat/);
+  assert.equal(outside.events.some((event) => event.report), false);
+  assert.equal(reads.length, before, 'di luar izin tidak ada kueri');
+  assert.equal(calls.length, 0);
+});

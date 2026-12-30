@@ -109,6 +109,8 @@ Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu ser
 
 ## Izin yang masih diperlukan
 
+Urutan yang dianjurkan sekarang ada di [permintaan akses data](data-access-request.md): view `hermes` yang sudah ada dipakai lebih dulu, dan view baru hanya untuk yang belum tercakup. Rancangan enam view di bawah tetap disimpan sebagai cadangan.
+
 Seluruh sisa bagian memerlukan satu persetujuan untuk enam view agregat di [rancangan yang belum dijalankan](sales-production-access.review.sql). Lima dapat dibuat dari tabel yang ada, sedangkan produksi per jam menunggu sumber jam booking. Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel.
 
 | View | Tabel sumber | Cakupan | Bagian yang terbuka |

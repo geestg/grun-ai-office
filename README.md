@@ -170,6 +170,30 @@ Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yan
 
 Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
+### Halaman Koordinator, laporan, dan notifikasi
+
+Pilih **Koordinator** di bar atas, atau tombol perbesar di panel Koordinator, untuk membuka halaman penuh di `#ruang-koordinator`. Panel kecil dan halaman menampilkan percakapan yang sama. **Percakapan baru** menyimpan percakapan sebelumnya di riwayat. Riwayat ini berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain.
+
+Laporan dapat diminta lewat chat, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`, atau lewat formulir di tab **Laporan**. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
+
+1. Koordinator membaca jenis, properti, periode, dan format dari permintaan.
+2. Agen pemilik sumber membaca dan menghitung angkanya.
+3. Rust menolak laporan bila ada angka di kalimat yang tidak ada di tabel, total yang tidak cocok, atau status lengkap padahal ada data yang hilang.
+4. Reporting Desk menyimpan satu dokumen, lalu PDF dan HTML dibuat dari dokumen itu.
+
+Jenis yang tersedia: Sales Production, Pick Up, Channels, harga tampil, Prioritas B2B, LinkedIn, dan Morning Board. Satu laporan mencakup satu properti dan paling lama 92 hari. Bila sumbernya kosong atau belum diizinkan, Koordinator menjelaskan alasannya dan tidak menerbitkan dokumen. Laporan tidak pernah dikirim ke Luna.
+
+| Endpoint, dengan PIN | Isi |
+| --- | --- |
+| `GET /api/office/reports` | Riwayat laporan dari `TASK_DATA_DIR/reports` |
+| `GET /api/office/reports/{id}` | Isi laporan untuk percakapan |
+| `GET /api/office/reports/{id}/laporan.pdf` dan `/laporan.html` | Berkas unduhan |
+| `GET /api/office/notifications` | Notifikasi dari briefing tersimpan, kegagalan sumber, pemuatan VHP yang terlambat, dan laporan baru |
+
+Lonceng di bar atas tampil di semua halaman. Setiap kejadian punya kunci tetap, jadi pemeriksaan ulang tidak menambah notifikasi. Popup muncul sekali per kejadian, paling banyak dua sekaligus. Status terbaca disimpan di browser. Notifikasi diperbarui setiap dua menit selama kantor terbuka dan tidak dikirim ke luar aplikasi.
+
+Akses data yang masih diperlukan ada di [daftar permintaan akses](contracts/data-access-request.md).
+
 ### Briefing pembuka
 
 Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, pesan percakapan, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di Morning Board membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
@@ -196,7 +220,7 @@ Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan 
 
 `npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
 
-`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
+`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. `npm run e2e:visual -- 'LinkedIn|Satu layar'` hanya menjalankan langkah yang namanya cocok. Langkah halaman Koordinator memakai biner Rust, jadi jalankan `cargo build` lebih dulu. Untuk melihat kantor fixture secara manual, jalankan `npm run build` lalu `node test/support/office.js 43110`; PIN acaknya dicetak di terminal. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
 
 ```text
 npm test
