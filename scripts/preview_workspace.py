@@ -13,7 +13,8 @@ import os
 import shutil
 import sys
 
-import preview
+sys.dont_write_bytecode = True
+import preview  # noqa: E402
 
 BASELINE = preview.STATE / "tasks"
 preview.PORT = 43112
@@ -23,12 +24,12 @@ preview.STATE = preview.SERVICE / "preview-workspace"
 
 def copy_briefings():
     for folder in ("briefings", "snapshots"):
-        target = preview.STATE / "tasks" / folder
-        target.mkdir(parents=True, exist_ok=True)
-        for source in (BASELINE / folder).glob("*.json"):
-            partial = target / f"{source.name}.salin"
+        for source in (BASELINE / folder).rglob("*.json"):
+            target = preview.STATE / "tasks" / source.relative_to(BASELINE)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(f"{target.name}.salin")
             shutil.copy2(source, partial)
-            partial.rename(target / source.name)
+            partial.rename(target)
 
 
 if __name__ == "__main__":
