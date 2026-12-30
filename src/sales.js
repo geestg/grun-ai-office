@@ -17,7 +17,8 @@ const MIX_ORDER = ['Direct', 'Event', 'OTA', 'Agen & wholesale', 'Belum terpetak
 const million = (value) => (value === null ? '—' : `${(Number(value) / 1e6).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} jt`);
 const change = (value) => {
   if (value === null) return '—';
-  const whole = Math.round(value);
+  // Setengah dibulatkan menjauhi nol, sama dengan Rust di chat dan Morning Board.
+  const whole = Math.sign(value) * Math.round(Math.abs(value));
   return `${whole > 0 ? '+' : whole < 0 ? '−' : ''}${number(Math.abs(whole))}%`;
 };
 
