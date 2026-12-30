@@ -1,9 +1,10 @@
 -- Rancangan untuk ditinjau pemilik database. BELUM DIJALANKAN.
--- Lima view agregat untuk seluruh Sales Production (3). Tidak ada nama, kontak, nomor reservasi, atau isi pesan
+-- Enam view agregat untuk seluruh Sales Production (3). Yang keenam menunggu jam booking dari VHP. Tidak ada nama, kontak, nomor reservasi, atau isi pesan
 -- yang keluar. Batas tanggal ada di dalam view, mengikuti hari WITA saat dibaca:
 --   tanggal booking, web, dan iklan: hari ini mundur 92 hari, serta 364–434 hari lalu untuk pembanding tahun lalu
 --   tanggal inap: malam ini dan 29 malam berikutnya
 --   WhatsApp: hari ini mundur 92 hari
+--   produksi per jam: hari ini mundur 56 hari, yaitu delapan pekan untuk hari yang sama
 
 BEGIN;
 
@@ -15,12 +16,34 @@ WITH batas AS (
 nama (kode, property) AS (
     VALUES ('uluwatu', 'GRÜN Uluwatu'), ('canggu', 'GRÜN Canggu'), ('ubud', 'GRÜN Ubud')
 ),
+pemuatan_sah AS (
+    SELECT load_id, max(inserted_at) AS inserted_at
+    FROM public._dlt_loads
+    WHERE status = 0
+    GROUP BY load_id
+),
+terbaru AS (
+    -- Satu reservasi dapat muncul di beberapa pemuatan. Hanya pemuatan terakhirnya yang dipakai.
+    SELECT *
+    FROM (
+        SELECT
+            n.kode,
+            n.property AS nama_property,
+            m.inserted_at,
+            r.*,
+            dense_rank() OVER (
+                PARTITION BY n.kode, r.reservation_number ORDER BY m.inserted_at DESC, m.load_id DESC
+            ) AS muat_ke
+        FROM nama n
+        JOIN public.all_reservation_list r ON lower(trim(r.property)) = n.kode
+        JOIN pemuatan_sah m ON m.load_id = r._dlt_load_id
+    ) semua
+    WHERE muat_ke = 1
+),
 pemuatan AS (
-    SELECT n.kode, n.property, min(r.creation_date) AS awal, max(l.inserted_at) AS last_loaded_at
-    FROM nama n
-    JOIN public.all_reservation_list r ON lower(trim(r.property)) = n.kode
-    LEFT JOIN public._dlt_loads l ON l.load_id = r._dlt_load_id AND l.status = 0
-    GROUP BY n.kode, n.property
+    SELECT kode, nama_property AS property, min(creation_date) AS awal, max(inserted_at) AS last_loaded_at
+    FROM terbaru
+    GROUP BY kode, nama_property
 ),
 kalender AS (
     SELECT p.*, t.hari::date AS business_date
@@ -41,11 +64,11 @@ sumber AS (
         r.reservation_number,
         coalesce(r.nights, 0) * coalesce(r.room_qty, 1) AS room_nights,
         round(coalesce(r.total_revenue, 0)) AS revenue,
+        -- Mengikuti HTML acuan. TENTATIVE, NO SHOW, dan ROOM SHARER ikut terhitung sampai pemilik VHP memutuskan.
         r.reservation_status <> 'CANCEL RESERVATION' AND coalesce(r.complimentary, 0) = 0 AS dihitung,
         r.reservation_status = 'CANCEL RESERVATION' AS batal
     FROM kalender k
-    JOIN public.all_reservation_list r
-        ON r.creation_date = k.business_date AND lower(trim(r.property)) = k.kode
+    JOIN terbaru r ON r.creation_date = k.business_date AND r.kode = k.kode
 ),
 harian AS (
     SELECT
@@ -100,8 +123,7 @@ SELECT
     ) AS pick_up
 FROM kalender k
 LEFT JOIN harian h USING (kode, business_date)
-LEFT JOIN kanal c USING (kode, business_date)
-WHERE k.last_loaded_at IS NOT NULL;
+LEFT JOIN kanal c USING (kode, business_date);
 
 -- 2. Kamar terjual per malam inap: kedatangan ≤ malam < keberangkatan, termasuk complimentary.
 CREATE VIEW public.ai_office_on_the_books_v1 WITH (security_barrier = true) AS
@@ -111,12 +133,34 @@ WITH batas AS (
 nama (kode, property) AS (
     VALUES ('uluwatu', 'GRÜN Uluwatu'), ('canggu', 'GRÜN Canggu'), ('ubud', 'GRÜN Ubud')
 ),
+pemuatan_sah AS (
+    SELECT load_id, max(inserted_at) AS inserted_at
+    FROM public._dlt_loads
+    WHERE status = 0
+    GROUP BY load_id
+),
+terbaru AS (
+    -- Satu reservasi dapat muncul di beberapa pemuatan. Hanya pemuatan terakhirnya yang dipakai.
+    SELECT *
+    FROM (
+        SELECT
+            n.kode,
+            n.property AS nama_property,
+            m.inserted_at,
+            r.*,
+            dense_rank() OVER (
+                PARTITION BY n.kode, r.reservation_number ORDER BY m.inserted_at DESC, m.load_id DESC
+            ) AS muat_ke
+        FROM nama n
+        JOIN public.all_reservation_list r ON lower(trim(r.property)) = n.kode
+        JOIN pemuatan_sah m ON m.load_id = r._dlt_load_id
+    ) semua
+    WHERE muat_ke = 1
+),
 pemuatan AS (
-    SELECT n.kode, n.property, max(l.inserted_at) AS last_loaded_at
-    FROM nama n
-    JOIN public.all_reservation_list r ON lower(trim(r.property)) = n.kode
-    JOIN public._dlt_loads l ON l.load_id = r._dlt_load_id AND l.status = 0
-    GROUP BY n.kode, n.property
+    SELECT kode, nama_property AS property, max(inserted_at) AS last_loaded_at
+    FROM terbaru
+    GROUP BY kode, nama_property
 )
 SELECT
     p.property,
@@ -129,11 +173,12 @@ SELECT
 FROM batas b
 CROSS JOIN pemuatan p
 CROSS JOIN LATERAL generate_series(b.hari_ini, b.hari_ini + 29, interval '1 day') AS m (malam)
-LEFT JOIN public.all_reservation_list r
-    ON lower(trim(r.property)) = p.kode
+LEFT JOIN terbaru r
+    ON r.kode = p.kode
     AND r.arrival_date <= m.malam::date
     AND r.departure_date > m.malam::date
-    AND r.reservation_status <> 'CANCEL RESERVATION' -- tambahkan kode status tentative dari pemilik VHP di sini
+    -- Sama dengan Morning Board dan Daily Forecast VHP: tanpa TENTATIVE, NO SHOW, dan ROOM SHARER.
+    AND r.reservation_status IN ('GUARANTEED', 'IN HOUSE', 'CHECK OUT')
 GROUP BY p.property, m.malam, p.last_loaded_at, b.hari_ini;
 
 -- 3. Jumlah percakapan WhatsApp per jam, menurut pesan pertama.
@@ -169,8 +214,14 @@ WITH batas AS (
 ),
 sesi AS (
     SELECT report_date, sum(sessions) AS sessions, max(loaded_at) AS updated_at, bool_and(is_final) AS is_complete
-    FROM public.site_overview_analytic
-    WHERE property_name = 'grunresorts'
+    FROM (
+        SELECT report_date, sessions, loaded_at, is_final, dense_rank() OVER (
+            PARTITION BY report_date ORDER BY snapshot_date DESC NULLS LAST
+        ) AS snapshot_ke
+        FROM public.site_overview_analytic
+        WHERE property_name = 'grunresorts'
+    ) s
+    WHERE snapshot_ke = 1 -- satu tanggal dapat punya beberapa snapshot
     GROUP BY report_date
 ),
 asal AS (
@@ -185,15 +236,27 @@ asal AS (
             coalesce(traffic_medium ~* '(cpc|ppc|paid|ads|display|cpm)', false)
                 OR coalesce(channel_group ILIKE 'paid%', false)
                 OR coalesce(channel_group IN ('Cross-network', 'Display'), false) AS berbayar
-        FROM public.traffic_by_source_analytic
-        WHERE property_name = 'grunresorts'
+        FROM (
+            SELECT report_date, sessions, traffic_medium, channel_group, dense_rank() OVER (
+                PARTITION BY report_date ORDER BY snapshot_date DESC NULLS LAST
+            ) AS snapshot_ke
+            FROM public.traffic_by_source_analytic
+            WHERE property_name = 'grunresorts'
+        ) s
+        WHERE snapshot_ke = 1
     ) t
     GROUP BY report_date
 ),
 pesanan AS (
     SELECT report_date, sum(transactions) AS transactions, round(sum(revenue)::numeric)::text AS revenue
-    FROM public.bookings_analytic
-    WHERE property_name = 'grunresorts'
+    FROM (
+        SELECT report_date, transactions, revenue, dense_rank() OVER (
+            PARTITION BY report_date ORDER BY snapshot_date DESC NULLS LAST
+        ) AS snapshot_ke
+        FROM public.bookings_analytic
+        WHERE property_name = 'grunresorts'
+    ) s
+    WHERE snapshot_ke = 1
     GROUP BY report_date
 )
 SELECT
@@ -224,10 +287,18 @@ SELECT
     round(sum(a.conversion_value)::numeric, 2) AS conversion_value,
     max(a.loaded_at) AS updated_at,
     bool_and(a.is_final) AS is_complete
-FROM public.account_performance_ads a
+FROM (
+    SELECT *, dense_rank() OVER (
+        PARTITION BY report_date, customer_id ORDER BY snapshot_date DESC NULLS LAST
+    ) AS snapshot_ke
+    FROM public.account_performance_ads
+) a
 CROSS JOIN (SELECT (now() AT TIME ZONE 'Asia/Makassar')::date AS hari_ini) b
-WHERE a.report_date BETWEEN b.hari_ini - 92 AND b.hari_ini
-    OR a.report_date BETWEEN b.hari_ini - 434 AND b.hari_ini - 364
+WHERE a.snapshot_ke = 1
+    AND (
+        a.report_date BETWEEN b.hari_ini - 92 AND b.hari_ini
+        OR a.report_date BETWEEN b.hari_ini - 434 AND b.hari_ini - 364
+    )
 GROUP BY a.report_date, a.account_currency;
 
 -- Hanya role pembaca aplikasi yang boleh membaca view. Tabel sumber tetap tertutup baginya.
@@ -247,3 +318,63 @@ GRANT SELECT ON
     TO ai_office_uluwatu_reader;
 
 COMMIT;
+
+-- 6. Produksi VHP per jam. BELUM DAPAT DIBUAT: `all_reservation_list` dan API VHP V1.0.1 hanya punya tanggal
+-- pembuatan, dan VHP dimuat tiga kali sehari (sekitar 07:57, 12:57, 18:57 WITA). Pilih salah satu sumber jam:
+--   a. Kolom `creation_time time` (WITA) dari VHP di `all_reservation_list`, dimuat setiap jam. Rancangannya di bawah.
+--   b. Bila VHP tidak menyediakannya: pemuatan setiap jam, dan tiap pemuatan menyimpan total hari berjalan per
+--      properti. Produksi satu jam adalah selisih dua pemuatan berurutan, jadi jamnya adalah jam tercatat di Supabase.
+-- Bentuk hasil keduanya sama. Jalankan sebagai transaksi terpisah setelah sumbernya ada.
+/*
+BEGIN;
+CREATE VIEW public.ai_office_sales_hourly_v1 WITH (security_barrier = true) AS
+WITH batas AS (
+    SELECT (now() AT TIME ZONE 'Asia/Makassar')::date AS hari_ini
+),
+nama (kode, property) AS (
+    VALUES ('uluwatu', 'GRÜN Uluwatu'), ('canggu', 'GRÜN Canggu'), ('ubud', 'GRÜN Ubud')
+),
+pemuatan_sah AS (
+    SELECT load_id, max(inserted_at) AS inserted_at
+    FROM public._dlt_loads
+    WHERE status = 0
+    GROUP BY load_id
+),
+terbaru AS (
+    -- Satu reservasi dapat muncul di beberapa pemuatan. Hanya pemuatan terakhirnya yang dipakai.
+    SELECT *
+    FROM (
+        SELECT
+            n.kode,
+            n.property AS nama_property,
+            m.inserted_at,
+            r.*,
+            dense_rank() OVER (
+                PARTITION BY n.kode, r.reservation_number ORDER BY m.inserted_at DESC, m.load_id DESC
+            ) AS muat_ke
+        FROM nama n
+        JOIN public.all_reservation_list r ON lower(trim(r.property)) = n.kode
+        JOIN pemuatan_sah m ON m.load_id = r._dlt_load_id
+    ) semua
+    WHERE muat_ke = 1
+)
+SELECT
+    r.nama_property AS property,
+    r.creation_date AS business_date,
+    extract(hour FROM r.creation_time)::integer AS hour, -- NULL: jam tidak tercatat, tidak dimasukkan ke jam 0
+    count(DISTINCT r.reservation_number) AS bookings,
+    trunc(sum(coalesce(r.nights, 0) * coalesce(r.room_qty, 1))) AS room_nights,
+    sum(round(coalesce(r.total_revenue, 0)))::text AS revenue_booked_idr,
+    (SELECT max(t.inserted_at) FROM terbaru t WHERE t.kode = r.kode) AS last_loaded_at
+FROM terbaru r
+CROSS JOIN batas b
+WHERE r.creation_date BETWEEN b.hari_ini - 56 AND b.hari_ini
+    AND r.reservation_status <> 'CANCEL RESERVATION'
+    AND coalesce(r.complimentary, 0) = 0
+GROUP BY r.kode, r.nama_property, r.creation_date, extract(hour FROM r.creation_time);
+
+REVOKE ALL ON public.ai_office_sales_hourly_v1
+    FROM PUBLIC, anon, authenticated, service_role, ai_office_uluwatu_reader;
+GRANT SELECT ON public.ai_office_sales_hourly_v1 TO ai_office_uluwatu_reader;
+COMMIT;
+*/

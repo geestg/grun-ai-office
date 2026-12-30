@@ -34,7 +34,7 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Day by day | Room nights per tanggal booking, minimal 14 tanggal, dengan rata-rata bila semuanya terbaca | Pilot harian, satu tanggal |
 | Room Production | Kamar terjual dan revenue per malam inap yang sudah lewat | Belum ada view. Perlu `property`, `stay_date`, `room_nights`, `room_revenue_idr`, `last_loaded_at`, `is_complete` |
 | On the books | Kamar per malam: kedatangan ≤ malam < keberangkatan, status in-house atau dijamin, tanpa tentative dan batal. Acuan tetap menghitung complimentary di sini | [Kontrak](on-the-books-v1.schema.json) dan pemetaan siap, diuji dengan fixture sintetis. View belum ada |
-| Live now, Today hour by hour, Strength of the day | Hari ini dibanding kemarin dan hari yang sama minggu lalu pada jam yang sama. Kuat sedikitnya 10% di atas rata-rata keduanya, lemah lebih dari 10% di bawahnya. VHP tidak mencatat jam booking, jadi acuan memperkirakan pembandingnya dari waktu chat | Izin VHP hari ini dan izin WhatsApp belum ada |
+| Live now, Today hour by hour, Strength of the day | Hari ini dibanding kemarin dan hari yang sama minggu lalu pada jam yang sama. Kuat sedikitnya 10% di atas rata-rata keduanya, lemah lebih dari 10% di bawahnya. Jam booking tidak ada di data yang dimuat, jadi acuan memperkirakan pembandingnya dari waktu chat | Izin VHP hari ini dan izin WhatsApp belum ada |
 | WhatsApp Enquiries | Chat tamu baru selain internal dan keluhan, serta yang bertipe permintaan kamar, menurut tanggal pesan pertama WITA. Penandaan mati 28 November–5 Desember 2026, jadi tanggal itu tidak dipakai sebagai pembanding | `wa_conversations` ada, role pembaca belum punya akses |
 | Google Analytics | Sesi grunresorts, organik dan berbayar. Berbayar mencakup medium iklan serta kanal Paid, Cross-network, dan Display | `site_overview_analytic` dan `traffic_by_source_analytic` ada, role pembaca belum punya akses |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
@@ -109,24 +109,32 @@ Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu ser
 
 ## Izin yang masih diperlukan
 
-Seluruh sisa bagian memerlukan satu persetujuan untuk lima view agregat di [rancangan yang belum dijalankan](sales-production-access.review.sql). Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel.
+Seluruh sisa bagian memerlukan satu persetujuan untuk enam view agregat di [rancangan yang belum dijalankan](sales-production-access.review.sql). Lima dapat dibuat dari tabel yang ada, sedangkan produksi per jam menunggu sumber jam booking. Tabel, kolom, dan tipenya sudah dicocokkan dengan skema Supabase lewat `EXPLAIN` pada 30 Desember 2026, tanpa membaca isi tabel.
 
 | View | Tabel sumber | Cakupan | Bagian yang terbuka |
 | --- | --- | --- | --- |
-| `ai_office_sales_daily_v3` | `all_reservation_list`, `_dlt_loads` | Tiga properti. Tanggal booking 92 hari terakhir dan 364–434 hari lalu | Pick Up, Channels, Property × Channel, Sales by Channels, MoM, YoY, Day by day, pembatalan, dan sisi booking Live now serta Fill-up |
+| `ai_office_sales_daily_v3` | `all_reservation_list`, `_dlt_loads` | Tiga properti. Tanggal booking 92 hari terakhir dan 364–434 hari lalu | Pick Up, Channels, Property × Channel, Sales by Channels, MoM, YoY, Day by day, pembatalan, serta total hari ini di Live now dan penjualan di Fill-up |
+| `ai_office_sales_hourly_v1` | Belum ada | Tiga properti. Hari ini dan 56 hari sebelumnya, per jam WITA | Booking di Today hour by hour, pembanding jam yang sama di Live now dan Strength of the day |
 | `ai_office_on_the_books_v1` | `all_reservation_list`, `_dlt_loads` | Tiga properti. Malam ini dan 29 malam berikutnya | On the books |
-| `ai_office_whatsapp_hourly_v1` | `wa_conversations` | 92 hari terakhir, per jam | WhatsApp Enquiries, Today hour by hour, Strength of the day |
+| `ai_office_whatsapp_hourly_v1` | `wa_conversations` | 92 hari terakhir, per jam | WhatsApp Enquiries, sisi chat di Today hour by hour dan Strength of the day |
 | `ai_office_web_daily_v1` | `site_overview_analytic`, `traffic_by_source_analytic`, `bookings_analytic` | grunresorts. 92 hari terakhir dan 364–434 hari lalu | Google Analytics |
 | `ai_office_google_ads_daily_v1` | `account_performance_ads` | 92 hari terakhir dan 364–434 hari lalu | Google Ads, dikerjakan terakhir |
 
 Batas 92 hari menampung bulan lalu beserta periode sebelumnya. Rentang 364–434 hari menampung pembanding tahun lalu.
 
+Jam booking tidak tersimpan di mana pun: `all_reservation_list`, `vhp_reservation_mirror`, dan API VHP V1.0.1 hanya punya tanggal pembuatan. VHP dimuat sekitar 07:57, 12:57, dan 18:57 WITA, jadi waktu pemuatan juga tidak dapat menggantikannya. Produksi per jam memerlukan pemuatan setiap jam dan salah satu dari dua hal ini:
+
+1. Kolom jam pembuatan dari VHP, yang diutamakan. Riwayat 56 hari terisi bila VHP mengirim jam untuk reservasi lama.
+2. Total hari berjalan yang disimpan pada setiap pemuatan. Selisihnya menjadi produksi per jam, dan riwayatnya baru terkumpul sejak diaktifkan.
+
 Yang harus dipastikan pemilik data:
 
 - **Kapasitas:** jumlah kamar jual per properti, tanggal mulai berlaku, dan perlakuan kamar rusak jangka panjang. Tanpa ini target 80% dan persentase kamar tetap kosong.
-- **On the books:** HTML acuan hanya mengecualikan reservasi batal, sedangkan kontrak repo juga mengecualikan tentative. Kode status tentative diperlukan.
+- **Status reservasi:** HTML acuan hanya mengecualikan `CANCEL RESERVATION`. Rancangan On the books memakai `GUARANTEED`, `IN HOUSE`, dan `CHECK OUT`, sama dengan Morning Board. Rancangan produksi masih mengikuti HTML, jadi `TENTATIVE`, `NO SHOW`, dan `ROOM SHARER` ikut terhitung sampai diputuskan.
+- **Pemuatan ganda:** satu reservasi dapat muncul di beberapa pemuatan, jadi rancangan hanya memakai pemuatan terakhirnya. View pilot dan HTML acuan belum melakukannya.
 - **Definisi VHP:** satu kanal per reservasi, aturan hari lengkap, serta kelengkapan riwayat Canggu dan Ubud.
-- **Google Analytics:** satu baris final per tanggal, supaya sesi tidak terjumlah ganda, dan mata uang revenue.
+- **Google Analytics:** mata uang revenue. Rancangan hanya memakai snapshot terakhir per tanggal.
+- **View Hermes:** skema `hermes` sudah punya agregat reservasi, malam inap, WhatsApp, dan website untuk role lain. Pemilik database dapat memilih memperluasnya. Yang belum ada di sana: nama tiap OTA, riwayat lebih dari 400 hari, chat per jam, serta sesi organik dan berbayar.
 
 Tabel Meta Ads tidak ditemukan di skema `public`, jadi sumbernya perlu ditetapkan tersendiri. Persetujuan mengirim agregat ke GPT-6 Luna terpisah dari izin baca.
 
