@@ -116,10 +116,10 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     scrollDown();
   }
   function renderActivity() {
-    const open = [...tasks.values()].filter((task) => task.partial || PROBLEMS.includes(phase(task.state)) || (task.parentTaskId && phase(task.state) !== 'COMPLETED'));
+    const open = [...tasks.values()].filter((task) => PROBLEMS.includes(phase(task.state)) || (task.parentTaskId && phase(task.state) !== 'COMPLETED'));
     $('task-activity').hidden = !open.length;
     $('task-activity').replaceChildren('Aktivitas tugas', node('ul', {}, ...open.map((task) => node('li', {
-      textContent: `${agentById(task.agentId)?.name}${task.fromAgentId ? ` ← ${agentById(task.fromAgentId)?.name}` : ''} · ${LABELS[phase(task.state)] || task.state}${task.partial ? ' (hasil parsial)' : ''}` }))));
+      textContent: `${agentById(task.agentId)?.name}${task.fromAgentId ? ` ← ${agentById(task.fromAgentId)?.name}` : ''} · ${LABELS[phase(task.state)] || task.state}` }))));
   }
   function render() {
     const history = getHistory(AGENT);

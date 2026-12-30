@@ -707,11 +707,13 @@ try {
         // Koneksi putus saat agen lain masih bekerja: aktivitasnya tidak boleh tertinggal di kantor atau di percakapan.
         { eval: `(() => { const send = window.fetch; window.fetch = (url, init) => { if (!String(url).includes('/api/chat')) return send(url, init);
           const task = { id: 'anak', parentTaskId: 'induk', agentId: 'rate-parity', fromAgentId: 'coordinator', state: 'TASK_STATE_WORKING' };
-          return Promise.resolve(new Response(new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ task }) + '\\n\\n')); await new Promise((go) => setTimeout(go, 1500)); c.close(); } }), { status: 200 })); }; return true; })()` },
+          return Promise.resolve(new Response(new ReadableStream({ async start(c) { for (const sent of [{ ...task, id: 'selesai', agentId: 'revenue-yield', state: 'TASK_STATE_COMPLETED', partial: true }, task]) c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ task: sent }) + '\\n\\n')); await new Promise((go) => setTimeout(go, 1500)); c.close(); } }), { status: 200 })); }; return true; })()` },
         ...clickOn('#input'), { type: 'periksa paritas' }, { key: 'Enter' },
         { as: `delegated${w}`, waitFor: `document.querySelector('.tag[data-agent="rate-parity"] .say') && !document.getElementById('task-activity').hidden`, timeout: 5000 },
         { waitFor: `document.querySelector('.msg.error')`, timeout: 10000 },
-        { as: `dropped${w}`, eval: `({ bubbles: document.querySelectorAll('.say').length, working: document.querySelectorAll('.tag.working').length, activity: !document.getElementById('task-activity').hidden, draft: document.getElementById('input').value })` },
+        { as: `dropped${w}`, eval: `({ stuck: document.querySelectorAll('.tag[data-agent="rate-parity"] .say, .tag[data-agent="coordinator"] .say').length, working: document.querySelectorAll('.tag.working').length, activity: !document.getElementById('task-activity').hidden, draft: document.getElementById('input').value })` },
+        // Kabar selesai dari agen lain boleh terbaca sebentar, lalu hilang sendiri.
+        { as: `quiet${w}`, waitFor: `!document.querySelector('.say')`, timeout: 8000 },
         { eval: `(() => { localStorage.clear(); return true; })()` },
       );
     }
@@ -723,7 +725,8 @@ try {
       assert.deepEqual(v[`talk${w}`], { same: true, sent: 1, arrived: 'msg user new|msg assistant new', short: true, sides: true, above: true }, `${w}: bubble`);
       assert.deepEqual(v[`history${w}`], { all: 4, moving: 0 }, `${w}: riwayat langsung tampil`);
       assert.equal(v[`delegated${w}`], true, `${w}: agen yang mendapat tugas terlihat bekerja`);
-      assert.deepEqual(v[`dropped${w}`], { bubbles: 0, working: 0, activity: false, draft: 'periksa paritas' }, `${w}: aktivitas hilang setelah koneksi putus`);
+      assert.deepEqual(v[`dropped${w}`], { stuck: 0, working: 0, activity: false, draft: 'periksa paritas' }, `${w}: aktivitas hilang setelah koneksi putus`);
+      assert.equal(v[`quiet${w}`], true, `${w}: semua bubble hilang sendiri`);
     }
   });
   await step('Briefing pembuka: bubble Koordinator sementara, dashboard, rincian, refresh, versi baru, hari baru, dan fokus pada 1366×768 dan 390×844', async () => {
