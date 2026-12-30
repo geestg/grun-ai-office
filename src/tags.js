@@ -39,11 +39,9 @@ export function createTags(stage, container, { buttons = {} } = {}) {
     const name = document.createElement('span');
     name.className = 'n';
     name.textContent = c.agent.name;
-    const st = document.createElement('span');
-    st.className = 'st';
-    el.append(dot, name, st);
+    el.append(dot, name);
     if (!buttons[c.agent.id]) container.appendChild(el);
-    items.set(c.agent.id, { c, el, st, last: '' });
+    items.set(c.agent.id, { c, el, last: '' });
   }
 
   let hoveredId = null;
@@ -76,7 +74,6 @@ export function createTags(stage, container, { buttons = {} } = {}) {
         el.classList.toggle('done', c.status === 'done');
         el.classList.toggle('selected', id === selectedId);
         el.classList.toggle('hover', id === hoveredId);
-        it.st.textContent = c.status === 'working' ? 'mengetik…' : '';
       }
       it.p = p;
       if (narrow.matches) boxes.push({ id, x: p.x, y: p.y, w: el.offsetWidth, h: el.offsetHeight });
@@ -84,10 +81,52 @@ export function createTags(stage, container, { buttons = {} } = {}) {
     const lifts = stackTags(boxes);
     for (const [id, { p, el }] of items) {
       el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - (lifts.get(id) || 0)).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const { bubble } = items.get(id);
+      if (!bubble) continue;
+      // Bubble digeser secukupnya supaya utuh di dalam kanvas; ekornya tetap menunjuk karakternya.
+      const half = bubble.offsetWidth / 2 + 8;
+      const shift = Math.min(Math.max(p.x, half), Math.max(half, rect.width - half)) - p.x;
+      bubble.style.setProperty('--shift', `${shift.toFixed(1)}px`);
+      bubble.classList.toggle('below', p.y - el.offsetHeight - bubble.offsetHeight < 96);
     }
   });
 
+  // Bubble aktivitas: sementara, dan hanya untuk pekerjaan yang benar-benar terjadi. `ms` nol berarti sampai
+  // pekerjaannya selesai.
+  function quiet(id) {
+    const it = items.get(id);
+    if (!it?.bubble) return;
+    clearTimeout(it.timer);
+    it.bubble.remove();
+    it.bubble = null;
+    it.el.classList.remove('saying');
+  }
+  function say(id, text, { ms = 7000, action = '', onAction } = {}) {
+    const it = items.get(id);
+    if (!it) return;
+    quiet(id);
+    const bubble = document.createElement('div');
+    bubble.className = 'say';
+    const line = document.createElement('span');
+    line.textContent = text;
+    bubble.append(line);
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1; // jalan keyboard ke hasil yang sama ada di menu Tim
+      button.textContent = action;
+      button.addEventListener('click', () => { quiet(id); onAction(); });
+      bubble.append(button);
+    }
+    it.bubble = bubble;
+    it.el.classList.add('saying');
+    it.el.append(bubble);
+    if (ms) it.timer = setTimeout(() => quiet(id), ms);
+  }
+
   return {
+    say,
+    quiet,
     setHovered(id) { hoveredId = id; },
     // Langsung di elemennya, tidak menunggu frame kanvas berikutnya.
     setSelected(id) {

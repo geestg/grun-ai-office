@@ -10,6 +10,7 @@ use crate::{
     parity, reporting,
     sales_blocks::{self, Blocks},
     sales_production::WITA,
+    sales_scope::DateRange,
     snapshots::write_json,
     sources::{self, Sources},
 };
@@ -98,6 +99,18 @@ impl Kind {
             _ => return None,
         })
     }
+}
+
+/// Alasan agen tanpa jadwal belum punya hasil di halaman Koordinator.
+pub(crate) fn unavailable(agent: &str) -> Option<&'static str> {
+    Some(match agent {
+        reporting::DESK => "Belum ada laporan khusus yang diminta. Data Operations juga belum tersedia, karena persetujuan membaca sumber resminya masih menunggu pemilik proses.",
+        "ota-rank" => sources::OTA_RANK_UNCONNECTED,
+        "grun-mail" => sources::MAIL_UNCONNECTED,
+        "google-ads" => "Agregat Google Ads belum boleh dibaca aplikasi.",
+        "meta-ads" => "Akun Meta Ads belum dihubungkan.",
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -315,6 +328,44 @@ impl Document {
         &self.id
     }
 
+    pub(crate) fn created_at(&self) -> DateTime<FixedOffset> {
+        self.created_at
+    }
+
+    /// Hasil terjadwal: identitas dan waktunya mengikuti versi tersimpan, bukan saat halaman dibuka.
+    pub(crate) fn scheduled(mut self, id: String, at: DateTime<FixedOffset>, synthetic: bool) -> Self {
+        self.title = format!("{} · {}", self.kind.label(), self.property);
+        self.formats = vec!["pdf".into(), "html".into()];
+        (self.id, self.created_at, self.synthetic) = (id, at, synthetic);
+        self
+    }
+
+    /// Baris untuk halaman Koordinator: kartu ditambah agen, sumber, dan angka utamanya.
+    pub(crate) fn entry(&self, agent: &str, checked_at: Option<DateTime<FixedOffset>>) -> Value {
+        let mut names: Vec<&str> = Vec::new();
+        for origin in self.origins.iter().filter(|origin| !origin.name.starts_with("Morning Board")) {
+            if !names.contains(&origin.name.as_str()) {
+                names.push(&origin.name);
+            }
+        }
+        let mut entry = self.card();
+        entry["agent"] = json!(agent);
+        entry["scheduled"] = json!(checked_at.is_some());
+        entry["checked_at"] = json!(checked_at.unwrap_or(self.created_at));
+        entry["source"] = json!(names.join(", "));
+        entry["kpis"] = json!(self.shown_kpis());
+        entry
+    }
+
+    fn shown_kpis(&self) -> Vec<Value> {
+        self.kpis.iter().map(|kpi| json!({"label": kpi.label, "value": shown(&kpi.value, kpi.unit)})).collect()
+    }
+
+    /// Agen yang menghasilkan laporan ini.
+    pub(crate) fn agent(&self) -> &'static str {
+        if self.kind == Kind::MorningBoard { "coordinator" } else { self.kind.reader() }
+    }
+
     pub(crate) fn step(&mut self, agent: &str, done: impl Into<String>) {
         self.steps.push(Step { agent: agent.into(), done: done.into(), at: Utc::now().with_timezone(&WITA) });
     }
@@ -367,7 +418,7 @@ impl Document {
             row.iter().zip(&table.columns).map(|(value, column)| shown(value, column.unit)).collect()
         };
         public["created"] = json!(self.created());
-        public["kpis"] = self.kpis.iter().map(|kpi| json!({"label": kpi.label, "value": shown(&kpi.value, kpi.unit)})).collect();
+        public["kpis"] = json!(self.shown_kpis());
         public["findings"] = json!(self.findings);
         public["recommendations"] = json!(self.recommendations);
         public["gaps"] = json!(self.missing);
@@ -533,7 +584,7 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
                 return gone("Sumber LinkedIn belum terhubung.".into());
             }
             match sources::linkedin_snapshot(order.range) {
-                Ok(snapshot) => linkedin_document(&snapshot, order)?,
+                Ok(snapshot) => linkedin_document(&snapshot, order.range)?,
                 Err(error) => {
                     eprintln!("LinkedIn: {error}");
                     return gone("Data LinkedIn belum dapat dibaca dari Windsor.ai.".into());
@@ -612,8 +663,8 @@ fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Document {
     out
 }
 
-fn linkedin_document(snapshot: &Value, order: &Order) -> Result<Document> {
-    let mut out = Document::new(Kind::Linkedin, PAGES.map(|page| page.1).join(" dan "), "tanggal UTC", order.range.start, order.range.end);
+pub(crate) fn linkedin_document(snapshot: &Value, range: DateRange) -> Result<Document> {
+    let mut out = Document::new(Kind::Linkedin, PAGES.map(|page| page.1).join(" dan "), "tanggal UTC", range.start, range.end);
     out.sources = vec![Source::Linkedin];
     let mut totals = Vec::new();
     for (id, name, _) in PAGES {
@@ -621,7 +672,7 @@ fn linkedin_document(snapshot: &Value, order: &Order) -> Result<Document> {
             .with_context(|| format!("Akun {name} tidak ada di snapshot."))?;
         let known: std::collections::BTreeMap<_, _> = account["daily"].as_array().into_iter().flatten()
             .filter_map(|row| Some((row["date"].as_str()?.parse::<NaiveDate>().ok()?, row["impressions"].as_u64()))).collect();
-        let rows: Vec<_> = order.range.dates().map(|date| (date, known.get(&date).copied().flatten())).collect();
+        let rows: Vec<_> = range.dates().map(|date| (date, known.get(&date).copied().flatten())).collect();
         let empty = rows.iter().filter(|(_, count)| count.is_none()).count();
         if empty > 0 {
             out.missing.push(Missing { title: format!("Tayangan {name}"), reason: format!("{empty} dari {} hari tidak punya nilai di Windsor.ai.", rows.len()) });
@@ -638,7 +689,7 @@ fn linkedin_document(snapshot: &Value, order: &Order) -> Result<Document> {
             );
         }
         if let Some((date, count)) = rows.iter().filter_map(|(date, count)| Some((date, (*count)?))).max_by_key(|(_, count)| *count) {
-            out.findings.push(format!("Hari tertinggi {name}: {date} dengan {} tayangan.", shown(&json!(count), Unit::Count).unwrap()));
+            out.findings.push(format!("Hari tertinggi {name}: {} dengan {} tayangan.", day(*date), shown(&json!(count), Unit::Count).unwrap()));
         }
     }
     ensure!(!out.sections.is_empty(), "Periode ini tidak punya nilai tayangan.");

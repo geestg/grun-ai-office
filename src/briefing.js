@@ -1,17 +1,16 @@
-import { getCode, getHistory } from './chat.js';
+import { getCode } from './chat.js';
 import { dateLabel } from './report.js';
 import { icon } from './icons.js';
 
-// Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, pesan percakapan,
-// papan 3D, dan Morning Board di sini hanya menampilkan versi itu.
+// Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, papan 3D, dan
+// Morning Board di dashboard hanya menampilkan versi itu.
 export const BRIEFING_AGENT = 'coordinator';
-export const BOARD_VIEW = 'morning-board';
 
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
 const POLL_MS = 5 * 60_000; // versi baru dari pemuatan VHP berikutnya, tanpa membaca ulang sumber
-const READING_MS = 3200; // waktu membaca bubble sebelum percakapan terbuka sendiri
+const BUBBLE_MS = 12_000; // bubble hanya sementara; isinya tetap ada di dashboard dan notifikasi
 // Panel yang sudah ada untuk tiap temuan. Temuan tanpa panel cukup dengan rinciannya.
-const LINKS = { penjualan: 'Buka Sales Production', yielding: 'Buka Paritas Tarif', sosial: 'Buka LinkedIn', tamu: 'Buka Operations' };
+const LINKS = { penjualan: 'Buka Sales Production', yielding: 'Buka hasil Paritas Tarif', sosial: 'Buka LinkedIn', tamu: 'Buka Operations' };
 const $ = (id) => document.getElementById(id);
 const store = {
   get() { try { return localStorage.getItem(KEY_SEEN) || ''; } catch { return ''; } },
@@ -73,12 +72,12 @@ function createBubble({ onOpen }) {
   };
 }
 
-// Rincian satu versi briefing di panel Koordinator.
-export function createBoard({ onNeedCode, onLink, onUpdate }) {
+// Morning Board di dashboard: versi terbaru, dengan rincian yang dibuka di tempat.
+export function createBoard({ onNeedCode, onLink, onUpdate, onShown }) {
   const status = $('board-status');
   const board = $('board-report');
   const update = $('board-update');
-  let current = 0;
+  let shown = '';
 
   const table = ({ head, rows }) => el('table', {},
     el('thead', {}, el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent })))),
@@ -107,7 +106,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
   // Satu temuan: angka utama, satu konteks, dan rincian yang tertutup. Versi dari build lama belum
   // punya angka utama, jadi kalimat pendeknya dipakai.
   function item(briefing, entry, main = false) {
-    const name = el(main ? 'h2' : 'h3', { textContent: entry.title });
+    const name = el('h3', { textContent: entry.title });
     const figure = entry.lead && el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit }));
     const context = el('p', { className: 'context', textContent: entry.lead ? entry.context : entry.headline });
     const more = el('i', { innerHTML: icon('chevron-down') });
@@ -121,7 +120,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
     return card;
   }
 
-  const group = (title, ...children) => (children.length ? [el('h2', { className: 'group-title', textContent: title }), ...children] : []);
+  const group = (title, ...children) => (children.length ? [el('h3', { className: 'group-title', textContent: title }), ...children] : []);
   const more = (title, ...children) => el('details', { className: 'board-more' },
     el('summary', {}, title, el('i', { innerHTML: icon('chevron-down') })), el('div', { className: 'board-detail' }, ...children));
 
@@ -146,66 +145,49 @@ export function createBoard({ onNeedCode, onLink, onUpdate }) {
     status.textContent = '';
   }
 
-  async function load(view) {
-    const id = view.split('/')[1] || '';
-    const turn = ++current;
-    if (id && board.dataset.id === id) { status.textContent = ''; return; }
-    status.textContent = 'Memuat Morning Board…';
-    try {
-      const briefing = await (id ? request(`/${encodeURIComponent(id)}`) : onUpdate(false));
-      if (turn === current) fill(briefing);
-    } catch (error) {
-      if (turn !== current) return;
-      if (error.code === 401) { onNeedCode(); return; }
-      board.hidden = true;
-      board.dataset.id = '';
-      status.textContent = error.message;
-    }
-  }
   update.addEventListener('click', async () => {
-    const turn = ++current;
     const before = board.dataset.id;
     update.disabled = true;
     status.textContent = 'Memeriksa sumber…';
     try {
       const briefing = await onUpdate(true);
-      if (turn !== current) return;
-      fill(briefing);
       if (briefing.refresh_failed) status.textContent = 'Sebagian sumber gagal dibaca. Coba lagi sebentar.';
       else if (briefing.id === before) status.textContent = 'Belum ada perubahan dari sumber.';
     } catch (error) {
       if (error.code === 401) onNeedCode();
-      else if (turn === current) status.textContent = error.message;
+      else status.textContent = error.message;
     } finally {
       update.disabled = false;
     }
   });
-  return { load, stop() { current += 1; } };
+  return {
+    show(briefing) {
+      // Rincian yang sedang dibuka manajer tidak tertutup oleh pemeriksaan yang isinya sama.
+      const stamp = JSON.stringify(briefing);
+      if (stamp !== shown) fill(briefing);
+      shown = stamp;
+      onShown(briefing);
+    },
+    trouble(message) { if (board.hidden) status.textContent = message; },
+    reset() { shown = ''; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },
+  };
 }
 
-// Mengantar briefing: ambil sekali, tampilkan bubble sekali, lalu masukkan pesan yang sama sekali.
-export function createBriefing({ isReady, addMessage, openChat, isIdle, isReading, onBoard, onPreparing, onTrouble, onNeedCode }) {
-  const bubble = createBubble({ onOpen: () => { bubble.hide(); openChat({ quiet: false }); } });
+// Mengantar briefing: ambil sekali, isi dashboard, dan tampilkan bubble Koordinator sekali per versi.
+export function createBriefing({ isReady, isReading, openBoard, onBoard, onPreparing, onTrouble, onNeedCode }) {
+  const bubble = createBubble({ onOpen: () => { bubble.hide(); openBoard(); } });
   let latest = null;
   let loadedAt = 0;
   let pending = null;
-  let delivering = Promise.resolve();
-
-  const delivered = (id) => store.get() === id || getHistory(BRIEFING_AGENT).some((message) => message.briefing === id);
+  let timer = 0;
 
   async function deliver(briefing) {
-    if (delivered(briefing.id)) return;
+    if (store.get() === briefing.id) return;
+    store.set(briefing.id);
+    if (isReading()) return; // dashboard yang terbuka sudah menampilkannya
+    clearTimeout(timer);
     await bubble.show(briefing);
-    // Tab lain mungkin sudah mengantarnya selama animasi.
-    if (delivered(briefing.id)) { bubble.hide(); return; }
-    // Ditandai setelah pesannya tersimpan, supaya refresh di tengah jawaban tidak menghilangkannya.
-    addMessage(BRIEFING_AGENT, { role: 'assistant', content: briefing.text, briefing: briefing.id }, () => store.set(briefing.id));
-    await new Promise((done) => setTimeout(done, READING_MS));
-    if (isReading()) bubble.hide();
-    else if (bubble.shown && isIdle()) {
-      bubble.hide();
-      openChat({ quiet: true });
-    }
+    timer = setTimeout(bubble.hide, BUBBLE_MS);
   }
 
   // Versi yang sudah ada dipakai terus, kecuali harinya berganti atau ada sumber yang gagal dibaca.
@@ -228,7 +210,7 @@ export function createBriefing({ isReady, addMessage, openChat, isIdle, isReadin
       latest = briefing;
       loadedAt = Date.now();
       onBoard(briefing);
-      delivering = delivering.then(() => deliver(briefing));
+      deliver(briefing);
       return briefing;
     }).finally(() => { pending = null; if (!quiet) onPreparing(false); });
     return pending;

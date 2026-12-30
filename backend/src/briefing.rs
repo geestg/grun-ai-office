@@ -32,7 +32,9 @@ use std::{
 
 mod document;
 mod notice;
+mod results;
 pub(crate) use notice::{Notice, notices};
+pub(crate) use results::{outcomes, unavailable};
 
 /// Perubahan mingguan di bawah batas ini tidak dianggap sinyal media sosial.
 const SOCIAL_SIGNAL: f64 = 20.0;

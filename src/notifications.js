@@ -91,8 +91,8 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
       toast.dataset.id = notice.id;
       close.addEventListener('click', () => toast.remove());
       toasts.prepend(toast);
-      // Prioritas tinggi menunggu manajer; yang lain cukup terlihat sebentar.
-      if (notice.priority !== 'tinggi') setTimeout(() => { if (!toast.matches(':hover, :focus-within')) toast.remove(); }, 12_000);
+      // Di kantor prioritas tinggi menunggu manajer. Di dashboard temuannya sudah tampil, jadi semuanya sebentar.
+      if (notice.priority !== 'tinggi' || document.body.dataset.panel === 'page') setTimeout(() => { if (!toast.matches(':hover, :focus-within')) toast.remove(); }, 12_000);
     }
     while (toasts.children.length > POPUPS) toasts.lastChild.remove();
   }
@@ -125,6 +125,7 @@ export function createNotifications({ isReady, onOpen, onNeedCode }) {
     close: () => show(false),
     // Laporan yang baru dibuka atau dibuat di tab ini tidak perlu diberitahukan lagi.
     known(id) { seen.add('read', [id]); toasts.querySelector(`[data-id="${CSS.escape(id)}"]`)?.remove(); draw(); },
+    clear: () => toasts.replaceChildren(),
     reset() { notices = []; toasts.replaceChildren(); show(false); draw(); },
   };
 }

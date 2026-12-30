@@ -1,9 +1,8 @@
 import { getCode } from './chat.js';
 import { icon } from './icons.js';
 
-// Laporan yang diterbitkan Reporting Desk. Angka datang sudah diformat dan diperiksa backend;
+// Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend;
 // di sini hanya panjang batang grafik yang dihitung.
-export const REPORT_VIEW = 'laporan';
 const cache = new Map();
 
 export function el(tag, props = {}, ...children) {
@@ -19,7 +18,7 @@ export async function office(path, as = 'json') {
   throw Object.assign(new Error(body.error || 'Laporan tidak dapat dimuat.'), { code: response.status });
 }
 // Dokumen tersimpan tidak pernah berubah, jadi cukup dibaca sekali.
-function report(id) {
+export function report(id) {
   if (!cache.has(id)) cache.set(id, office(`reports/${encodeURIComponent(id)}`).catch((error) => { cache.delete(id); throw error; }));
   return cache.get(id);
 }
@@ -82,28 +81,40 @@ function table({ head, numeric, rows, total }) {
     total && el('tfoot', {}, row(total))));
 }
 
-const chevron = () => el('i', { innerHTML: icon('chevron-down') });
+export const chevron = () => el('i', { innerHTML: icon('chevron-down') });
 
-// Bagian laporan di dalam percakapan: grafik langsung terlihat, tabel dan sumbernya dibuka bila perlu.
-function body(document) {
-  const sections = document.sections.map((section) => el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section),
-    section.chart ? el('details', {}, el('summary', {}, 'Tabel', chevron()), table(section)) : table(section), section.note && el('p', { className: 'note', textContent: section.note })));
-  const sources = el('details', {}, el('summary', {}, 'Sumber dan proses', chevron()),
+export const more = (title, ...children) => el('details', {}, el('summary', {}, title, chevron()), ...children);
+
+const sectionOf = (section) => el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section),
+  section.chart ? more('Tabel', table(section)) : table(section), section.note && el('p', { className: 'note', textContent: section.note }));
+const list = (title, items) => el('div', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
+
+// Isi laporan yang dibaca langsung di halaman: angka, analisis, rekomendasi, dan grafik pertama. Sisanya
+// dibuka di tempat yang sama. `full` membuka semuanya, untuk halaman satu laporan.
+export function body(document, full = false) {
+  const lead = document.sections.find((section) => section.chart) || document.sections[0];
+  const rest = document.sections.filter((section) => section !== lead);
+  const gaps = document.gaps.length > 0 && el('section', {}, el('h4', { textContent: 'Data yang belum tersedia' }),
+    el('dl', { className: 'gaps' }, ...document.gaps.flatMap(({ title, reason }) => [el('dt', { textContent: title }), el('dd', { textContent: reason })])));
+  const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
-    el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  return [...sections, sources];
+    document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
+  const tail = [...rest.map(sectionOf), gaps, sources].filter(Boolean);
+  const whole = more('Seluruh laporan', ...tail);
+  whole.className = 'whole';
+  return [
+    document.kpis.length > 0 && el('dl', { className: 'kpis' }, ...document.kpis.map(({ label, value }) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value ?? 'belum tersedia' })))),
+    el('div', { className: 'reading' }, list('Analisis', document.findings), list('Rekomendasi', document.recommendations)),
+    lead && sectionOf(lead),
+    ...(full ? tail : [whole]),
+  ].filter(Boolean);
 }
 
-// Kartu di bawah jawaban Koordinator. Di panel kecil hanya tindakannya; di halaman penuh juga grafik dan tabel.
+// Kartu di bawah jawaban Koordinator: laporannya sendiri dibaca di halaman.
 export function reportCard(card, { onOpen, onNeedCode }) {
-  const content = el('div', { className: 'report-body' }, el('p', { className: 'note', textContent: 'Memuat grafik dan tabel…' }));
-  const open = el('button', { type: 'button', className: 'retry primary', textContent: 'Pratinjau' });
+  const open = el('button', { type: 'button', className: 'retry primary', textContent: 'Buka laporan' });
   open.addEventListener('click', () => onOpen(card.id));
-  report(card.id).then((document) => content.replaceChildren(...body(document)), (error) => {
-    if (error.code === 401) onNeedCode();
-    content.replaceChildren(el('p', { className: 'note', textContent: error.message }));
-  });
-  const node = el('div', { className: 'report-card' }, content, el('div', { className: 'report-actions' }, open, ...downloads(card, onNeedCode)));
+  const node = el('div', { className: 'report-card' }, statusLabel(card), el('div', { className: 'report-actions' }, open, ...downloads(card, onNeedCode)));
   node.dataset.report = card.id;
   return node;
 }

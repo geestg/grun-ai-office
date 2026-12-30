@@ -65,6 +65,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .route("/office/briefing/{id}", get(briefing_version))
         .route("/office/sales-production", get(sales_production))
         .route("/office/notifications", get(notifications))
+        .route("/office/feed", get(feed))
         .route("/office/reports", get(reports))
         .route("/office/reports/{id}", get(report))
         .route("/office/reports/{id}/{file}", get(report_file))
@@ -454,10 +455,43 @@ async fn reports(State(state): State<App>, headers: HeaderMap) -> Response {
     stored(&state, &headers, read, |found| Json(json!({"reports": found})).into_response()).await
 }
 
+/// Isi halaman Koordinator: Morning Board, hasil terjadwal setiap agen, dan laporan yang diminta, terbaru
+/// lebih dulu. Hanya dari berkas tersimpan. Penjadwal dan agen tetap satu-satunya yang membaca sumber.
+async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
+    let read = |runtime: Arc<Runtime>| {
+        let recent = runtime.briefings.recent()?;
+        let mut entries: Vec<_> = crate::briefing::outcomes(&recent).iter()
+            .map(|found| (found.document.created_at(), found.document.entry(found.agent, Some(found.checked_at)))).collect();
+        entries.extend(runtime.reports.list()?.iter().map(|document| (document.created_at(), document.entry(document.agent(), None))));
+        entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        entries.truncate(200);
+        let reports: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
+        let tasks = runtime.last_tasks()?;
+        let agents: Vec<_> = roster::agents().filter(|agent| agent.id != "coordinator").map(|agent| {
+            let id = agent.id.as_str();
+            // Reporting Desk menerbitkan laporan yang diminta, dari agen mana pun datanya.
+            let mine = |entry: &&Value| if id == crate::reporting::DESK { entry["scheduled"] == false } else { entry["agent"] == id };
+            let latest = reports.iter().find(mine);
+            let reason = latest.is_none().then(|| crate::briefing::unavailable(&recent, id).or_else(|| crate::reports::unavailable(id).map(str::to_owned)));
+            json!({"agent": id, "report": latest.map(|entry| &entry["id"]), "reason": reason, "task": tasks.get(id)})
+        }).collect();
+        Ok(json!({"reports": reports, "agents": agents, "checked_at": recent.first().map(|stored| stored.checked_at)}))
+    };
+    stored(&state, &headers, read, |found| Json(found).into_response()).await
+}
+
+/// Laporan yang diterbitkan Reporting Desk, atau hasil terjadwal dari versi briefing tersimpan.
+fn stored_document(runtime: &Runtime, id: &str) -> anyhow::Result<Option<crate::reports::Document>> {
+    match runtime.reports.get(id)? {
+        Some(document) => Ok(Some(document)),
+        None => runtime.briefings.document(id),
+    }
+}
+
 const NO_REPORT: &str = "Laporan tidak ditemukan.";
 
 async fn report(State(state): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    stored(&state, &headers, move |runtime| runtime.reports.get(&id), |found| match found {
+    stored(&state, &headers, move |runtime| stored_document(&runtime, &id), |found| match found {
         Some(document) => Json(document.public()).into_response(),
         None => error(StatusCode::NOT_FOUND, NO_REPORT),
     })
@@ -472,7 +506,7 @@ async fn report_file(State(state): State<App>, Path((id, file)): Path<(String, S
         _ => return error(StatusCode::NOT_FOUND, NO_REPORT),
     };
     let read = move |runtime: Arc<Runtime>| {
-        Ok(runtime.reports.get(&id)?.map(|document| {
+        Ok(stored_document(&runtime, &id)?.map(|document| {
             let body = if extension == "pdf" { crate::reports::pdf(&document) } else { crate::reports::html(&document).into_bytes() };
             (document.file_name(extension), body)
         }))

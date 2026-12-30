@@ -38,7 +38,7 @@ Google Drive, LinkedIn, Instagram, WhatsApp, OTA, Ads, VHP, dan penyedia email m
 - Ketik permintaan biasa dari agen mana pun. Planner GPT-6 Luna menghasilkan keputusan terstruktur. Backend memvalidasi agen tujuan dan membatasi satu tugas ke maksimal tiga spesialis. Jika data penting belum diberikan, agen bisa meminta klarifikasi.
 - **Delegasi:** coba `/tim Susun pemeriksaan rank OTA dan paritas untuk Uluwatu`. Tugas turunan dijalankan berurutan. Agen pengusul merangkum hasil dan menandai hasil parsial jika satu spesialis gagal.
 - **Handoff:** coba `/handoff mail-triage Buat ringkasan tindak lanjut dari email berikut: ...`. Gunakan ID skill atau agen. Agen tujuan menghasilkan jawaban akhir. Anak tugas mencatat agen pengirim, induk, dan konteks bersama. Pembatasan satu tingkat menjaga jumlah panggilan Luna dan mencegah siklus.
-- Panel chat menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
+- Ask Coordinator menampilkan perkembangan tugas. API dapat menemukan tugas berdasarkan agen dan konteks, memeriksa hasil, membatalkan tugas, dan melanjutkan tugas yang menunggu keterangan.
 - Hasil dan status tugas disimpan per tugas di `data/tasks/` secara lokal. Atur `TASK_DATA_DIR` bila diperlukan. Format rekaman tugas kompatibel dengan backend sebelumnya. Hentikan proses sebelumnya saat beralih. Tugas yang tertinggal dalam status aktif saat restart ditandai gagal dan bisa diajukan kembali. Folder ini, konfigurasi rahasia, dan hasil build dikecualikan dari Git. Riwayat chat juga disimpan di browser.
 
 ## Pilot paritas tarif (Agent 2)
@@ -103,7 +103,7 @@ Gunakan `GetTask` dengan `params.id` untuk membaca status eksternal. Saat status
 
 ### Laporan di chat Koordinator
 
-Masuk dengan PIN kantor dan buka chat Koordinator. Dalam mode fixture sintetis, pertanyaan seperti “Rangkum Sales”, “Ringkas Operations”, atau “Ringkas Sales dan Operations” mengambil data dari fixture Rust ruang yang diminta. Koordinator juga dapat menampilkan matriks ADR, pickup, dan OTB 30 malam. Angka, label sintetis, dan status ketersediaan berasal dari fixture. Permintaan koordinasi dan delegasi memakai alur chat yang sudah ada.
+Masuk dengan PIN kantor, buka **Koordinator**, lalu **Ask Coordinator**. Dalam mode fixture sintetis, pertanyaan seperti “Rangkum Sales”, “Ringkas Operations”, atau “Ringkas Sales dan Operations” mengambil data dari fixture Rust ruang yang diminta. Koordinator juga dapat menampilkan matriks ADR, pickup, dan OTB 30 malam. Angka, label sintetis, dan status ketersediaan berasal dari fixture. Permintaan koordinasi dan delegasi memakai alur chat yang sudah ada.
 
 Endpoint laporan Office masih melayani ringkasan papan dan briefing Operations. Endpoint laporan Hermes memakai bearer khusus ruang.
 
@@ -126,7 +126,7 @@ Untuk refresh sesi pilot, jalankan `python3 scripts/supabase-ro-login.py` di ter
 
 ### Sales Production v3 di Koordinator
 
-Buka **Reporting Desk** dari menu Tim lalu pilih **Sales Production** untuk melihat blok acuan. Di chat, kirim ke Koordinator `Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026` untuk blok yang sama, atau `Tampilkan Sales Production v3 Canggu minggu lalu` untuk rincian per tanggal. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Periode 7 dan 30 hari berakhir kemarin. `Tampilkan Sales by Channels Uluwatu` menjawab MoM dan YoY bulan berjalan. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).
+Buka **Reporting Desk** dari menu Tim lalu **Buka Sales Production** untuk melihat blok acuan. Di chat, kirim ke Koordinator `Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026` untuk blok yang sama, atau `Tampilkan Sales Production v3 Canggu minggu lalu` untuk rincian per tanggal. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Periode 7 dan 30 hari berakhir kemarin. `Tampilkan Sales by Channels Uluwatu` menjawab MoM dan YoY bulan berjalan. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).
 
 View periode `ai_office_sales_daily_v3` hanya dapat dipakai dengan mock Supabase loopback dalam mode fixture. Pilot live hanya mencakup Uluwatu, 22 Desember 2026 WITA. Permintaan di luar cakupan tersebut menampilkan “data belum tersedia” dan cakupan pilot tanpa kueri live.
 
@@ -170,13 +170,24 @@ Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yan
 
 Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
-`python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama, dan briefing disalin dari `:43102`. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
+`python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama. Hasil terjadwal disalin dari `:43102` saat dijalankan, lalu diperiksa setiap menit selama preview hidup, jadi `:43112` mengikuti jadwal yang sama tanpa penjadwal kedua. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
 
-### Halaman Koordinator, laporan, dan notifikasi
+### Dashboard Koordinator, laporan, dan notifikasi
 
-Pilih **Koordinator** di bar atas, atau tombol perbesar di panel Koordinator, untuk membuka halaman penuh di `#ruang-koordinator`. Panel kecil dan halaman menampilkan percakapan yang sama. **Percakapan baru** menyimpan percakapan sebelumnya di riwayat. Riwayat ini berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain.
+**Koordinator** di bar atas membuka `#ruang-koordinator`, dashboard laporan yang terisi tanpa permintaan:
 
-Laporan dapat diminta lewat chat, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`, atau lewat formulir di tab **Laporan**. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
+- **Morning Board** dan **Temuan penting** dari versi briefing terbaru, dengan tindakan dan tautan ke hasil agennya.
+- **Laporan terbaru**, terbuka penuh: waktu terbit dan pemeriksaan, periode, sumber, status, angka, analisis, rekomendasi, grafik, dan tabel.
+- **Hasil pekerjaan agen**: hasil terakhir setiap agen, dibuka di tempat. Agen tanpa hasil disertai alasannya.
+- **Laporan sebelumnya** menurut waktu, per hari.
+
+Isinya berasal dari briefing terjadwal, laporan yang diminta, dan tugas agen yang tersimpan. Hasil yang isinya tidak berubah tidak terbit ulang; hanya waktu pemeriksaannya yang maju. Halaman memeriksa hasil baru setiap menit. Bila manajer sedang membaca di bagian bawah, hasil baru menunggu tombol **Tampilkan laporan baru**. Setiap laporan dapat dibuka di halamannya sendiri (`#ruang-koordinator/laporan/<id>`) dan diunduh sebagai PDF atau HTML. Menu Tim membuka hasil satu agen di `#ruang-koordinator/agen/<agen>`.
+
+**Ask Coordinator** membuka percakapan di samping dashboard untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. **Tanya atau revisi** pada laporan menyiapkan konteksnya. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
+
+Di kantor, bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, atau menerbitkan hasil baru. Mengeklik karakter menampilkan hasil terakhirnya atau alasan belum ada hasil.
+
+Laporan khusus diminta lewat formulir **Laporan khusus** atau pesan, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
 
 1. Koordinator membaca jenis, properti, periode, dan format dari permintaan.
 2. Agen pemilik sumber membaca dan menghitung angkanya.
@@ -187,18 +198,19 @@ Jenis yang tersedia: Sales Production, Pick Up, Channels, harga tampil, Priorita
 
 | Endpoint, dengan PIN | Isi |
 | --- | --- |
+| `GET /api/office/feed` | Hasil terjadwal dan laporan yang diminta, terbaru di atas, beserta keadaan setiap agen |
 | `GET /api/office/reports` | Riwayat laporan dari `TASK_DATA_DIR/reports` |
-| `GET /api/office/reports/{id}` | Isi laporan untuk percakapan |
+| `GET /api/office/reports/{id}` | Isi laporan. `YYYY-MM-DD.N` untuk satu versi Morning Board, `YYYY-MM-DD.N.<agen>` untuk hasil satu agen |
 | `GET /api/office/reports/{id}/laporan.pdf` dan `/laporan.html` | Berkas unduhan |
 | `GET /api/office/notifications` | Notifikasi dari briefing tersimpan, kegagalan sumber, pemuatan VHP yang terlambat, dan laporan baru |
 
-Lonceng di bar atas tampil di semua halaman. Setiap kejadian punya kunci tetap, jadi pemeriksaan ulang tidak menambah notifikasi. Popup muncul sekali per kejadian, paling banyak dua sekaligus. Status terbaca disimpan di browser. Notifikasi diperbarui setiap dua menit selama kantor terbuka dan tidak dikirim ke luar aplikasi.
+Lonceng di bar atas tampil di semua halaman. Setiap kejadian punya kunci tetap, jadi pemeriksaan ulang tidak menambah notifikasi. Popup muncul sekali per kejadian, paling banyak dua sekaligus; di dashboard hanya satu, sebentar, di sudut bawah. Status terbaca disimpan di browser. Notifikasi diperbarui setiap dua menit selama kantor terbuka dan tidak dikirim ke luar aplikasi.
 
 Akses data yang masih diperlukan ada di [daftar permintaan akses](contracts/data-access-request.md).
 
 ### Briefing pembuka
 
-Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, pesan percakapan, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di Morning Board membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
+Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, papan 3D, Morning Board, dan panel yang dibuka dari briefing memakai versi yang sama. Bubble tampil sekali per versi dan hilang sendiri. **Periksa data terbaru** di dashboard membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
 
 `--briefing-daily` membaca ulang sumber satu kali dan aman diulang. Agregat Pick Up disimpan di `TASK_DATA_DIR/snapshots/pick-up/<properti>/<tanggal bisnis>.json`, satu berkas per properti, jenis laporan, dan tanggal bisnis WITA:
 
@@ -208,9 +220,9 @@ Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefin
 
 Di Asus, `python3 scripts/preview.py --briefing` menjalankan job itu untuk preview. `python3 scripts/preview.py --timer` memasang unit `grun-briefing-preview` tanpa mengaktifkannya. Jadwal 08:05, 13:05, dan 19:05 WITA masih usulan. Pada 30 Desember 2026, timer uji sekali pakai memicu service ini dua kali, pukul 10:28 dan 10:29 WITA: keduanya selesai tanpa versi atau pesan baru. Jadwal 13:05 WITA pada hari yang sama berjalan sendiri dan berhasil: satu versi baru setelah pemuatan VHP 12:56. Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
 
-Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, bubble dan pesan menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu panel dan chat menulis "belum terverifikasi".
+Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, bubble dan dashboard menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu panel dan chat menulis "belum terverifikasi".
 
-Pesan di percakapan memuat temuan utama, prioritas B2B beserta tindakannya bila ada, dan tautan **Lihat Morning Board**. Papan menampilkan tanggal, temuan utama, lalu daftar singkat; tiap temuan punya satu angka dan satu konteks (`lead` dan `context`). Tabel kanal, ADR, revenue, waktu pemuatan, dan catatan cakupan tampil saat rinciannya dibuka.
+Papan menampilkan tanggal, temuan utama, lalu daftar singkat; tiap temuan punya satu angka dan satu konteks (`lead` dan `context`). Tabel kanal, ADR, revenue, waktu pemuatan, dan catatan cakupan tampil saat rinciannya dibuka.
 
 Urutan prioritas mengikuti dampak: Pick Up yang belum punya target terverifikasi atau penjualan di bawah target, penawaran di bawah Situs Resmi, tamu yang perlu dipulihkan, B2B yang menunggu tindakan kita, lalu LinkedIn bila berubah sedikitnya 20% dari pekan sebelumnya. Data usang turun peringkat dan diberi umur. Dalam mode fixture, seluruh briefing berlabel simulasi. B2B naik di atas harga bila kliennya tiba dalam 30 hari. Guest Happiness, Room Production, On the books, dan prioritas B2B tampil sebagai data yang belum tersedia sampai sumbernya diizinkan. On the books hanya terisi dalam mode fixture, dari `backend/fixtures/on-the-books.json`. `GRUN_VHP_FORECAST` menunjuk catatan privat Daily Forecast VHP, yang tampil sebagai pembanding per tanggal inap.
 
@@ -222,7 +234,7 @@ Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Panel LinkedIn lalu menampilkan 
 
 `npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
 
-`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. `npm run e2e:visual -- 'LinkedIn|Satu layar'` hanya menjalankan langkah yang namanya cocok. Langkah halaman Koordinator memakai biner Rust, jadi jalankan `cargo build` lebih dulu. Untuk melihat kantor fixture secara manual, jalankan `npm run build` lalu `node test/support/office.js 43110`; PIN acaknya dicetak di terminal. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
+`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. `npm run e2e:visual -- 'LinkedIn|Satu layar'` hanya menjalankan langkah yang namanya cocok. Langkah dashboard Koordinator memakai biner Rust, jadi jalankan `cargo build` lebih dulu. Untuk melihat kantor fixture secara manual, jalankan `npm run build` lalu `node test/support/office.js 43110`; PIN acaknya dicetak di terminal. Penyelarasan endpoint panel dan rendering `reportEvidence` dilakukan pada langkah integrasi berikutnya.
 
 ```text
 npm test
@@ -252,7 +264,7 @@ Buka dasbor di **http://127.0.0.1:5173/**. Backend ada di **http://127.0.0.1:300
 /handoff mail-triage Kirim rekap booking pukul 15.00 WITA. Data booking belum dilampirkan. Ringkas dan beri tepat satu tindak lanjut.
 ```
 
-Dengan `GRUN_HERMES_FIXTURE=1`, laporan sintetis LinkedIn untuk kedua merek dibaca di Tim → Social Media → LinkedIn. Alamat `/api/pilot/linkedin/<merek>` yang dibuka di browser dialihkan ke panel itu; pemanggil API tetap menerima HTML. Untuk menyimpan salinan HTML secara lokal:
+Dengan `GRUN_HERMES_FIXTURE=1`, laporan sintetis LinkedIn untuk kedua merek dibaca di Tim → Social Media → LinkedIn GRÜN Resorts atau LinkedIn Stilt Studios. Alamat `/api/pilot/linkedin/<merek>` yang dibuka di browser dialihkan ke panel itu; pemanggil API tetap menerima HTML. Untuk menyimpan salinan HTML secara lokal:
 
 ```sh
 mkdir -p data/pilot-demo

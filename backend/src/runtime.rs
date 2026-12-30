@@ -112,6 +112,23 @@ impl Runtime {
             .ok_or(ApiError(-32001, "Tugas tidak ditemukan."))
     }
 
+    /// Tugas terakhir setiap agen: statusnya dan kapan berubah, tanpa isi percakapannya.
+    pub(crate) fn last_tasks(&self) -> Result<HashMap<String, Value>> {
+        let mut found: HashMap<String, (String, Value)> = HashMap::new();
+        for task in self.store.iter()? {
+            let task = match task {
+                Ok(task) => task,
+                Err(error) => { eprintln!("Tugas tersimpan: {error:#}"); continue }
+            };
+            let at = task.status.timestamp.clone();
+            if found.get(&task.metadata.agent_id).is_none_or(|(known, _)| *known < at) {
+                let shown = json!({"state": task.status.state, "at": at, "delegated": task.metadata.parent_task_id.is_some()});
+                found.insert(task.metadata.agent_id, (at, shown));
+            }
+        }
+        Ok(found.into_iter().map(|(agent, (_, task))| (agent, task)).collect())
+    }
+
     pub fn list(&self, agent: &str, filter: &Value) -> ApiResult<Vec<(String, String)>> {
         let context = filter["contextId"].as_str();
         let state = filter["status"].as_str();

@@ -18,7 +18,7 @@ pub(crate) struct Notice {
     pub(crate) link: String,
 }
 
-fn agent(topic: Topic) -> &'static str {
+pub(super) fn agent(topic: Topic) -> &'static str {
     match topic {
         Topic::Yielding => "rate-parity",
         Topic::Sosial => "social-media",

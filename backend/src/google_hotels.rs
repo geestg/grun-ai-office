@@ -440,14 +440,14 @@ pub(crate) fn captured(directory: &Path, property: &str, check_in: NaiveDate) ->
 }
 
 /// Harga satu platform di satu properti, dengan selisih terhadap Situs Resmi pada pemindaian yang sama.
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 pub(crate) struct Price {
     amount: f64,
     difference_idr: Option<f64>,
     difference_pct: Option<f64>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(crate) struct Platform {
     name: String,
     /// Urutannya sama dengan `PriceCheck::properties`.
@@ -492,6 +492,22 @@ impl PriceCheck {
     pub(crate) fn read(directory: &Path, check_in: NaiveDate) -> Option<Self> {
         let scans = PROPERTIES.map(|property| captured(directory, property, check_in).ok());
         Self::build(check_in, &scans)
+    }
+
+    /// Price check dari versi briefing tersimpan. `None` bila bentuknya tidak dikenali.
+    pub(crate) fn stored(value: &Value) -> Option<Self> {
+        let date = |key: &str| value[key].as_str()?.parse().ok();
+        let properties = value["properties"].as_array()?.iter().map(|scan| {
+            Some(Scan {
+                property: PROPERTIES.into_iter().find(|name| scan["property"] == *name)?,
+                checked_at: scan["checked_at"].as_str().map(str::to_owned),
+                official: scan["official"].as_f64(),
+                lowest: serde_json::from_value(scan["lowest"].clone()).ok()?,
+                offers: scan["offers"].as_u64()? as usize,
+            })
+        }).collect::<Option<Vec<_>>>()?;
+        let platforms = serde_json::from_value(value["platforms"].clone()).ok()?;
+        Some(Self { check_in: date("check_in")?, check_out: date("check_out")?, properties, platforms })
     }
 
     fn build(check_in: NaiveDate, scans: &[Option<Value>; 3]) -> Option<Self> {
@@ -552,7 +568,7 @@ impl PriceCheck {
 
     /// Laporan harga tampil untuk satu properti atau ketiganya. `None` bila tidak ada harga yang bisa ditampilkan.
     pub(crate) fn document(&self, only: Option<crate::sales_scope::Property>, today: NaiveDate) -> Option<crate::reports::Document> {
-        use crate::{briefing::day, consent::Source, reports::{COMPLETE, Document, Kind, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
+        use crate::{briefing::day, consent::Source, reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
         use serde_json::json;
 
         let named = |scan: &Scan| only.is_none_or(|property| property.label().ends_with(scan.property));
@@ -572,6 +588,8 @@ impl PriceCheck {
                 if scan.official.is_none() {
                     out.missing.push(Missing { title: format!("Harga Situs Resmi {}", scan.property), reason: "Belum ada harga resmi yang sebanding, jadi selisih tidak dihitung.".into() });
                 } else {
+                    // Jumlahnya juga menjadi angka laporan, supaya kalimat di bawah dapat dicocokkan.
+                    out.kpis.push(Kpi { label: format!("Di bawah Situs Resmi, {}", scan.property), unit: Unit::Count, value: json!(below.len()) });
                     out.findings.push(format!("{}: {} platform tampil lebih dari 2% di bawah Situs Resmi.", scan.property, below.len()));
                 }
                 if let Some((name, price)) = below.first() {

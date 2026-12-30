@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArchive } from '../src/conversations.js';
 import { createSeen, toPop } from '../src/notifications.js';
-import { requestText } from '../src/workspace.js';
+import { adopt, requestText } from '../src/ask.js';
+import { arrange, news } from '../src/desk.js';
 import { startOffice } from './support/office.js';
 
 function storage(limit = Infinity) {
@@ -36,6 +37,36 @@ test('Ruang simpan penuh melepas percakapan terlama, bukan yang baru disimpan', 
   const many = createArchive(storage());
   for (let at = 0; at < 35; at += 1) many.save(talk(`percakapan ${at}`));
   assert.deepEqual([many.list().length, many.list()[0].title], [30, 'percakapan 34']);
+});
+
+test('Dashboard: laporan terbaru, hasil terakhir setiap agen, dan sisanya menurut waktu tanpa pengulangan', () => {
+  const entry = (id, agent, created_at, scheduled = true) => ({ id, agent, created_at, scheduled });
+  const reports = [
+    entry('7', 'coordinator', '2026-12-30T05:13:00Z'), entry('7.rate-parity', 'rate-parity', '2026-12-30T05:13:00Z'),
+    entry('khusus', 'reporting-desk', '2026-12-30T04:00:00Z', false), entry('6', 'coordinator', '2026-12-30T03:00:00Z'),
+    entry('6.rate-parity', 'rate-parity', '2026-12-30T03:00:00Z'), entry('6.revenue-yield', 'revenue-yield', '2026-12-30T03:00:00Z'),
+  ];
+  const agents = [{ agent: 'revenue-yield', report: '6.revenue-yield' }, { agent: 'rate-parity', report: '7.rate-parity' }, { agent: 'reporting-desk', report: 'khusus' }, { agent: 'meta-ads', report: null, reason: 'Belum dihubungkan.' }];
+  const found = arrange({ reports, agents });
+  assert.equal(found.latest.id, '7.rate-parity', 'Morning Board punya tempat sendiri');
+  assert.deepEqual(found.working.map(({ agent }) => agent), ['rate-parity', 'reporting-desk', 'revenue-yield']);
+  assert.deepEqual(found.waiting.map(({ agent }) => agent), ['meta-ads']);
+  assert.deepEqual(found.earlier.map(({ id }) => id), ['6', '6.rate-parity']);
+  assert.deepEqual(arrange({ reports: [], agents: [] }), { latest: null, working: [], waiting: [], earlier: [] });
+  // Bubble kantor hanya untuk hasil sesudah kunjungan terakhir, satu per agen.
+  assert.deepEqual(news(reports, '').map(({ id }) => id), ['7.rate-parity', 'khusus', '6.revenue-yield']);
+  assert.deepEqual(news(reports, '2026-12-30T04:00:00Z').map(({ id }) => id), ['7.rate-parity']);
+  assert.deepEqual(news(reports, reports[0].created_at), []);
+});
+
+test('Percakapan lama setiap agen pindah ke riwayat Koordinator tanpa hilang', () => {
+  const archive = createArchive(storage());
+  const kept = new Map([['social-media', talk('Tayangan pekan ini')], ['coordinator', talk('Pick Up')]]);
+  const histories = { getHistory: (id) => kept.get(id) || [], clearHistory: (id) => kept.delete(id) };
+  adopt(archive, histories);
+  adopt(archive, histories);
+  assert.deepEqual(archive.list().map(({ title }) => title), ['Tayangan pekan ini']);
+  assert.deepEqual([...kept.keys()], ['coordinator']);
 });
 
 test('Popup hanya sekali per kejadian, yang terpenting dulu, tanpa mengulang balon briefing', () => {

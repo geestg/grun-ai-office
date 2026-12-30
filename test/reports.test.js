@@ -151,3 +151,54 @@ test('Notifikasi: kunci tetap, tanpa duplikat, dan tanpa membaca sumber', async 
   assert.equal(new Set(all.map((notice) => notice.id)).size, all.length);
   assert.ok((await readdir(resolve(app.directory, 'reports'))).includes(`${report.id}.json`));
 });
+
+test('Halaman Koordinator: hasil terjadwal terbit sendiri, tetap sama selama isinya sama, dan dapat diunduh', async (t) => {
+  const app = await office(t);
+  const feed = async () => (await app.get('/api/office/feed')).json();
+  assert.deepEqual((await feed()).reports, [], 'tanpa briefing belum ada hasil');
+  assert.equal(app.state.reads, 0);
+  await app.get('/api/office/briefing');
+  const reads = app.state.reads;
+  const first = await feed();
+  const today = wita();
+  const ids = first.reports.map((report) => report.id);
+  assert.ok(ids.includes(`${today}.1`) && ids.includes(`${today}.1.revenue-yield`), ids.join());
+  const sales = first.reports.find((report) => report.agent === 'revenue-yield');
+  assert.deepEqual([sales.scheduled, sales.kind, sales.formats, sales.synthetic], [true, 'pick-up', ['pdf', 'html'], true]);
+  assert.ok(sales.source && sales.period && sales.finding && sales.checked_at);
+
+  // Setiap agen punya hasil atau alasan, tidak pernah kosong tanpa keterangan.
+  assert.equal(first.agents.length, 8);
+  for (const agent of first.agents) assert.ok(Boolean(agent.report) !== Boolean(agent.reason), JSON.stringify(agent));
+  assert.match(first.agents.find(({ agent }) => agent === 'social-media').reason, /belum terhubung/);
+
+  for (const id of ids) {
+    const document = await (await app.get(`/api/office/reports/${id}`)).json();
+    assert.ok(document.sections.some((section) => section.chart) && document.findings.length && document.recommendations.length && document.origins.length, id);
+    const pdf = await app.get(`/api/office/reports/${id}/laporan.pdf`);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    assert.match(await (await app.get(`/api/office/reports/${id}/laporan.html`)).text(), /<\/html>/);
+  }
+
+  // Pemeriksaan ulang tanpa perubahan memajukan waktunya saja.
+  await app.get('/api/office/briefing', { method: 'POST' });
+  const again = (await feed()).reports.find((report) => report.agent === 'revenue-yield');
+  assert.deepEqual([again.id, again.created_at], [sales.id, sales.created_at]);
+  assert.ok(again.checked_at > sales.checked_at);
+  assert.ok(app.state.reads > reads);
+  const quiet = app.state.reads;
+
+  // Laporan yang diminta masuk ke urutan yang sama, dan tugasnya tercatat pada agennya.
+  const asked = await app.ask('Buat laporan Pick Up Canggu kemarin');
+  const last = await feed();
+  assert.deepEqual([last.reports[0].id, last.reports[0].scheduled], [asked.report.id, false]);
+  assert.equal(last.agents.find(({ agent }) => agent === 'reporting-desk').report, asked.report.id);
+  assert.deepEqual(last.agents.find(({ agent }) => agent === 'revenue-yield').task.state, 'TASK_STATE_COMPLETED');
+  assert.ok(app.state.reads > quiet, 'laporan yang diminta membaca sumber');
+  const settled = app.state.reads;
+  await feed();
+  assert.equal(app.state.reads, settled, 'halaman tidak membaca sumber');
+
+  assert.equal((await app.get('/api/office/feed', { headers: {} })).status, 401);
+  for (const id of [`${today}.9`, `${today}.1.grun-mail`, `${today}.1.social-media`]) assert.equal((await app.get(`/api/office/reports/${id}`)).status, 404, id);
+});

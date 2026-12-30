@@ -26,6 +26,9 @@ const UNAVAILABLE: &str = "data belum tersedia";
 const SOCIAL: &str = "social-media";
 const B2B: &str = "revenue-yield";
 
+pub(crate) const OTA_RANK_UNCONNECTED: &str = "Belum ada sumber pengamatan peringkat OTA. Snapshot Google Hotels berisi harga penjual, bukan posisi hasil pencarian.";
+pub(crate) const MAIL_UNCONNECTED: &str = "Kotak masuk belum terhubung karena izin baca Gmail belum diberikan.";
+
 pub enum Lookup {
     /// Sumber terbaca dan berisi angka.
     Read(String, Vec<Source>),
@@ -159,10 +162,10 @@ impl Sources {
             "google-ads" => Some(ads(Platform::Google)),
             "meta-ads" => Some(ads(Platform::Meta)),
             "ota-rank" => Some(Lookup::Unconnected(
-                "Belum ada sumber pengamatan peringkat OTA. Snapshot Google Hotels berisi harga penjual, bukan posisi hasil pencarian.".into(),
+                OTA_RANK_UNCONNECTED.into(),
             )),
             "grun-mail" => Some(Lookup::Unconnected(
-                "Kotak masuk belum terhubung karena izin baca Gmail belum diberikan. Tempel isi email untuk diringkas.".into(),
+                format!("{MAIL_UNCONNECTED} Tempel isi email untuk diringkas."),
             )),
             _ => None,
         }

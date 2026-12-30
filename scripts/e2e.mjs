@@ -255,14 +255,14 @@ try {
       { key: 'Enter' },
       { as: 'opened', waitFor: `document.getElementById('gate').hidden`, timeout: 20000 },
       ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
-      { as: 'coordinator', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
+      { as: 'coordinator', waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator' && document.getElementById('ask').hidden` },
     ])).named;
     assert.equal(v.gate, true, 'gerbang PIN seharusnya muncul');
     assert.equal(v.before, true, 'tombol dan panel Laporan Ruang sudah dihapus');
     assert.deepEqual(v.input, { valid: [false, false, false, false], type: 'password', inputMode: 'numeric', label: 'PIN kantor' });
     assert.equal(v.denied, true, 'PIN yang salah harus menjaga gerbang tetap tertutup');
     assert.equal(v.opened, true, 'gerbang kantor terbuka setelah PIN benar');
-    assert.equal(v.coordinator, true, 'chat Koordinator tersedia setelah PIN benar');
+    assert.equal(v.coordinator, true, 'dashboard Koordinator tersedia setelah PIN benar, tanpa percakapan');
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
     const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js', 'test/report.test.js'], {
@@ -290,6 +290,11 @@ try {
     const html = chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
     return ready(html) ? html : chrome(bin, `${vite.url}/${hash}`, ['--dump-dom']);
   };
+  // Chrome --dump-dom menahan event loop, jadi soket keep-alive bisa sudah ditutup server saat POST dikirim.
+  const publish = async () => {
+    const post = () => fetch(`${backend.url}/api/office/briefing`, { method: 'POST' });
+    assert.equal((await post().catch(post)).status, 200);
+  };
   await step('Kantor satu ruang: 9 agen Sales + Operations, tanpa tampilan lantai atau panel Laporan Ruang', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };
     const html = dom('');
@@ -306,16 +311,17 @@ try {
     assert.doesNotMatch(html, /id="(?:report-panel|report-btn|room-chat)"/);
     assert.match(html, /<aside id="ops-panel"[^>]*hidden/);
   });
-  await step('Navigasi: #lantai-2 dialihkan ke tampilan biasa, #coordinator membuka chat Sales', async () => {
+  await step('Navigasi: #lantai-2 dialihkan ke tampilan biasa, #coordinator membuka dashboard tanpa percakapan', async () => {
     if (!bin) return { skipped: 'Chrome tidak ditemukan (isi CHROME)' };
     const lift = dom('#lantai-2');
     assert.equal(bodyAttr(lift, 'data-panel'), '', '#lantai-2 tidak membuka panel apa pun');
     assert.match(lift, /<aside id="ops-panel"[^>]*hidden/);
     const html = dom('#coordinator');
-    assert.equal(bodyAttr(html, 'data-panel'), 'chat');
-    assert.equal(textOf(html, 'who-name'), 'Koordinator');
+    assert.equal(bodyAttr(html, 'data-panel'), 'page');
+    assert.match(html, /<aside id="ask"[^>]*hidden/, 'percakapan hanya terbuka bila dipilih');
+    assert.equal((html.match(/<textarea/g) || []).length, 1, 'hanya Koordinator yang punya kolom pesan');
   });
-  await step('Karakter: klik Operations membuka briefing, klik agen Sales membuka chat dan melambai, panel tertutup, chat menjawab', async () => {
+  await step('Karakter: klik Operations membuka briefing, klik agen menampilkan bubble sementara, Ask Coordinator menjawab', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const ops = await fixture('operations-lengkap');
     const panelState = `(() => { const p = document.getElementById('ops-panel'); return { open: !p.hidden, focus: document.activeElement?.id || '',
@@ -327,14 +333,6 @@ try {
       reportAbsent: !document.getElementById('report-panel'), chatHidden: document.getElementById('panel').getAttribute('aria-hidden') === 'true' }; })()`;
     const opened = `!document.getElementById('ops-panel').hidden && ${$text('ops-title')}.startsWith('Briefing')`;
     const closed = `document.getElementById('ops-panel').hidden`;
-    // kepala chat hanya memuat satu nama yang utuh dan tiga tombol
-    const chatHeader = `(() => {
-      const name = document.getElementById('who-name');
-      const panelStyle = getComputedStyle(document.getElementById('panel'));
-      const buttons = [...document.querySelectorAll('#panel .panel-head button')].filter((button) => button.getBoundingClientRect().width > 0);
-      return { text: document.querySelector('#panel .panel-head').textContent.trim(), cut: name.scrollWidth > name.clientWidth,
-        topBorder: panelStyle.borderTop, sideBorder: panelStyle.borderLeft, buttons: buttons.map((button) => button.id) };
-    })()`;
     const body = (id) => `(() => { const t = document.querySelector('[data-agent="${id}"]'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()`;
     const waves = (id) => `Number(document.querySelector('[data-agent="${id}"]').dataset.waves || 0)`;
     // karakter duduk di mejanya dan kamera tidak sedang beranimasi, supaya titik klik tepat
@@ -366,28 +364,31 @@ try {
       { as: 'spaceOpened', waitFor: opened },
       { key: 'Escape' },
       { as: 'spaceClosed', waitFor: closed },
-      // Klik karakter Social Media di kanvas: chat terbuka dan karakter melambai.
+      // Klik karakter Social Media di kanvas: ia melambai dan menyebut hasil terakhirnya, tanpa panel.
       // Setelah panel Operations tertutup kanvas melebar lagi; tunggu kamera tenang dan titik klik jatuh di kanvas.
       { wait: 800 },
       { waitFor: `${still('social-media')} && document.elementFromPoint(+document.querySelector('[data-agent="social-media"]').dataset.bodyX, +document.querySelector('[data-agent="social-media"]').dataset.bodyY)?.id === 'scene'`, timeout: 60000 },
       { as: 'salesWaves0', eval: waves('social-media') },
       { clickAt: body('social-media') },
-      { as: 'salesClick', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Social Media'`, timeout: 8000 },
+      { as: 'said', waitFor: `document.querySelector('[data-agent="social-media"] .say')`, timeout: 8000 },
       { as: 'salesWaved', waitFor: `${waves('social-media')} >= 1`, timeout: 8000 },
       { as: 'salesWaves1', eval: waves('social-media') },
-      { as: 'headerSocial', eval: chatHeader },
-      { as: 'salesSelected', eval: `document.querySelector('[data-agent="social-media"]').classList.contains('selected')` },
-      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
-      { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
-      { as: 'headerCoord', eval: chatHeader },
+      { wait: 300 },
+      { as: 'say', eval: `(() => { const b = document.querySelector('[data-agent="social-media"] .say').getBoundingClientRect(); return { panel: document.body.dataset.panel, inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0, count: document.querySelectorAll('.say').length }; })()` },
+      { as: 'quiet', waitFor: `!document.querySelector('.say')`, timeout: 12000 },
+      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="social-media"]'),
+      { as: 'agentPage', waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator/agen/social-media' && !document.getElementById('desk-reading').hidden` },
+      ...clickOn('#room'),
+      ...clickOn('#ask-open'),
       ...clickOn('#input'),
       { type: 'Ringkas laporan demo Sales.' },
       { key: 'Enter' },
       { as: 'reply', waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
-      { as: 'chatState', eval: `({ user: document.getElementById('messages').textContent.includes('Ringkas laporan demo Sales.'), panel: document.body.dataset.panel })` },
       { as: 'chatText', eval: `document.getElementById('messages').textContent.slice(-300)` },
-      ...clickOn('#btn-close'),
-      { as: 'chatClosed', waitFor: `document.body.dataset.panel === '' && document.getElementById('panel').getAttribute('aria-hidden') === 'true'` },
+      { key: 'Escape' },
+      { as: 'chatClosed', waitFor: `document.getElementById('ask').hidden && document.body.dataset.panel === 'page' && document.activeElement.id === 'ask-open'` },
+      ...clickOn('#home'),
+      { waitFor: `document.body.dataset.panel === ''` },
       // Karakter sesekali berjalan ke coffee bar atau meja rapat lalu kembali.
       { as: 'walking', waitFor: `[...document.querySelectorAll('[data-agent]')].some((t) => ['out', 'pause', 'back'].includes(t.dataset.action))`, timeout: 60000 },
       { as: 'awayMax', eval: `[...document.querySelectorAll('[data-agent]')].filter((t) => ['rising', 'out', 'pause', 'back', 'sitting'].includes(t.dataset.action)).length` },
@@ -424,19 +425,13 @@ try {
     assert.equal(v.afterEsc.focus, 'ops-tag');
     assert.equal(v.spaceOpened, true, 'Space pada tag karakter membuka panel');
     assert.equal(v.spaceClosed, true);
-    assert.equal(v.salesClick, true, 'klik karakter Sales membuka chat');
+    assert.equal(v.said, true, 'klik karakter Sales menampilkan bubble');
     assert.equal(v.salesWaves1, v.salesWaves0 + 1, 'karakter Sales melambai saat diklik');
-    assert.equal(v.salesSelected, true);
-    assert.equal(v.chatOpen, true, 'chip Koordinator membuka chat');
-    for (const [r, name] of [[v.headerSocial, 'Social Media'], [v.headerCoord, 'Koordinator']]) {
-      assert.equal(r.text, name, 'kepala chat hanya memuat nama, satu kali');
-      assert.equal(r.cut, false, `nama terpotong: ${JSON.stringify(r)}`);
-      assert.equal(r.topBorder, r.sideBorder, 'panel chat memakai garis tepi yang sama di atas dan samping');
-      assert.deepEqual(r.buttons, ['btn-export', 'btn-reset', 'btn-close']);
-    }
-    assert.equal(v.reply, true, `balasan chat Sales tampil di UI: ${JSON.stringify(v.chatText)}`);
-    assert.deepEqual(v.chatState, { user: true, panel: 'chat' });
-    assert.equal(v.chatClosed, true);
+    assert.deepEqual(v.say, { panel: '', inside: true, count: 1 }, 'bubble tanpa membuka panel');
+    assert.equal(v.quiet, true, 'bubble hilang sendiri');
+    assert.equal(v.agentPage, true, 'menu Tim membuka hasil kerja agen');
+    assert.equal(v.reply, true, `jawaban Koordinator tampil di UI: ${JSON.stringify(v.chatText)}`);
+    assert.equal(v.chatClosed, true, 'Escape menutup percakapan dan fokus kembali ke tombolnya');
     assert.equal(v.walking, true, 'tidak ada karakter yang berjalan dalam 60 detik');
     assert.ok(v.awayMax <= 2, `terlalu banyak karakter meninggalkan meja: ${v.awayMax}`);
   });
@@ -453,7 +448,7 @@ try {
       const [l, t, r, b, w, h] = (q('#stage').dataset.roomFit || '').split(',').map(Number);
       const canvas = box(q('#stage')), stage = { ...canvas, r: canvas.l + w, b: canvas.t + h };
       // elemen halaman yang terlihat; tidak boleh ada pasangan yang saling menutupi
-      const named = { brand: '.brand', home: '#home', more: '#chips-more', dock: '#dock', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
+      const named = { brand: '.brand', home: '#home', more: '#chips-more', stage: '#stage', panel: '#panel', ops: '#ops-panel' };
       const boxes = Object.entries(named).map(([k, s]) => { const el = q(s); const vis = el && getComputedStyle(el).visibility !== 'hidden' && !(k === 'panel' && el.getAttribute('aria-hidden') === 'true'); return [k, k === 'stage' ? stage : vis ? box(el) : null]; }).filter(([, b]) => b);
       const pairs = [];
       boxes.forEach(([ka, a], i) => boxes.slice(i + 1).forEach(([kb, b]) => { if (hit(a, b)) pairs.push(ka + '/' + kb); }));
@@ -491,7 +486,7 @@ try {
         close: Boolean(document.querySelector(${JSON.stringify(sel)}).querySelector('[aria-label^="Tutup"] svg.ico')) }; })()`;
     // Tunggu kamera selesai bergeser setelah panel dibuka/ditutup; sampel dari sebelum perubahan tidak dihitung.
     const settled = `(() => { const s = document.getElementById('stage'), free = Number((s.dataset.roomFit || '').split(',')[4]);
-      const panel = { chat: 'panel', ops: 'ops-panel' }[document.body.dataset.panel];
+      const panel = { report: 'panel', ops: 'ops-panel' }[document.body.dataset.panel];
       return s.dataset.settled === '1' && (panel ? free > 0 && free <= document.getElementById(panel).offsetLeft : free === s.clientWidth); })()`;
     const steps = [];
     for (const [w, h] of sizes) {
@@ -502,15 +497,15 @@ try {
         { wait: 2500 },
         { waitFor: settled },
         { as: `layout${w}`, eval: layout },
-        // Chat Koordinator di slot kanan menyisakan area kerja pada kanvas.
-        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
-        { waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator'` },
+        // Laporan di slot kanan menyisakan area kerja pada kanvas.
+        { eval: `(location.hash = '#social-media/linkedin/grun-resorts', true)` },
+        { waitFor: `document.body.dataset.panel === 'report' && ${$text('who-name')} === 'Social Media'` },
         { wait: 600 },
         { waitFor: settled },
         { as: `chatAt${w}`, eval: panelBox('#panel') },
         { as: `chatLayout${w}`, eval: layout },
         ...clickOn('#btn-close'),
-        { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'chips-more'` },
+        { as: `chatClosed${w}`, waitFor: `document.getElementById('panel').getAttribute('aria-hidden') === 'true' && document.body.dataset.panel === '' && document.activeElement?.id === 'home'` },
       );
     }
     steps.push(
@@ -533,12 +528,11 @@ try {
       { wait: 600 },
       { waitFor: settled },
       { as: 'opsBox1440', eval: panelBox('#ops-panel') },
-      // Membuka chat menutup briefing: hanya satu panel di slot kanan.
+      // Bahas dengan Koordinator membuka dashboard dengan konteksnya; briefing Operations tertutup.
       ...clickOn('#ops-report'),
-      { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'chat' && ${$text('who-name')} === 'Koordinator' && document.getElementById('ops-panel').hidden && document.getElementById('input').value.includes('Operations')` },
-      { wait: 800 },
-      { waitFor: settled },
-      { as: 'chatBox', eval: panelBox('#panel') },
+      { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'page' && !document.getElementById('ask').hidden && document.getElementById('ops-panel').hidden && document.getElementById('input').value.includes('Operations')` },
+      { wait: 400 },
+      { as: 'askLayout', eval: `(() => { const a = document.getElementById('ask').getBoundingClientRect(); return [...document.querySelectorAll('.desk-head, .desk-main')].every((el) => el.getBoundingClientRect().right <= a.left); })()` },
       { as: 'icons', eval: `[...document.querySelectorAll('.icon-btn svg.ico, #btn-send svg.ico')].map((s) => { const r = s.getBoundingClientRect(); return r.width ? Math.round(r.width) + 'x' + Math.round(r.height) : null; }).filter(Boolean)` },
     );
     const v = (await interact(steps)).named;
@@ -563,30 +557,30 @@ try {
         assert.equal(l.pageScroll, false, `${key}: halaman bisa digulir`);
       }
       const r = v[`chatAt${w}`];
-      assert.equal(r.overlap, false, `${w}: chat menutupi area kerja`);
-      assert.equal(r.roomInside, true, `${w}: ruang terpotong saat chat terbuka`);
+      assert.equal(r.overlap, false, `${w}: laporan menutupi area kerja`);
+      assert.equal(r.roomInside, true, `${w}: ruang terpotong saat laporan terbuka`);
       assert.deepEqual(r.open, ['#panel']);
       assert.equal(r.close, true);
-      assert.equal(v[`chatClosed${w}`], true, `${w}: tombol tutup chat`);
+      assert.equal(v[`chatClosed${w}`], true, `${w}: tombol tutup laporan`);
     }
     assert.ok(v.opsInMenu, 'di 1024 sebagian tab dipindah ke menu Lainnya');
     assert.equal(v.menuOpen, true);
     assert.equal(v.menuBox, true, 'menu Lainnya tidak terpotong');
     assert.equal(v.opsOpen, true, 'Operations dari menu Lainnya membuka briefing');
     assert.equal(v.moreActive, true, 'tombol Lainnya menandai tab aktif yang ada di dalamnya');
-    for (const [name, b] of [['panel Operations 1024', v.opsBox], ['panel Operations 1440', v.opsBox1440], ['chat', v.chatBox]]) {
+    for (const [name, b] of [['panel Operations 1024', v.opsBox], ['panel Operations 1440', v.opsBox1440]]) {
       assert.equal(b.overlap, false, `${name} menutupi area kerja`);
       assert.equal(b.roomInside, true, `${name}: ruang terpotong`);
       assert.equal(b.close, true, `${name} punya tombol tutup berikon`);
       assert.equal(b.open.length, 1, `${name}: lebih dari satu panel terbuka (${b.open})`);
     }
-    // Slot kanan yang sama (toleransi 2 px untuk ujung transisi masuk panel chat).
-    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.opsBox1440[k] - v.chatBox[k]) <= 2, `panel Operations dan chat berbeda posisi (${k}: ${v.opsBox1440[k]} vs ${v.chatBox[k]})`);
-    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.chatAt1440[k] - v.chatBox[k]) <= 2, `panel chat bergeser (${k})`);
+    // Slot kanan yang sama (toleransi 2 px untuk ujung transisi masuk panel laporan).
+    for (const k of ['right', 'top', 'width']) assert.ok(Math.abs(v.opsBox1440[k] - v.chatAt1440[k]) <= 2, `panel Operations dan laporan berbeda posisi (${k}: ${v.opsBox1440[k]} vs ${v.chatAt1440[k]})`);
     assert.equal(v.chatOpen, true);
+    assert.equal(v.askLayout, true, 'percakapan tidak menutupi laporan');
     assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '18x18'), `ikon seragam 18px: ${v.icons}`);
   });
-  await step('Chat kosong, laporan Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
+  await step('Ask Coordinator kosong, laporan Reporting, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const steps = [];
     for (const [w, h] of [[1366, 768], [390, 844]]) {
@@ -595,25 +589,23 @@ try {
         { nav: `${vite.url}/?w=${w}` },
         { waitFor: `!document.getElementById('loading') && document.body.dataset.panel === ''`, timeout: 20000 },
         { eval: `(() => { window.sent = []; const send = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.sent.push(JSON.parse(init.body)); return send(url, init); }; return true; })()` },
-        { as: `header${w}`, eval: `({ text: document.getElementById('topbar').innerText.replace(/\\s+/g, ' ').trim(), alert: !document.getElementById('banner').hidden })` },
-        { as: `rest${w}`, eval: `getComputedStyle(document.getElementById('composer')).borderRadius` },
+        { as: `header${w}`, eval: `({ text: document.getElementById('topbar').innerText.replace(/\\s+/g, ' ').trim(), alert: !document.getElementById('banner').hidden, input: document.getElementById('input').getBoundingClientRect().width })` },
+        ...clickOn('#room'), ...clickOn('#ask-open'),
         ...clickOn('#input'),
-        { as: `morph${w}`, waitFor: `parseFloat(getComputedStyle(document.getElementById('composer')).borderRadius) === 17` },
         { type: 'Halo Koordinator' },
         { key: 'Enter' }, { key: 'Enter' },
         { as: `reply${w}`, waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)}) && !document.querySelector('.typing')`, timeout: 30000 },
-        { as: `single${w}`, eval: `({ sent: window.sent.map((b) => b.agentId), user: document.querySelectorAll('.msg.user').length, activity: document.getElementById('task-activity').hidden })` },
+        { as: `single${w}`, eval: `({ sent: window.sent.map((b) => b.agentId).join(), user: document.querySelectorAll('.msg.user').length, activity: document.getElementById('task-activity').hidden })` },
         ...clickOn('#btn-reset'),
-        { as: `empty${w}`, eval: `({ text: document.getElementById('panel').innerText.trim().replace(/\\s*\\n\\s*/g, '\\n'), messages: document.getElementById('messages').children.length, ready: !document.getElementById('input').disabled })` },
-        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="reporting-desk"]'),
-        ...clickOn('#view-report'),
-        { as: `sales${w}`, waitFor: `!document.getElementById('sales-report').hidden && location.hash === '#reporting-desk/sales-production'`, timeout: 20000 },
-        { as: `blocks${w}`, eval: `({ tab: document.getElementById('view-report').textContent, properties: document.getElementById('sales-property').length, periods: document.getElementById('sales-period').length, titles: [...document.querySelectorAll('#sales-report h3')].map((h) => h.textContent).join('|'), totals: [...document.querySelectorAll('#sales-report .totals dd')].map((d) => d.textContent).join('|'), empty: document.querySelectorAll('#sales-report .days .empty').length, wide: document.getElementById('sales').scrollWidth > document.getElementById('sales').clientWidth })` },
+        { as: `empty${w}`, eval: `({ messages: document.querySelectorAll('#messages .msg').length, talks: document.querySelectorAll('.talk').length, ready: !document.getElementById('input').disabled })` },
+        { eval: `(location.hash = '#reporting-desk/sales-production', true)` },
+        { as: `sales${w}`, waitFor: `!document.getElementById('sales-report').hidden && document.body.dataset.panel === 'report' && document.getElementById('ask').hidden`, timeout: 20000 },
+        { as: `blocks${w}`, eval: `({ inputs: document.querySelectorAll('#panel textarea').length, properties: document.getElementById('sales-property').length, periods: document.getElementById('sales-period').length, titles: [...document.querySelectorAll('#sales-report h3')].map((h) => h.textContent).join('|'), totals: [...document.querySelectorAll('#sales-report .totals dd')].map((d) => d.textContent).join('|'), empty: document.querySelectorAll('#sales-report .days .empty').length, wide: document.getElementById('sales').scrollWidth > document.getElementById('sales').clientWidth })` },
         { eval: `(() => { window.sent.length = 0; document.getElementById('sales-property').value = 'Canggu'; document.getElementById('sales-period').value = 'minggu lalu'; document.getElementById('sales-form').dispatchEvent(new Event('change')); return true; })()` },
         { as: `changed${w}`, waitFor: `document.getElementById('sales-report').textContent.includes('GRÜN Canggu ·')`, timeout: 20000 },
         { eval: `(document.getElementById('sales-ask').scrollIntoView(), true)` },
         ...clickOn('#sales-ask'),
-        { waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
+        { waitFor: `!document.getElementById('ask').hidden && document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)})`, timeout: 30000 },
         { as: `report${w}`, eval: `({ count: window.sent.length, agent: window.sent[0]?.agentId, text: window.sent[0]?.messages.at(-1).content })` },
         { as: `overflow${w}`, eval: `document.documentElement.scrollWidth > innerWidth` },
         { eval: `(() => { localStorage.clear(); return true; })()` },
@@ -621,19 +613,17 @@ try {
     }
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
-      assert.deepEqual(v[`header${w}`], { text: w > 760 ? 'Grün AI Office Kantor Koordinator Tim' : 'Grün AI Office Kantor Tim', alert: false }, `${w}: header tanpa status rutin`);
-      assert.equal(v[`rest${w}`], '23px');
-      assert.equal(v[`morph${w}`], true, `${w}: bentuk composer berubah saat fokus`);
+      assert.deepEqual(v[`header${w}`], { text: w > 760 ? 'Grün AI Office Kantor Koordinator Tim' : 'Grün AI Office Kantor Tim', alert: false, input: 0 }, `${w}: kantor tanpa kolom pesan`);
       assert.equal(v[`reply${w}`], true);
-      assert.deepEqual(v[`single${w}`], { sent: ['coordinator'], user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
-      assert.deepEqual(v[`empty${w}`], { text: 'Koordinator\nPercakapan\nMorning Board', messages: 0, ready: true }, `${w}: chat kosong`);
+      assert.deepEqual(v[`single${w}`], { sent: 'coordinator', user: 1, activity: true }, `${w}: satu kirim, satu permintaan`);
+      assert.deepEqual(v[`empty${w}`], { messages: 0, talks: 1, ready: true }, `${w}: percakapan baru`);
       assert.equal(v[`sales${w}`] && v[`changed${w}`], true, `${w}: laporan Sales Production termuat`);
-      assert.deepEqual(v[`blocks${w}`], { tab: 'Sales Production', properties: 3, periods: 7, titles: 'Pick Up|Fill-up target|Channels|Property × Channel|Price check Google Hotels|Sales by Channels|Day by day|Room Production|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
+      assert.deepEqual(v[`blocks${w}`], { inputs: 0, properties: 3, periods: 7, titles: 'Pick Up|Fill-up target|Channels|Property × Channel|Price check Google Hotels|Sales by Channels|Day by day|Room Production|On the books|Today, hour by hour', totals: '5|17|Rp2.510.455|Rp147.674', empty: 13, wide: false }, `${w}: blok acuan`);
       assert.deepEqual(v[`report${w}`], { count: 1, agent: 'coordinator', text: 'Tampilkan Sales Production lengkap Canggu minggu lalu.' });
       assert.equal(v[`overflow${w}`], false, `${w}: halaman meluap`);
     }
   });
-  await step('LinkedIn di panel kantor: URL lama, akun, Back, refresh, draf, dan gerak percakapan pada 1366×768 dan 390×844', async () => {
+  await step('LinkedIn di panel kantor: URL lama, akun, Back, refresh, dan klik cepat pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const steps = [];
     const shown = (account) => ({ waitFor: `document.getElementById('linkedin-report').dataset.account === '${account}' && !document.getElementById('linkedin').hidden`, timeout: 20000 });
@@ -645,30 +635,19 @@ try {
         shown('grun-resorts'),
         { waitFor: `!document.getElementById('loading')` },
         { as: `old${w}`, eval: view },
-        // Kanvas tidak boleh berubah ukuran, dan hanya gelembung baru yang beranimasi.
-        { eval: `(() => { window.sizes = 0; window.arrived = []; window.sent = 0;
-          new MutationObserver((list) => { window.sizes += list.length; }).observe(document.getElementById('scene'), { attributes: true, attributeFilter: ['width', 'height'] });
-          addEventListener('animationstart', (e) => { if (e.animationName === 'arrive') window.arrived.push(e.target.className); }, true);
-          const send = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.sent += 1; return send(url, init); }; return true; })()` },
+        // Kanvas tidak boleh berubah ukuran.
+        { eval: `(() => { window.sizes = 0;
+          new MutationObserver((list) => { window.sizes += list.length; }).observe(document.getElementById('scene'), { attributes: true, attributeFilter: ['width', 'height'] }); return true; })()` },
         { eval: `(() => { const s = document.getElementById('linkedin-account'); s.value = 'stilt-studios'; s.dispatchEvent(new Event('change')); return true; })()` },
         shown('stilt-studios'),
         { as: `stilt${w}`, eval: view },
         { eval: 'history.back()' },
         shown('grun-resorts'),
         { as: `back${w}`, eval: view },
-        ...clickOn('#view-chat'),
-        ...clickOn('#input'), { type: 'draf saya' },
-        ...clickOn('#view-report'), shown('grun-resorts'),
-        { eval: 'history.back()' },
-        { as: `draft${w}`, waitFor: `document.getElementById('linkedin').hidden && document.getElementById('input').value === 'draf saya' && location.hash === '#social-media'` },
-        ...clickOn('#input'), { key: 'Enter' }, { key: 'Enter' },
-        { waitFor: `document.getElementById('messages').textContent.includes(${JSON.stringify(MOCK_REPLY)}) && !document.querySelector('.typing')`, timeout: 30000 },
+        { as: `fast${w}`, eval: `(() => { for (const id of ['google-ads', 'coordinator', 'meta-ads', 'social-media']) document.querySelector('#more-menu [data-key="' + id + '"]').click();
+          return { hash: location.hash, title: document.querySelector('#desk-reading, #workspace h1') && document.body.dataset.panel, panel: document.getElementById('panel').getAttribute('aria-hidden'), inputs: document.querySelectorAll('#panel textarea').length }; })()` },
         { wait: 300 },
-        { as: `fast${w}`, eval: `(() => { const box = () => JSON.stringify(document.getElementById('panel').getBoundingClientRect()); const before = box();
-          for (const id of ['google-ads', 'coordinator', 'meta-ads', 'social-media']) document.querySelector('#more-menu [data-key="' + id + '"]').click();
-          return { same: box() === before, agent: ${$text('who-name')}, tag: [...document.querySelectorAll('.tag.selected')].map((t) => t.dataset.agent).join() }; })()` },
-        { wait: 300 },
-        { as: `motion${w}`, eval: `({ sent: window.sent, arrived: window.arrived.join('|'), bubbles: document.querySelectorAll('.msg').length, sizes: window.sizes })` },
+        { as: `sizes${w}`, eval: 'window.sizes' },
         { nav: `${vite.url}/?r=${w}#social-media/linkedin/stilt-studios` },
         shown('stilt-studios'),
         { as: `refresh${w}`, eval: view },
@@ -684,119 +663,112 @@ try {
         assert.deepEqual(rest, expected, `${key} ${w}`);
         assert.ok(about.includes(id) && about.includes('Format ekspor LinkedIn'), `${key} ${w}: ${about}`);
       }
-      assert.equal(v[`draft${w}`], true, `${w}: Back kembali ke percakapan dengan draf utuh`);
-      assert.deepEqual(v[`fast${w}`], { same: true, agent: 'Social Media', tag: 'social-media' }, `${w}: klik cepat berakhir pada agen terakhir`);
-      assert.deepEqual(v[`motion${w}`], { sent: 1, arrived: 'msg user new|msg assistant new', bubbles: 2, sizes: 0 }, `${w}: satu permintaan, animasi sekali, kanvas tetap`);
+      assert.deepEqual(v[`fast${w}`], { hash: '#ruang-koordinator/agen/social-media', title: 'page', panel: 'true', inputs: 0 }, `${w}: klik cepat berakhir pada agen terakhir`);
+      assert.equal(v[`sizes${w}`], 0, `${w}: kanvas tetap`);
     }
   });
-  await step('Panel Koordinator: lebar bubble, streaming, draf, kirim tunggal, dan temuan utama tanpa scroll pada 1366×768 dan 390×844', async () => {
+  await step('Dashboard Koordinator: Morning Board langsung tampil, lalu Ask Coordinator dengan streaming, draf, dan kirim tunggal pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
-    assert.equal((await fetch(`${backend.url}/api/office/briefing`, { method: 'POST' })).status, 200);
+    await publish();
     const done = `!document.querySelector('.msg[aria-busy]') && document.getElementById('messages').lastElementChild.textContent.includes(${JSON.stringify(MOCK_REPLY)})`;
     const steps = [];
     for (const [w, h] of [[1366, 768], [390, 844]]) {
       steps.push(
         { viewport: { w, h } },
-        { nav: `${vite.url}/?k=${w}` }, { waitFor: `!document.getElementById('loading')`, timeout: 20000 },
-        { eval: `(() => { localStorage.clear(); setTimeout(() => location.reload(), 30); return true; })()` }, { wait: 800 },
-        { waitFor: `!document.getElementById('loading')`, timeout: 20000 },
-        { eval: `(() => { window.intro = 0; addEventListener('animationstart', (e) => { if (e.animationName === 'arrive' && e.target.dataset.briefing) window.intro += 1; }, true); return true; })()` },
-        { waitFor: `document.body.dataset.panel === 'chat' && document.querySelector('.msg[data-briefing]') && !document.querySelector('.msg.new')`, timeout: 25000 },
+        { nav: `${vite.url}/?k=${w}#ruang-koordinator` },
+        { waitFor: `!document.getElementById('loading') && !document.getElementById('board-report').hidden`, timeout: 20000 }, { wait: 300 },
+        { as: `glance${w}`, eval: `(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const board = document.getElementById('board-report');
+          const closed = board.cloneNode(true); closed.querySelectorAll('.board-detail').forEach((el) => el.remove());
+          return { seen: box('.board-main .context').bottom < innerHeight, next: box('.board-item').top < innerHeight, open: board.querySelectorAll('details[open]').length,
+            figures: (closed.textContent.match(/17/g) || []).length, topics: [...board.querySelectorAll('[data-topic]')].map((el) => el.dataset.topic).join(),
+            findings: document.querySelectorAll('#desk-findings li').length > 0, ask: document.getElementById('ask').hidden, saved: localStorage.getItem('grun-ai-office.history.v1') }; })()` },
         // Jawaban dikirim per potongan supaya bubble yang sedang ditulis dapat diperiksa.
         { eval: `(() => { window.sent = 0; window.arrived = [];
           addEventListener('animationstart', (e) => { if (e.animationName === 'arrive') window.arrived.push(e.target.className); }, true);
           const send = window.fetch; window.fetch = async (url, init) => { const res = await send(url, init); if (!String(url).includes('/api/chat')) return res;
             window.sent += 1; const parts = (await res.text()).split('\\n\\n').filter(Boolean);
             return new Response(new ReadableStream({ async start(c) { for (const part of parts) { await new Promise((go) => setTimeout(go, 500)); c.enqueue(new TextEncoder().encode(part + '\\n\\n')); } c.close(); } }), { status: res.status, headers: res.headers }); }; return true; })()` },
-        ...clickOn('#input'), { type: 'ok' },
-        ...clickOn('#view-report'),
-        { waitFor: `!document.getElementById('board-report').hidden`, timeout: 8000 }, { wait: 300 },
-        { as: `glance${w}`, eval: `(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const board = document.getElementById('board-report');
-          const closed = board.cloneNode(true); closed.querySelectorAll('.board-detail').forEach((el) => el.remove());
-          return { same: board.dataset.id === JSON.parse(localStorage.getItem('grun-ai-office.history.v1')).coordinator.at(-1).briefing,
-            top: document.getElementById('board').scrollTop, seen: box('.board-main .context').bottom < box('#composer').top, next: box('.board-item').top < box('#composer').top,
-            open: board.querySelectorAll('details[open]').length, figures: (closed.textContent.match(/17/g) || []).length, topics: [...board.querySelectorAll('[data-topic]')].map((el) => el.dataset.topic).join(),
-            draft: document.getElementById('input').value, composer: box('#composer').width > 0 }; })()` },
-        ...clickOn('#view-chat'), { wait: 400 },
-        { as: `intro${w}`, eval: `window.intro` }, // datang saat panel tertutup, bergerak sekali
-        { as: `moved${w}`, eval: `({ draft: document.getElementById('input').value, arrived: window.arrived.length })` },
+        ...clickOn('#ask-open'), ...clickOn('#input'), { type: 'ok' },
+        ...clickOn('#ask-close'), ...clickOn('#ask-open'),
+        { as: `draft${w}`, eval: `document.getElementById('input').value` },
         ...clickOn('#input'), { key: 'Enter' }, { key: 'Enter' },
         { as: `busy${w}`, waitFor: `(() => { const el = document.querySelector('.msg[aria-busy]'); if (!el || el.querySelector('.typing')) return false; window.writing = el; return true; })()`, timeout: 10000 },
         { as: `half${w}`, eval: `window.writing.textContent.includes(${JSON.stringify(MOCK_REPLY)})` },
         { waitFor: done, timeout: 10000 }, { wait: 300 },
         { as: `talk${w}`, eval: `(() => { const list = document.getElementById('messages').getBoundingClientRect(); const box = (el) => el.getBoundingClientRect(); const user = box(document.querySelector('.msg.user .bubble')); const reply = box(window.writing.querySelector('.bubble'));
-          return { same: window.writing === document.getElementById('messages').lastElementChild, sent: window.sent, arrived: window.arrived.join('|'), short: user.width < 60, fits: reply.width < list.width * .86, sides: reply.left < user.left && user.right > reply.right,
+          return { same: window.writing === document.getElementById('messages').lastElementChild, sent: window.sent, arrived: window.arrived.join('|'), short: user.width < 60, sides: reply.left < user.left,
             above: reply.bottom < box(document.getElementById('composer')).top }; })()` },
-        // Pesan yang ditulis di samping papan dijawab di percakapan, tetap satu kirim.
-        ...clickOn('#view-report'), ...clickOn('#input'), { type: 'lanjut' }, { key: 'Enter' }, { key: 'Enter' },
-        { waitFor: `document.querySelectorAll('.msg.user').length === 2 && ${done}`, timeout: 10000 },
-        { as: `aside${w}`, eval: `({ sent: window.sent, hash: location.hash, draft: document.getElementById('input').value })` },
-        { nav: `${vite.url}/?h=${w}#coordinator` }, { waitFor: `document.querySelectorAll('.msg').length === 5`, timeout: 20000 },
-        { wait: 400 },
-        { as: `history${w}`, eval: `document.querySelectorAll('.msg.new').length` },
+        // Jawaban yang ditunggu tetap datang walaupun percakapannya ditutup.
+        ...clickOn('#input'), { type: 'lanjut' }, { key: 'Enter' }, { key: 'Enter' }, ...clickOn('#ask-close'),
+        { waitFor: `window.sent === 2 && JSON.parse(localStorage.getItem('grun-ai-office.history.v1')).coordinator.length === 4`, timeout: 10000 },
+        { nav: `${vite.url}/?h=${w}#ruang-koordinator` }, { waitFor: `!document.getElementById('loading')`, timeout: 20000 },
+        ...clickOn('#ask-open'), { wait: 400 },
+        { as: `history${w}`, eval: `({ all: document.querySelectorAll('.msg').length, moving: document.querySelectorAll('.msg.new').length })` },
+        // Koneksi putus saat agen lain masih bekerja: aktivitasnya tidak boleh tertinggal di kantor atau di percakapan.
+        { eval: `(() => { const send = window.fetch; window.fetch = (url, init) => { if (!String(url).includes('/api/chat')) return send(url, init);
+          const task = { id: 'anak', parentTaskId: 'induk', agentId: 'rate-parity', fromAgentId: 'coordinator', state: 'TASK_STATE_WORKING' };
+          return Promise.resolve(new Response(new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ task }) + '\\n\\n')); await new Promise((go) => setTimeout(go, 1500)); c.close(); } }), { status: 200 })); }; return true; })()` },
+        ...clickOn('#input'), { type: 'periksa paritas' }, { key: 'Enter' },
+        { as: `delegated${w}`, waitFor: `document.querySelector('.tag[data-agent="rate-parity"] .say') && !document.getElementById('task-activity').hidden`, timeout: 5000 },
+        { waitFor: `document.querySelector('.msg.error')`, timeout: 10000 },
+        { as: `dropped${w}`, eval: `({ bubbles: document.querySelectorAll('.say').length, working: document.querySelectorAll('.tag.working').length, activity: !document.getElementById('task-activity').hidden, draft: document.getElementById('input').value })` },
         { eval: `(() => { localStorage.clear(); return true; })()` },
       );
     }
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
-      assert.equal(v[`intro${w}`], 1, `${w}: briefing masuk sekali dengan gerak`);
-      assert.deepEqual(v[`glance${w}`], { same: true, top: 0, seen: true, next: true, open: 0, figures: 1, topics: 'penjualan,b2b,yielding,inap,sosial', draft: 'ok', composer: true }, `${w}: viewport pertama Morning Board`);
-      assert.deepEqual(v[`moved${w}`], { draft: 'ok', arrived: 0 }, `${w}: draf bertahan, riwayat tanpa animasi`);
+      assert.deepEqual(v[`glance${w}`], { seen: true, next: true, open: 0, figures: 1, topics: 'penjualan,b2b,yielding,inap,sosial', findings: true, ask: true, saved: null }, `${w}: viewport pertama`);
+      assert.equal(v[`draft${w}`], 'ok', `${w}: draf bertahan`);
       assert.deepEqual([v[`busy${w}`], v[`half${w}`]], [true, false], `${w}: teks tampil sebelum selesai`);
-      assert.deepEqual(v[`talk${w}`], { same: true, sent: 1, arrived: 'msg user new|msg assistant new', short: true, fits: true, sides: true, above: true }, `${w}: bubble`);
-      assert.deepEqual(v[`aside${w}`], { sent: 2, hash: '#coordinator', draft: '' }, `${w}: kirim dari samping papan`);
-      assert.equal(v[`history${w}`], 0, `${w}: riwayat langsung tampil`);
+      assert.deepEqual(v[`talk${w}`], { same: true, sent: 1, arrived: 'msg user new|msg assistant new', short: true, sides: true, above: true }, `${w}: bubble`);
+      assert.deepEqual(v[`history${w}`], { all: 4, moving: 0 }, `${w}: riwayat langsung tampil`);
+      assert.equal(v[`delegated${w}`], true, `${w}: agen yang mendapat tugas terlihat bekerja`);
+      assert.deepEqual(v[`dropped${w}`], { bubbles: 0, working: 0, activity: false, draft: 'periksa paritas' }, `${w}: aktivitas hilang setelah koneksi putus`);
     }
   });
-  await step('Briefing pembuka: bubble Koordinator, satu pesan, Morning Board, refresh, hari baru, dan fokus pada 1366×768 dan 390×844', async () => {
+  await step('Briefing pembuka: bubble Koordinator sementara, dashboard, rincian, refresh, versi baru, hari baru, dan fokus pada 1366×768 dan 390×844', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
-    assert.equal((await fetch(`${backend.url}/api/office/briefing`, { method: 'POST' })).status, 200);
+    await publish();
     const ready = `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`;
-    const messages = `JSON.parse(localStorage.getItem('grun-ai-office.history.v1') || '{}').coordinator?.filter((m) => m.briefing).map((m) => m.briefing) || []`;
     const shown = `!document.getElementById('briefing-bubble').hidden`;
     const requests = `performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('/api/office/briefing')).length`;
+    const version = `document.getElementById('board-report').dataset.id`;
     const steps = [];
     for (const [w, h] of [[1366, 768], [390, 844]]) {
       steps.push(
         { viewport: { w, h } },
         { media: w === 390 ? 'reduce' : 'no-preference' },
         { nav: `${vite.url}/?b=${w}` },
-        { waitFor: ready, timeout: 20000 },
-        { eval: `(() => { localStorage.clear(); setTimeout(() => location.reload(), 30); return true; })()` }, { wait: 800 },
-        { as: `bubble${w}`, waitFor: shown, timeout: 20000 },
+        { as: `bubble${w}`, waitFor: `${ready} && ${shown}`, timeout: 20000 },
         { wait: 500 },
         { as: `place${w}`, eval: `(() => { const b = document.getElementById('briefing-card').getBoundingClientRect(); const t = document.querySelector('.tag[data-agent="coordinator"]').getBoundingClientRect(); const tail = b.left + parseFloat(getComputedStyle(document.getElementById('briefing-bubble')).getPropertyValue('--tail')); return { inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0, above: b.bottom <= t.top + 12, tail: Math.abs(tail - (t.left + t.width / 2)) <= 12, /* karakter bisa sedang berjalan */
           text: document.getElementById('briefing-text').textContent, still: parseFloat(getComputedStyle(document.getElementById('briefing-card')).animationDuration) < 0.01 }; })()` },
-        { waitFor: `(${messages}).length === 1`, timeout: 8000 },
-        { as: `message${w}`, eval: `(${messages}).join()` }, // PowerShell membuka array berisi satu elemen
-        { as: `opened${w}`, waitFor: `document.body.dataset.panel === 'chat' && location.hash === '#coordinator' && !${shown}`, timeout: 8000 },
-        { as: `chat${w}`, eval: `({ briefings: document.querySelectorAll('.msg[data-briefing]').length, text: document.querySelector('.msg[data-briefing] .bubble').textContent, requests: ${requests}, overflow: document.documentElement.scrollWidth > innerWidth })` },
-        ...clickOn('.msg[data-briefing] .link'),
-        { as: `board${w}`, waitFor: `!document.getElementById('board-report').hidden && location.hash.startsWith('#coordinator/morning-board/')`, timeout: 8000 },
-        { as: `items${w}`, eval: `({ id: document.getElementById('board-report').dataset.id, hash: location.hash.split('/').at(-1), text: document.querySelector('[data-topic="penjualan"]').textContent, wide: document.getElementById('board').scrollWidth > document.getElementById('board').clientWidth })` },
+        // Bubble hilang sendiri; percakapan tidak terbuka dan tidak diisi.
+        { as: `gone${w}`, waitFor: `!${shown}`, timeout: 15000 },
+        { as: `calm${w}`, eval: `({ panel: document.body.dataset.panel, ask: document.getElementById('ask').hidden, saved: localStorage.getItem('grun-ai-office.history.v1'), requests: ${requests}, overflow: document.documentElement.scrollWidth > innerWidth })` },
+        ...clickOn('#room'),
+        { as: `items${w}`, eval: `({ id: ${version}, text: document.querySelector('[data-topic="penjualan"]').textContent, wide: document.getElementById('workspace').scrollWidth > document.getElementById('workspace').clientWidth })` },
         ...clickOn('[data-topic="penjualan"] summary'),
         { eval: `(document.querySelector('[data-topic="penjualan"] .link').scrollIntoView({ block: 'center' }), true)` },
         ...clickOn('[data-topic="penjualan"] .link'),
         { as: `detail${w}`, waitFor: `!document.getElementById('sales-report').hidden && !document.getElementById('sales-version').hidden && location.hash.startsWith('#reporting-desk/sales-production/')`, timeout: 8000 },
         { as: `target${w}`, eval: `({ rows: [...document.querySelectorAll('#sales-report .fill-row')].map((row) => row.textContent).join('|'), lines: document.querySelectorAll('#sales-report .days s, #sales-report .track').length, text: document.getElementById('sales-report').textContent })` },
         { as: `nights${w}`, eval: `document.querySelectorAll('#sales-report .totals dd')[1].textContent` },
-        // Refresh dan kembali ke kantor memakai pesan yang sudah ada.
+        // Refresh dan kembali ke kantor tidak mengulang bubble versi yang sama.
         { nav: `${vite.url}/?r=${w}` }, { waitFor: ready, timeout: 20000 }, { wait: 1500 },
-        { as: `again${w}`, eval: `({ shown: ${shown}, messages: (${messages}).join(), panel: document.body.dataset.panel, requests: ${requests} })` },
+        { as: `again${w}`, eval: `({ shown: ${shown}, panel: document.body.dataset.panel, requests: ${requests} })` },
         // Job menerbitkan versi terkoreksi saat kantor terbuka: tab menerimanya tanpa muat ulang atau ketikan.
         { eval: `(() => { fetch('/api/office/briefing', { method: 'POST' }).then(() => { const now = Date.now; Date.now = () => now() + 360000; document.dispatchEvent(new Event('visibilitychange')); }); return true; })()` },
-        { as: `pushed${w}`, waitFor: `${shown} && (${messages}).length === 2`, timeout: 8000 },
-        { as: `versions${w}`, eval: `(${messages}).join()` },
-        { waitFor: `document.body.dataset.panel === 'chat' && !${shown}`, timeout: 8000 },
-        // Hari WITA berikutnya datang saat manager mengetik di panel lain.
-        ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="grun-mail"]'), { wait: 400 },
-        ...clickOn('#input'), { type: 'draf manager' },
-        { eval: `(() => { const now = Date.now; Date.now = () => now() + 86400000; const send = window.fetch; window.fetch = async (url, init) => { const response = await send(url, init); if (!String(url).endsWith('/api/office/briefing')) return response; const body = await response.json(); const date = new Date(Date.now() + 28800000).toISOString().slice(0, 10); return new Response(JSON.stringify(body).replaceAll(body.date, date)); }; document.dispatchEvent(new Event('visibilitychange')); return true; })()` },
-        { as: `next${w}`, waitFor: shown, timeout: 8000 },
-        { wait: 4500 },
-        { as: `kept${w}`, eval: `({ shown: ${shown}, focus: document.activeElement.id, draft: document.getElementById('input').value, agent: ${$text('who-name')}, messages: (${messages}).length })` },
+        { as: `pushed${w}`, waitFor: `${shown} && ${version}`, timeout: 8000 },
+        { as: `version${w}`, eval: version },
         ...clickOn('#briefing-open'),
-        { as: `clicked${w}`, waitFor: `${$text('who-name')} === 'Koordinator' && !${shown} && document.querySelectorAll('.msg[data-briefing]').length === 3`, timeout: 8000 },
+        { as: `clicked${w}`, waitFor: `document.body.dataset.panel === 'page' && !${shown}`, timeout: 8000 },
+        // Hari WITA berikutnya datang saat manajer mengetik: dashboard berganti versi, fokus dan draf tetap.
+        ...clickOn('#ask-open'), ...clickOn('#input'), { type: 'draf manager' },
+        { eval: `(() => { const now = Date.now; Date.now = () => now() + 86400000; const send = window.fetch; window.fetch = async (url, init) => { const response = await send(url, init); if (!String(url).endsWith('/api/office/briefing')) return response; const body = await response.json(); const date = new Date(Date.now() + 28800000).toISOString().slice(0, 10); window.nextDay = date; return new Response(JSON.stringify(body).replaceAll(body.date, date)); }; document.dispatchEvent(new Event('visibilitychange')); return true; })()` },
+        { as: `next${w}`, waitFor: `window.nextDay && ${version}.startsWith(window.nextDay)`, timeout: 8000 },
+        { wait: 1500 },
+        { as: `kept${w}`, eval: `({ shown: ${shown}, focus: document.activeElement.id, draft: document.getElementById('input').value, messages: document.querySelectorAll('.msg').length })` },
         { eval: `(() => { localStorage.clear(); return true; })()` },
       );
     }
@@ -807,27 +779,25 @@ try {
       const { text, still, ...place } = v[`place${w}`];
       assert.equal(still, w === 390, `${w}: mengikuti prefers-reduced-motion`);
       assert.deepEqual(place, { inside: true, above: true, tail: true }, `${w}: bubble keluar dari Koordinator`);
-      assert.match(v[`message${w}`], /^\d{4}-\d{2}-\d{2}\.\d+$/, `${w}: satu pesan setelah animasi`);
-      assert.equal(v[`opened${w}`], true, `${w}: percakapan terbuka sendiri`);
-      assert.deepEqual({ ...v[`chat${w}`], text: 0 }, { briefings: 1, text: 0, requests: 1, overflow: false }, `${w}: satu pesan dan satu permintaan`);
-      assert.equal(v[`board${w}`] && v[`detail${w}`], true, `${w}: Morning Board dan rincian terbuka`);
-      assert.equal(v[`items${w}`].id, v[`items${w}`].hash, `${w}: panel memakai versi pesan`);
+      assert.equal(v[`gone${w}`], true, `${w}: bubble hanya sementara`);
+      assert.deepEqual(v[`calm${w}`], { panel: '', ask: true, saved: null, requests: 1, overflow: false }, `${w}: tidak ada percakapan yang terbuka sendiri`);
+      assert.match(v[`items${w}`].id, /^\d{4}-\d{2}-\d{2}\.\d+$/);
+      assert.equal(v[`detail${w}`], true, `${w}: rincian versi terbuka`);
       assert.equal(v[`items${w}`].wide, false);
-      for (const seen of [text, v[`chat${w}`].text, v[`items${w}`].text]) assert.ok(seen.includes(fact), `${w}: ${seen}`);
+      for (const seen of [text, v[`items${w}`].text]) assert.ok(seen.includes(fact), `${w}: ${seen}`);
       // Data lama terbaca jelas, dan target tidak dihitung tanpa kapasitas resmi.
       assert.equal(text, 'Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.');
-      assert.match(v[`chat${w}`].text, /^Briefing \d+ \S+ \d{4} · data contoh.*17 room nights\. Data hari ini belum tersedia\.2 kontak B2B menunggu tindakan kita\..*Balas hari ini\. Langkah tercatat: .*Lihat Morning Board$/);
       assert.match(v[`items${w}`].text, /data tanggal booking .*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA.*Data usang 8 hari/);
+      assert.match(v[`items${w}`].text, /parsial, snapshot v1/);
       assert.match(v[`target${w}`].rows, /^GRÜN Uluwatu17 terjual per hari · tahun lalu 14 · target belum terverifikasi\|/);
       assert.deepEqual([v[`target${w}`].lines, /\b67\b|53,6|80%/.test(v[`target${w}`].text)], [0, false]);
       assert.equal(v[`nights${w}`], '17', `${w}: rincian memakai angka yang sama`);
-      assert.deepEqual(v[`again${w}`], { shown: false, messages: v[`message${w}`], panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
-      const [before, after] = v[`versions${w}`].split(',').map((id) => Number(id.split('.')[1]));
-      assert.deepEqual([v[`pushed${w}`], after], [true, before + 1], `${w}: versi baru dari job tampil sendiri`);
-      assert.match(v[`items${w}`].text, /parsial, snapshot v1/);
+      assert.deepEqual(v[`again${w}`], { shown: false, panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
+      const [before, after] = [v[`items${w}`].id, v[`version${w}`]].map((id) => Number(id.split('.')[1]));
+      assert.deepEqual([Boolean(v[`pushed${w}`]), after], [true, before + 1], `${w}: versi baru dari job tampil sendiri`);
+      assert.equal(v[`clicked${w}`], true, `${w}: bubble membuka dashboard`);
       assert.equal(v[`next${w}`], true, `${w}: briefing hari berikutnya`);
-      assert.deepEqual(v[`kept${w}`], { shown: true, focus: 'input', draft: 'draf manager', agent: 'GRÜN Mail', messages: 3 }, `${w}: fokus dan draf terjaga`);
-      assert.equal(v[`clicked${w}`], true, `${w}: bubble membuka percakapan`);
+      assert.deepEqual(v[`kept${w}`], { shown: false, focus: 'input', draft: 'draf manager', messages: 0 }, `${w}: fokus dan draf terjaga`);
     }
   });
   await step('390×844: tag nama tidak bertumpuk dan semua agen dapat dipilih lewat menu Tim', async () => {
@@ -848,7 +818,7 @@ try {
       { as: 'home', eval: tags },
       ...ids.flatMap((id) => [
         ...clickOn('#chips-more'), ...clickOn(`#more-menu [data-key="${id}"]`),
-        { as: id, eval: `({ panel: document.body.dataset.panel, name: document.querySelector(document.body.dataset.panel === 'ops' ? '#ops-title' : '#who-name').textContent, pressed: document.querySelector('#more-menu [data-key="${id}"]').getAttribute('aria-pressed') })` },
+        { as: id, eval: `({ panel: document.body.dataset.panel, where: document.body.dataset.panel === 'ops' ? document.querySelector('#ops-title').textContent : location.hash, pressed: document.querySelector('#more-menu [data-key="${id}"]').getAttribute('aria-pressed') })` },
       ]),
       { wait: 500 },
       { as: 'open', eval: tags },
@@ -859,14 +829,14 @@ try {
       assert.equal(v[key].out, '', `${key}: tag di luar kanvas`);
       assert.ok(v[key].lift <= 30, `${key}: tag terlalu jauh dari karakternya (${v[key].lift}px)`);
     }
-    for (const agent of AGENTS) assert.deepEqual(v[agent.id], { panel: 'chat', name: agent.name, pressed: 'true' });
-    assert.deepEqual(v['operations-desk'], { panel: 'ops', name: 'Briefing Operations', pressed: 'true' });
+    for (const agent of AGENTS) assert.deepEqual(v[agent.id], { panel: 'page', where: agent.id === 'coordinator' ? '#ruang-koordinator' : `#ruang-koordinator/agen/${agent.id}`, pressed: 'true' });
+    assert.deepEqual(v['operations-desk'], { panel: 'ops', where: 'Briefing Operations', pressed: 'true' });
   });
   await stop(vite);
   await stop(backend);
 
   // Tahap 3: halaman Koordinator, notifikasi, dan laporan dengan backend Rust dalam mode fixture.
-  const PAGE_STEP = 'Halaman Koordinator: laporan lewat delegasi, pratinjau, unduhan, riwayat, notifikasi, dan panel kecil pada 1440×900 dan 390×844';
+  const PAGE_STEP = 'Dashboard Koordinator: laporan terbaru, hasil agen, laporan sebelumnya, unduhan, laporan khusus, riwayat, dan notifikasi pada 1440×900 dan 390×844';
   await step(PAGE_STEP, async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const webPort = await freePort();
@@ -879,12 +849,12 @@ try {
       // Elemen yang keluar dari layar, dan navigasi yang tertutup elemen lain.
       const fit = `(() => {
         const shown = (el) => el.getBoundingClientRect().width > 0;
-        const all = [...document.querySelectorAll('#topbar button, .ws-side button, .ws-side summary, #ws-main, #composer, .report-card, .preview iframe')].filter((el) => shown(el) && !el.closest('[hidden], #more-menu, #notice-menu'));
-        const nav = [...document.querySelectorAll('#home, #room, #chips-more, #notice-button, .ws-side nav button')];
-        return { wide: document.documentElement.scrollWidth - innerWidth,
+        const all = [...document.querySelectorAll('#topbar button, .desk button, .desk summary, .desk .plot, .sheet, #ask button, #composer')].filter((el) => shown(el) && !el.closest('[hidden], #more-menu, #notice-menu'));
+        const nav = [...document.querySelectorAll('#home, #room, #chips-more, #notice-button')];
+        const page = document.getElementById('workspace');
+        return { wide: document.documentElement.scrollWidth - innerWidth, page: page.scrollWidth - page.clientWidth,
           out: all.filter((el) => { const r = el.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5; }).map((el) => el.id || el.className || el.textContent),
-          covered: nav.filter((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !el.contains(hit); }).map((el) => el.id || el.textContent),
-          small: nav.filter((el) => el.getBoundingClientRect().height < 36).map((el) => el.id || el.textContent) };
+          covered: nav.filter((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !el.contains(hit); }).map((el) => el.id || el.textContent) };
       })()`;
       const v = (await interact([
         { viewport: { w: 1440, h: 900 } },
@@ -892,76 +862,95 @@ try {
         { waitFor: `!document.getElementById('gate').hidden`, timeout: 45000 },
         ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' },
         { waitFor: `document.getElementById('gate').hidden` },
-        { eval: `(() => { window.errors = []; addEventListener('error', (e) => errors.push(e.message)); addEventListener('unhandledrejection', (e) => errors.push(String(e.reason))); window.saved = []; const create = URL.createObjectURL; URL.createObjectURL = (blob) => { saved.push([blob.type, blob.size]); return create(blob); }; return true; })()` },
+        { eval: `(() => { window.saved = []; window.asked = 0; const create = URL.createObjectURL; URL.createObjectURL = (blob) => { saved.push([blob.type, blob.size]); return create(blob); };
+          const get = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.asked += 1; return get(url, init); }; return true; })()` },
         { as: 'toast', waitFor: `document.querySelector('.toast')`, timeout: 20000 },
         { as: 'toasts', eval: `[...document.querySelectorAll('.toast .notice')].map((el) => ({ id: el.dataset.id, text: el.innerText }))` },
+        // Hasil agen yang baru terbit disebut sebentar di atas karakternya.
+        { as: 'said', waitFor: `document.querySelector('.say button')`, timeout: 15000 },
         ...clickOn('#notice-button'),
         { waitFor: `document.querySelectorAll('#notice-list .notice').length > 2` },
         { as: 'notices', eval: `({ ids: [...document.querySelectorAll('#notice-list .notice')].map((el) => el.dataset.id), unread: document.querySelectorAll('#notice-list [data-unread=true]').length, badge: ${$text('notice-count')}, toasts: document.querySelectorAll('.toast').length })` },
         // Notifikasi membuka laporannya dan tercatat sudah dibaca.
         { eval: `document.querySelector('#notice-list [data-id^="briefing:"]').click() || true` },
-        { as: 'noticeOpened', waitFor: `document.body.dataset.panel === 'page' && location.hash.startsWith('#ruang-koordinator/morning-board/') && !document.getElementById('board-report').hidden` },
+        { as: 'noticeOpened', waitFor: `document.body.dataset.panel === 'page' && /^#ruang-koordinator\\/laporan\\/[\\d.-]+$/.test(location.hash) && document.querySelector('#desk-reading .report-body section')` },
         { as: 'badgeAfter', eval: $text('notice-count') },
-        ...clickOn('[data-go=""]'), ...clickOn('#ws-new'),
-        { as: 'empty', waitFor: `!document.getElementById('ws-start').hidden && !document.getElementById('messages').childElementCount` },
+        // Dashboard terisi tanpa satu pun permintaan.
+        ...clickOn('#room'),
+        { as: 'filled', waitFor: `document.querySelector('#desk-latest .report .report-body .reading') && document.querySelectorAll('#desk-agents .row').length && !document.getElementById('board-report').hidden`, timeout: 20000 },
+        { as: 'desk', eval: `({ asked, ask: document.getElementById('ask').hidden, facts: [...document.querySelectorAll('#desk-latest .facts dt')].map((el) => el.textContent), time: document.querySelector('#desk-latest .facts dd').textContent, heads: [...document.querySelectorAll('#desk-latest h4')].map((el) => el.textContent), tables: document.querySelectorAll('#desk-latest table').length, actions: [...document.querySelectorAll('#desk-latest .report-actions button')].map((el) => el.innerText.trim()), rows: document.querySelectorAll('#desk-agents .row').length, idle: document.querySelectorAll('#desk-agents .idle dd').length, blank: [...document.querySelectorAll('#desk-agents .idle dd')].filter((el) => !el.textContent).length, findings: document.querySelectorAll('#desk-findings li').length, frames: document.querySelectorAll('iframe').length })` },
+        { as: 'fitDesk', eval: fit },
+        // Hasil agen dibaca di tempat.
+        { eval: `document.querySelector('#desk-agents .row > summary').click() || true` },
+        { as: 'expanded', waitFor: `document.querySelector('#desk-agents .row[open] .report-body .reading')` },
+        { eval: `(document.querySelector('#desk-agents .row[open] [data-format=pdf]').click(), document.querySelector('#desk-agents .row[open] [data-format=html]').click(), true)` },
+        { as: 'savedResult', waitFor: `saved.length === 2` },
+        ...clickOn('#ask-open'),
         ...send('Buat laporan Pick Up'),
         { as: 'asked', waitFor: `${idle} && /properti mana/i.test(document.getElementById('messages').innerText)` },
         ...send('Uluwatu kemarin'),
-        { as: 'reported', waitFor: `${idle} && document.querySelector('.report-card .plot')`, timeout: 30000 },
+        { as: 'reported', waitFor: `${idle} && document.querySelector('.report-card')`, timeout: 30000 },
         { as: 'report', eval: `(() => { const card = document.querySelector('.report-card'); const message = card.closest('.msg'); return {
-          text: message.innerText.includes('Room nights: ${nights}'), example: message.innerText.includes('Data contoh'), bars: card.querySelectorAll('.plot i').length, tables: card.querySelectorAll('table').length,
+          text: message.innerText.includes('Room nights: ${nights}'), example: message.innerText.includes('Data contoh'),
           steps: [...message.querySelectorAll('.trail li span')].map((el) => el.textContent), states: [...message.querySelectorAll('.trail li')].map((el) => el.dataset.state), actions: [...card.querySelectorAll('.report-actions button')].map((el) => el.innerText.trim()) }; })()` },
         { as: 'fitChat', eval: fit },
-        { eval: `document.querySelector('.report-card [data-format=pdf]').click() || document.querySelector('.report-card [data-format=html]').click() || true` },
-        { as: 'saved', waitFor: `saved.length === 2` },
+        // Laporan khusus langsung menjadi laporan terbaru di dashboard, dan baris yang dibuka tetap terbuka.
+        { as: 'newest', waitFor: `document.querySelector('#desk-latest .report').dataset.report === document.querySelector('.report-card').dataset.report && document.querySelector('#desk-latest .plot')`, timeout: 10000 },
+        { as: 'still', eval: `document.querySelectorAll('#desk-agents .row[open]').length` },
+        { eval: `(document.querySelector('.report-card [data-format=pdf]').click(), document.querySelector('.report-card [data-format=html]').click(), true)` },
+        { as: 'saved', waitFor: `saved.length === 4` },
         { as: 'files', eval: 'saved' },
         { eval: `document.querySelector('.report-card .primary').click() || true` },
-        { as: 'preview', waitFor: `document.querySelector('.preview iframe')?.srcdoc.includes('Laporan Pick Up')` },
-        { as: 'frame', eval: `({ sandbox: document.querySelector('.preview iframe').getAttribute('sandbox'), hash: location.hash })` },
-        { as: 'fitPreview', eval: fit },
-        ...clickOn('[data-go="laporan"]'),
-        { as: 'library', waitFor: `document.querySelectorAll('.report-list li').length === 1` },
-        ...clickOn('[data-go=""]'), ...clickOn('#ws-new'),
+        { as: 'reading', waitFor: `/^#ruang-koordinator\\/laporan\\/[0-9a-f-]{36}$/.test(location.hash) && document.querySelectorAll('#desk-reading table').length >= 2` },
+        ...clickOn('#btn-reset'),
         ...send('Buat laporan prioritas B2B'),
-        { as: 'second', waitFor: `${idle} && document.querySelector('.report-card table')`, timeout: 30000 },
-        { as: 'talks', eval: `[...document.querySelectorAll('.talk span')].map((el) => el.textContent)` },
-        ...clickOn('#ws-talks li:nth-child(2) .talk'),
+        { as: 'second', waitFor: `${idle} && document.querySelector('.report-card')`, timeout: 30000 },
+        ...clickOn('#ask-talks'),
+        { as: 'talks', eval: `[...document.querySelectorAll('.talk span')].map((el) => el.textContent).join('|')` },
+        ...clickOn('#ws-talks .talk'),
         { as: 'restored', waitFor: `document.getElementById('messages').innerText.includes('Uluwatu kemarin') && document.querySelector('.report-card')` },
-        // Panel kecil memuat percakapan yang sama dan jalan ke halaman penuh.
-        ...clickOn('#home'), ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
-        { as: 'panel', waitFor: `document.body.dataset.panel === 'chat' && document.querySelector('#panel .report-card') && document.getElementById('workspace').hidden` },
-        { as: 'panelCard', eval: `({ body: getComputedStyle(document.querySelector('#panel .report-body')).display, actions: document.querySelectorAll('#panel .report-card .report-actions button').length })` },
-        ...clickOn('#btn-expand'),
-        { as: 'expanded', waitFor: `document.body.dataset.panel === 'page' && document.querySelector('#ws-main .report-card')` },
+        ...clickOn('#ask-close'), ...clickOn('#room'),
+        // Laporan khusus yang pertama sekarang termasuk laporan sebelumnya, tersusun menurut waktu.
+        { as: 'past', waitFor: `document.querySelectorAll('#desk-past .row').length > 0` },
+        { as: 'order', eval: `(() => { const times = [...document.querySelectorAll('#desk-past time')].map((el) => el.dateTime); return times.join() === [...times].sort().reverse().join(); })()` },
+        // Tanya atau revisi membawa laporan yang sedang dibaca.
+        { waitFor: `document.querySelector('#desk-latest .report-body .reading')` },
+        { eval: `(document.querySelector('#desk-latest .report > .report-actions').scrollIntoView({ block: 'center' }), true)` },
+        ...clickOn('#desk-latest .report > .report-actions .retry:not([data-format])'),
+        { as: 'about', waitFor: `!document.getElementById('ask').hidden && /^Tentang laporan .+: $/.test(document.getElementById('input').value) && document.activeElement.id === 'input'` },
+        ...clickOn('#ask-close'),
         { viewport: { w: 390, h: 844 } }, { wait: 400 },
         { as: 'fitMobile', eval: fit },
-        ...clickOn('[data-go="laporan"]'), { waitFor: `document.querySelectorAll('.report-list li').length === 2` },
-        { as: 'fitLibrary', eval: fit },
-        // Muat ulang: kejadian yang sama tidak muncul lagi sebagai popup.
-        { nav: `${vite.url}/?ulang=1#ruang-koordinator/laporan` },
-        { as: 'again', waitFor: `!document.getElementById('loading') && document.querySelectorAll('.report-list li').length === 2 && document.querySelectorAll('#notice-list .notice').length > 2`, timeout: 30000 },
-        { wait: 1500 },
-        { as: 'repeat', eval: `document.querySelectorAll('.toast').length` },
+        ...clickOn('#ask-open'), { wait: 300 },
+        { as: 'fitAsk', eval: fit },
+        // Muat ulang: kejadian yang sama tidak muncul lagi sebagai popup atau bubble.
+        { nav: `${vite.url}/?ulang=1` },
+        { as: 'again', waitFor: `!document.getElementById('loading') && document.querySelectorAll('#notice-list .notice').length > 2`, timeout: 30000 },
+        { wait: 2500 },
+        { as: 'repeat', eval: `document.querySelectorAll('.toast, .say').length` },
       ])).named;
-      for (const key of ['toast', 'noticeOpened', 'empty', 'asked', 'reported', 'saved', 'preview', 'library', 'second', 'restored', 'panel', 'expanded', 'again']) assert.equal(v[key], true, key);
+      for (const key of ['toast', 'said', 'noticeOpened', 'filled', 'expanded', 'savedResult', 'asked', 'reported', 'newest', 'saved', 'reading', 'second', 'restored', 'past', 'order', 'about', 'again']) assert.equal(v[key], true, key);
       const toasts = [v.toasts].flat();
       assert.ok(toasts.length >= 1 && toasts.length <= 2 && toasts.every(({ id }) => !id.startsWith('briefing:')), JSON.stringify(toasts));
       assert.match(toasts[0].text, /Prioritas tinggi.*WITA[\s\S]*Belum dibaca/);
       assert.equal(new Set(v.notices.ids).size, v.notices.ids.length, 'notifikasi berulang');
       assert.deepEqual([v.notices.badge, v.notices.toasts], [String(v.notices.unread), 0]);
       assert.equal(Number(v.badgeAfter), v.notices.unread - 1, 'yang dibuka tercatat dibaca');
+      const { time, heads, tables, rows, idle: quiet, findings, ...desk } = v.desk;
+      assert.deepEqual(desk, { asked: 0, ask: true, facts: ['Diperbarui', 'Periode', 'Sumber'], actions: ['Unduh PDF', 'Unduh HTML', 'Tanya atau revisi', 'Buka halaman laporan'], blank: 0, frames: 0 });
+      assert.match(time, /^Terbit .*\d{2}\.\d{2} WITA/);
+      assert.ok(['Analisis', 'Rekomendasi', 'Sumber dan proses'].every((name) => heads.includes(name)), heads.join());
+      assert.ok(tables > 0 && findings > 0 && rows + quiet === AGENT_COUNT - 1, JSON.stringify(v.desk));
+      assert.equal(v.still, 1, 'baris yang dibuka manajer tertutup');
       assert.deepEqual(v.report.steps, ['Koordinator', 'Revenue & Yield', 'Validasi Rust', 'Reporting Desk']);
       assert.ok(v.report.states.every((state) => state === 'COMPLETED'), v.report.states.join());
-      assert.ok(v.report.text && v.report.example && v.report.bars > 14 && v.report.tables >= 2, JSON.stringify(v.report));
-      assert.deepEqual(v.report.actions, ['Pratinjau', 'Unduh PDF', 'Unduh HTML']);
-      assert.deepEqual(v.files.map(([type]) => type.split(';')[0]).sort(), ['application/pdf', 'text/html']);
+      assert.ok(v.report.text && v.report.example, JSON.stringify(v.report));
+      assert.deepEqual(v.report.actions, ['Buka laporan', 'Unduh PDF', 'Unduh HTML']);
+      assert.deepEqual(v.files.map(([type]) => type.split(';')[0]).sort(), ['application/pdf', 'application/pdf', 'text/html', 'text/html']);
       assert.ok(v.files.every(([, size]) => size > 3000));
-      assert.equal(v.frame.sandbox, '');
-      assert.match(v.frame.hash, /^#ruang-koordinator\/laporan\/[0-9a-f-]{36}$/);
-      assert.deepEqual(v.talks, ['Buat laporan prioritas B2B', 'Buat laporan Pick Up']);
-      assert.deepEqual(v.panelCard, { body: 'none', actions: 3 });
-      for (const key of ['fitChat', 'fitPreview', 'fitMobile', 'fitLibrary']) assert.deepEqual(v[key], { wide: 0, out: [], covered: [], small: [] }, key);
-      assert.equal(v.repeat, 0, 'popup lama muncul lagi setelah muat ulang');
+      assert.equal(v.talks, 'Buat laporan Pick Up');
+      for (const key of ['fitDesk', 'fitChat', 'fitMobile', 'fitAsk']) assert.deepEqual(v[key], { wide: 0, page: 0, out: [], covered: [] }, key);
+      assert.equal(v.repeat, 0, 'popup atau bubble lama muncul lagi setelah muat ulang');
       assert.equal(office.state.luna, 0, 'laporan dikirim ke Luna');
     } finally {
       await stop(vite);

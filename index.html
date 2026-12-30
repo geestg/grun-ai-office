@@ -4,20 +4,38 @@
 <body>
  <header id="topbar">
   <div class="brand">Grün AI Office</div>
-  <nav aria-label="Navigasi kantor"><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="chat"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden></div></div></nav>
+  <nav aria-label="Navigasi kantor"><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="report"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden></div></div></nav>
   <div class="notice-wrap"><button id="notice-button" type="button" aria-label="Notifikasi" aria-expanded="false" aria-controls="notice-menu"><i data-icon="bell"></i><span id="notice-count" aria-hidden="true" hidden></span></button>
    <section id="notice-menu" aria-label="Notifikasi" hidden><header><h2>Notifikasi</h2><button id="notice-read" class="link" type="button" hidden>Tandai semua dibaca</button></header><p id="notice-status" role="status"></p><div id="notice-list"></div></section></div>
  </header>
  <div id="toasts" role="status" aria-label="Notifikasi baru"></div>
- <div id="dock"></div>
- <section id="workspace" class="workspace" aria-label="Ruang Koordinator" hidden>
-  <aside class="ws-side">
-   <button id="ws-new" class="retry primary" type="button">Percakapan baru</button>
-   <nav aria-label="Tampilan Koordinator"><button type="button" data-go="">Percakapan</button><button type="button" data-go="morning-board">Morning Board</button><button type="button" data-go="laporan">Laporan</button></nav>
-   <details id="ws-history" open><summary>Riwayat percakapan<i data-icon="chevron-down"></i></summary><p id="ws-talks-empty">Belum ada percakapan.</p><ul id="ws-talks"></ul><p class="note">Tersimpan di browser ini.</p></details>
-  </aside>
-  <div id="ws-main" class="ws-main" tabindex="-1"><section id="ws-reports" class="ws-reports" aria-label="Laporan"></section></div>
+ <section id="workspace" class="desk" aria-label="Dashboard Koordinator" tabindex="-1" hidden>
+  <header class="desk-head">
+   <div><h1>Koordinator</h1><p id="desk-status" role="status"></p></div>
+   <div class="desk-actions"><button id="board-update" class="retry" type="button">Periksa data terbaru</button><button id="ask-open" class="retry primary" type="button" aria-expanded="false" aria-controls="ask">Ask Coordinator</button></div>
+  </header>
+  <button id="desk-fresh" class="retry" type="button" hidden>Tampilkan laporan baru</button>
+  <div id="desk-home" class="desk-home">
+   <div class="desk-side">
+    <section id="board" class="board" aria-labelledby="board-title"><h2 id="board-title">Morning Board</h2><p id="board-status" role="status"></p><div id="board-report" hidden></div></section>
+    <section id="desk-findings" aria-labelledby="findings-title" hidden><h2 id="findings-title">Temuan penting</h2><ol></ol></section>
+   </div>
+   <div class="desk-main sheet">
+    <section id="desk-latest" aria-labelledby="latest-title"><h2 id="latest-title">Laporan terbaru</h2><div></div></section>
+    <section id="desk-agents" aria-labelledby="agents-title"><h2 id="agents-title">Hasil pekerjaan agen</h2><div></div></section>
+    <section id="desk-past" aria-labelledby="past-title"><h2 id="past-title">Laporan sebelumnya</h2><div></div></section>
+   </div>
+  </div>
+  <div id="desk-reading" class="sheet" hidden></div>
  </section>
+ <aside id="ask" class="ask" aria-label="Ask Coordinator" tabindex="-1" hidden>
+  <div class="panel-head"><strong class="who">Ask Coordinator</strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="ask-close" class="icon-btn" type="button" data-icon="close" title="Tutup percakapan" aria-label="Tutup percakapan"></button></div>
+  <nav class="views" aria-label="Percakapan"><button id="btn-reset" type="button">Percakapan baru</button><button id="ask-talks" type="button" aria-expanded="false" aria-controls="ask-history">Riwayat</button><button id="ask-custom" type="button" aria-expanded="false" aria-controls="ask-report">Laporan khusus</button></nav>
+  <section id="ask-history" class="ask-drop" aria-label="Riwayat percakapan" hidden><p id="ws-talks-empty">Belum ada percakapan lain.</p><ul id="ws-talks"></ul><p class="note">Tersimpan di browser ini.</p></section>
+  <section id="ask-report" class="ask-drop" aria-label="Laporan khusus" hidden></section>
+  <div id="thread" class="thread"><div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div></div>
+  <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan untuk Koordinator" rows="1" placeholder="Tulis pertanyaan atau revisi…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
+ </aside>
  <main id="stage"><canvas id="scene" tabindex="-1" aria-label="Kantor virtual GRÜN. Pilih karakter atau buka menu Tim."></canvas><div id="tags" aria-hidden="true"></div>
   <button id="ops-tag" class="ops-tag" type="button" aria-haspopup="dialog" aria-controls="ops-panel" aria-expanded="false"></button>
   </main>
@@ -33,12 +51,11 @@
  </aside>
  <div id="banner" hidden role="status"></div>
  <div id="briefing-bubble" class="briefing-bubble" hidden><div id="briefing-card" class="briefing-card">
-  <button id="briefing-open" type="button"><small id="briefing-label"></small><span id="briefing-text" role="status"></span><b>Buka percakapan</b></button>
+  <button id="briefing-open" type="button"><small id="briefing-label"></small><span id="briefing-text" role="status"></span><b>Buka laporan</b></button>
   <button id="briefing-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup bubble briefing"></button>
  </div></div>
- <aside id="panel" tabindex="-1" aria-label="Chat" aria-hidden="true" inert>
-  <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="btn-reset" class="icon-btn" type="button" data-icon="reset" title="Chat baru" aria-label="Chat baru"></button><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup chat" aria-label="Tutup chat"></button></div>
-  <nav id="views" class="views" aria-label="Tampilan panel" hidden><button id="view-chat" type="button">Percakapan</button><button id="view-report" type="button"></button><button id="btn-expand" class="icon-btn" type="button" data-icon="expand" title="Buka halaman Koordinator" aria-label="Buka halaman Koordinator" hidden></button></nav>
+ <aside id="panel" tabindex="-1" aria-labelledby="who-name" aria-hidden="true" inert>
+  <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup laporan" aria-label="Tutup laporan"></button></div>
   <section id="linkedin" class="linkedin" aria-label="Laporan LinkedIn" hidden>
     <label>Akun<select id="linkedin-account"></select></label>
     <p id="linkedin-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
@@ -61,17 +78,8 @@
     <p id="sales-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
     <p id="sales-status" role="status"></p><button id="sales-retry" class="retry" type="button" hidden>Coba lagi</button>
     <div id="sales-report" class="report" hidden></div>
-    <button id="sales-ask" class="retry" type="button">Bahas di percakapan</button>
+    <button id="sales-ask" class="retry" type="button">Tanya Koordinator</button>
   </section>
-  <section id="board" class="linkedin board" aria-label="Morning Board" hidden>
-    <p id="board-status" role="status"></p>
-    <div id="board-report" class="report" hidden></div>
-    <button id="board-update" class="link" type="button">Periksa data terbaru</button>
-  </section>
-  <div id="thread" class="thread">
-  <div id="task-activity" class="task-activity" role="status" hidden></div><div id="ws-start" class="ws-start"><h1>Apa yang ingin dikerjakan?</h1><p>Koordinator membagi tugas ke agen terkait, lalu Reporting Desk menerbitkan laporannya.</p></div><div id="messages" class="messages" role="log" aria-live="polite"></div>
-  </div>
-  <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan" rows="1" placeholder="Tulis pesan…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
  </aside>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">
   <h2><label for="gate-input">PIN kantor</label></h2>
