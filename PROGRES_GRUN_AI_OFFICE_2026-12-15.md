@@ -122,3 +122,20 @@ Permintaan Pick Up di layanan aktif memicu refresh resmi Supabase pada sesi yang
 **Batas kerja:** tanpa DDL, push, merge, atau restart `:3101`. Skema `hermes`, layanan Hermes, dan laptop Lenovo tidak disentuh.
 
 **Langkah berikutnya:** verifikasi run 19:05 WITA, tindak lanjuti masukan manager dari `:43112`, lalu ikuti urutan “Setelah akses diberikan” di daftar permintaan.
+
+## Dashboard Koordinator di preview Asus · 30 Desember 2026, 16.50 WITA
+
+Bagian ini menggantikan status `:43112` dan jumlah tes pada handoff 14.55 WITA. Batas kerjanya tetap berlaku.
+
+| Commit lokal | Hasil |
+| --- | --- |
+| `959c5cb` | Dashboard berisi laporan terbaru, hasil setiap agen, dan laporan sebelumnya. Ask Coordinator hanya terbuka bila dipilih |
+| `db0d8be` | Revisi memakai jenis, properti, dan periode laporan yang sedang dibuka |
+| `b2b9e4d` | Aktivitas tugas yang selesai tidak menetap di panel percakapan |
+
+- **Tes:** 125 tes Rust dan 68 tes Node lulus. E2E penuh lulus 14 dari 14 pada satu kali jalan sebelum `959c5cb`. Setelah kode percakapan berubah, hanya langkah yang memakainya dijalankan ulang, dan semuanya lulus pada kode terakhirnya. Laporan khusus dan notifikasi tidak timeout lagi.
+- **Temuan yang diperbaiki:** bubble agen tertinggal saat koneksi putus di tengah delegasi, dan revisi menanyakan lagi properti laporan yang sedang dibuka.
+- **Uji live di `:43112`:** laporan langsung tampil tanpa permintaan chat, PDF dan HTML terunduh, revisi Uluwatu 22 Desember mempertahankan cakupannya, dan bubble agen hilang sendiri.
+- **Briefing:** `2026-12-30.7` sama di `:43102` dan `:43112`. Proses pengikut menyalin versi baru setiap menit dan hanya membaca penyimpanan `:43102`.
+- **Restart host:** Windows dimulai ulang pukul 16:25 WITA. `:3101` dan timer pulih sendiri. `:43102` dan `:43112` tidak, jadi `:43102` dijalankan lagi dengan `--restart` pada rilis yang sama, `0d98940`.
+- **Timer 19:05 WITA:** belum jatuh tempo saat catatan ini dibuat. Run terakhir pukul 13:05 WITA berhasil.
