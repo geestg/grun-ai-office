@@ -116,6 +116,12 @@ impl Snapshots {
             .ok()
     }
 
+    /// Produksi satu tanggal dari snapshot tersimpan dan apakah sumbernya sintetis, untuk rekonsiliasi.
+    pub(crate) fn stored_day(&self, property: Property, date: NaiveDate) -> Option<(Produced, bool)> {
+        let mut snapshot = self.latest(property, date)?;
+        Some((snapshot.days.remove(&date)?, snapshot.synthetic))
+    }
+
     fn save(&self, property: Property, snapshot: &Snapshot) -> Result<()> {
         let folder = self.folder(property);
         fs::create_dir_all(&folder)?;

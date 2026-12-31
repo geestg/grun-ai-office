@@ -24,6 +24,7 @@ mod snapshots;
 mod sources;
 mod store;
 mod supabase_sales;
+mod vhp;
 
 use anyhow::{Context, Result};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -40,8 +41,13 @@ fn read_sources(config: &config::Config) -> sources::Sources {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut config = config::Config::load()?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    // Konektor VHP memakai konfigurasi privatnya sendiri, terpisah dari server dan briefing.
+    if let Some((action, rest)) = args.split_first().filter(|(action, _)| action.starts_with("--vhp-")) {
+        print!("{}", vhp::command(action, rest, chrono::Utc::now().with_timezone(&sales_production::WITA))?);
+        return Ok(());
+    }
+    let mut config = config::Config::load()?;
     match args.as_slice() {
         [] => {}
         [action, day] if action == "--google-hotels-plan" => {

@@ -85,13 +85,7 @@ Keduanya memakai basis dan tanggal yang berbeda dari Pick Up 22 Desember, jadi t
 
 ### VHP x GRÜN Integration API
 
-Pemeriksaan 30 Desember 2026 atas dokumen V1.0.1 dan koleksi Postman Uluwatu serta Collective. API belum dipanggil.
-
-- **Akses:** koleksi hanya memuat `{{baseUrl}}`. Host produksi tidak ada di dokumen, koleksi, atau konfigurasi aplikasi. Dokumen menyebut URL dan kredensial produksi diberikan setelah go-live, dan masa staging 30 hari.
-- **Filter tanggal Reservation List (`rsvList`):** `fromDate` dan `toDate` hanya dijelaskan sebagai “data range”. Dokumen tidak menyebut apakah filternya memakai `creation-date`, `arrival-date`, atau tanggal menginap. Jangan pakai sampai diuji: minta satu tanggal, lalu periksa kolom tanggal mana yang selalu berada di dalam rentang.
-- **Kecocokan laporan:** `creation-date`, `nights`, `room-qty`, `reservation-status`, `complimentary`, dan `total-revenue` cukup untuk Pick Up. On the books dapat dihitung dari kedatangan dan keberangkatan bila filternya menjangkau semua reservasi yang menginap. Room Production lebih cocok dari `inhouseGuestList`, yang punya `inhouse-date`.
-- **Data tamu:** respons `rsvList` dan `inhouseGuestList` selalu membawa nama, email, dan telepon, tanpa pilihan kolom. Izin yang ada hanya mencakup view agregat. Pembacaan API memerlukan izin tersendiri, dan hanya agregat yang boleh disimpan.
-- **Biaya:** panduan ETL internal menyebut request API VHP berbayar. Tetapkan tarif dan batas panggilan sebelum menjadwalkannya.
+Endpoint, kolom, aturan pengolahan, dan status aksesnya ada di [kontrak VHP Direct API](vhp-api.md). Sampai 31 Desember 2026 API belum dipanggil, jadi sumber laporan ini tetap Supabase.
 
 ### Perbedaan antaracuan
 

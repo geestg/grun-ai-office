@@ -1,6 +1,6 @@
 # Definisi metrik yang menunggu persetujuan
 
-Status 30 Desember 2026: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
+Status 31 Desember 2026: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
 
 Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
 
@@ -25,6 +25,19 @@ Pemberi keputusan: pemilik data VHP bersama Revenue.
 | V9 | Pembanding tahun lalu | Channels memakai 52 minggu sebelumnya. Sales by Channels memakai tanggal yang sama | Mana yang resmi? | 52 minggu untuk harian dan mingguan, tanggal yang sama untuk bulan berjalan |
 | V10 | On the Books | Status `GUARANTEED`, `IN HOUSE`, dan `CHECK OUT`, termasuk complimentary | Apakah complimentary dihitung sebagai kamar terisi? | Setuju, karena kamarnya memang terpakai |
 | V11 | Room Production | Status `IN HOUSE` dan `CHECK OUT`. Revenue dibagi rata ke setiap malam. Complimentary ikut di jumlah kamar dan juga ditampilkan terpisah | Apakah sama dengan laporan Room Production di VHP? | Cocokkan satu malam sebelum dipakai |
+
+### Tambahan dari dokumen VHP Direct API
+
+Dibaca dari [dokumen V1.0.1](vhp-api.md), belum dari respons nyata. Tidak satu pun mengubah aturan di atas.
+
+| Kode | Yang ditemukan di dokumen | Dampak |
+| --- | --- | --- |
+| V1 | Status berupa kode: 3 Tentative, 9 Cancel Reservation, 10 No Show, 11 dan 13 Room Sharer, 12 Add Bill, 99 Deleted. Kode 2, 4, dan 5 juga ada | Konektor memakai aturan yang sama dengan Supabase, dan menyimpan jumlah per status supaya pilihan lain dapat dihitung. Kode 99 tidak dihitung |
+| V2 | Ada `modified-date` tanpa jam. Tanggal pembatalan tidak ada | Pembatalan hanya terlihat pada tarikan ulang |
+| V3 | Zona waktu `creation-date` tidak ditulis | Masih perlu konfirmasi |
+| V4 | `total-revenue` disebut “actual total revenue”, `expected-revenue` disebut “estimated revenue”. Mata uang dan pajak tidak ditulis | Untuk booking yang belum menginap, perlu dipastikan kolom mana yang berarti revenue booked |
+| V11 | `inhouseGuestList` punya `lodging` per tanggal in-house | Dapat menggantikan pembagian rata revenue per malam bila cocok dengan laporan VHP |
+| K2 | `historyOOO` memisahkan OOO dan off-market lewat `ind`, tanpa arti kodenya | Belum dapat mengurangi kapasitas |
 
 ## Kapasitas
 

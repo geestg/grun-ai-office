@@ -1,6 +1,6 @@
 # Permintaan akses data GRÜN AI Office
 
-Status 30 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada akses baru yang diberikan dan belum ada SQL yang dijalankan.
+Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada SQL yang dijalankan. Manager sudah memberi akses integrasi VHP langsung untuk akun Uluwatu dan Collective, tetapi kredensialnya belum diisi di Asus, jadi isinya belum terbukti.
 
 ## Daftar permintaan
 
@@ -13,8 +13,10 @@ Status 30 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 | ☐ | D | Akun dan akses baca Meta Ads | Marketing | Akun yang ditunjuk dan akses baca aktif |
 | ☐ | E | Jam pembuatan booking | Penyedia VHP dan pengelola pipeline | Jawaban tersedia atau tidak, beserta biayanya |
 | ☐ | F | Pengiriman ringkasan ke GPT-6 Luna | Pemilik tiap sumber | Persetujuan tertulis per sumber |
+| ☐ | G1 | Kredensial VHP Direct API | Manager, langsung di terminal Asus | `python3 scripts/vhp.py --cek` berhasil untuk kedua akun |
+| ☐ | G2 | Tarif, batas request, dan arti kolom VHP Direct API | Penyedia VHP | Jawaban tertulis untuk pesan G |
 
-**Urutan:** kirim A1, B, dan C lebih dulu. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
+**Urutan:** isi G1 dan kirim G2, A1, B, dan C lebih dulu. A1 dan A2 tetap diperlukan: VHP Direct API belum terbukti dapat menggantikan view mana pun. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 
 **Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat.
 
@@ -67,6 +69,19 @@ Status 30 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 > Kami meminta persetujuan terpisah untuk mengirim ringkasan **[nama sumber]** ke model GPT-6 Luna milik OpenAI, supaya manager dapat bertanya dengan bahasa bebas. Yang dikirim ialah pertanyaan manager dan ringkasan hasil dari sumber ini. **[Untuk Sales CRM: nama klien dapat ikut terkirim.]**
 >
 > Mohon balas “setuju” atau “tidak” untuk sumber ini. Tanpa persetujuan, laporan PDF dan HTML tetap dapat dibuat, dan data sumber ini tidak dikirim.
+
+### G. Penyedia VHP, untuk Direct API
+
+> Kami memakai VHP Integration API V1.0.1 untuk akun GRÜN Uluwatu dan GRÜN Collective. Mohon jawab:
+>
+> 1. Berapa tarif per request dan batas request per menit atau per hari untuk endpoint laporan?
+> 2. Apakah kedua server yang diberikan berisi data produksi atau staging?
+> 3. Properti apa saja yang termasuk di akun Collective, dan kolom apa yang membedakannya?
+> 4. `fromDate` dan `toDate` pada `rsvList` menyaring tanggal pembuatan, kedatangan, atau inap?
+> 5. Apa mata uang `total-revenue`, `expected-revenue`, dan `lodging`? Apakah termasuk pajak, service, dan sarapan?
+> 6. Zona waktu apa yang dipakai `creation-date` dan `sessionExpiredAt`?
+> 7. Dapatkah jam pembuatan reservasi dan tanggal pembatalan ditambahkan?
+> 8. Path mana yang resmi untuk kamar tidak beroperasi, `historyOOO` atau `oooList`, dan apa arti kode `ind`?
 
 ## Rincian teknis
 
@@ -131,7 +146,7 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 ### E. Jam pembuatan booking
 
 - **Membuka:** Live Now, Hour by Hour, dan Strength of the Day. Sisi chat sudah tercakup oleh view WhatsApp di bagian A.
-- **Alasan:** jam booking tidak ada di `all_reservation_list`, `vhp_reservation_mirror`, maupun API VHP yang sudah diperiksa.
+- **Alasan:** jam booking tidak ada di `all_reservation_list`, `vhp_reservation_mirror`, maupun dokumen VHP Direct API. Pilot G1 akan memastikan apakah kolomnya datang di respons nyata.
 - **Pilihan utama:** VHP mengirim jam pembuatan dan pipeline memuatnya setiap jam, sehingga riwayatnya bisa ikut terisi.
 - **Pilihan kedua:** pipeline menyimpan total hari berjalan setiap jam. Riwayat baru terkumpul sejak diaktifkan.
 - **Kolom:** `property`, `business_date`, `hour`, `bookings`, `room_nights`, `revenue_booked_idr`, dan `last_loaded_at`, untuk hari ini dan 56 hari sebelumnya. Rancangannya, `ai_office_sales_hourly_v1`, masih berupa komentar.
@@ -143,6 +158,13 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 - **Sumber yang dapat disetujui sekarang:** `vhp`, `linkedin`, `google-hotels`, `company-drive`, dan `sales-crm`. WhatsApp, Google Analytics, iklan, dan Guest Happiness ditambahkan saat pembacanya dibuat. Data tamu menunggu keputusan E di Issue #10.
 - **Pemasangan:** nama sumber yang disetujui ditulis di `GRUN_LUNA_APPROVED_SOURCES`, dan API key OpenAI disimpan di berkas yang sama di Asus, `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Berkas ini belum ada.
 - **Verifikasi:** sumber yang tidak disetujui tidak pernah masuk ke permintaan model.
+
+### G. VHP Direct API
+
+- **Membuka, bila pilot membuktikannya:** Pick Up dan Channels di luar tanggal pilot, On the Books, Room Production, dan kamar tidak beroperasi.
+- **Belum terbuka:** jam booking, tanggal pembatalan, mata uang, dan identitas properti tidak ada di dokumen.
+- **Kolom, endpoint, dan perintahnya:** [kontrak VHP Direct API](vhp-api.md). Voucher, transaksi outlet, dan general ledger tidak ada di kode sampai pemilik datanya menyetujui.
+- **Verifikasi:** Uluwatu 22 Desember 2026 cocok dengan snapshot Supabase untuk booking, room nights, revenue, dan kanal, atau selisihnya dapat dijelaskan.
 
 ## Setelah akses diberikan
 

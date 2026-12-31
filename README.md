@@ -124,6 +124,10 @@ Simpan nilai aktual dalam file env privat di Asus, misalnya `~/.config/grun-ai-o
 
 Untuk refresh sesi pilot, jalankan `python3 scripts/supabase-ro-login.py` di terminal Asus. Prompt login menyembunyikan input dan menyimpan pasangan token di profil privat. Atur `GRUN_SUPABASE_RO_PROFILE` ke jalur absolut profil tersebut agar Rust membacanya langsung. Profil ini dapat berjalan bersama fixture ruang lain. Adapter me-refresh sesuai kebutuhan dan mengunci profil selama rotasi dan penyimpanan pasangan token. Gunakan `--supabase-ro-refresh` pada biner Rust dengan profil yang sama untuk menguji rotasi segera. Gunakan satu profil bersama untuk proses uji dan layanan agar keduanya memakai pasangan token terbaru.
 
+### VHP Direct API
+
+Konektor baca-saja untuk akun VHP Uluwatu dan Collective, terpisah dari server dan briefing. Hasilnya hanya agregat harian, dan belum dipakai agen atau laporan sebelum rekonsiliasi dengan Supabase diterima. Kredensial diisi di terminal Asus dengan `python3 scripts/vhp.py --isi`. Perintah, endpoint, dan aturannya ada di [kontrak VHP Direct API](contracts/vhp-api.md).
+
 ### Sales Production v3 di Koordinator
 
 Buka **Reporting Desk** dari menu Tim lalu **Buka Sales Production** untuk melihat blok acuan. Di chat, kirim ke Koordinator `Tampilkan Sales Production lengkap Uluwatu 22 Desember 2026` untuk blok yang sama, atau `Tampilkan Sales Production v3 Canggu minggu lalu` untuk rincian per tanggal. Pilih Uluwatu, Canggu, atau Ubud serta hari ini, kemarin, 7 hari, minggu lalu, bulan lalu, atau 30 hari. Periode 7 dan 30 hari berakhir kemarin. `Tampilkan Sales by Channels Uluwatu` menjawab MoM dan YoY bulan berjalan. Tanggal eksplisit dapat dikirim lewat chat. Batas periode mengikuti Asia/Makassar. Rincian kalender dan sumber ada di [daftar cakupan dan kontrak agregat](contracts/sales-production-scope.md).

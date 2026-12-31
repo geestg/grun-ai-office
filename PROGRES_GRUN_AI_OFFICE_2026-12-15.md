@@ -235,3 +235,30 @@ Bagian ini menggantikan status `:43112`, unit timer, dan daftar “Yang masih ku
 - **Laptop tidur atau WSL mati:** timer tidak dapat berjalan pada jamnya. Jadwal terakhir hari itu disusulkan setelah hidup lagi.
 - **Preview setelah restart WSL:** `:43102` dan `:43112` belum hidup sendiri. Briefing terjadwal tetap berjalan tanpa keduanya.
 - **Dari handoff sebelumnya:** akses data, definisi metrik, `luna.env`, dan integrasi dengan `main` masih menunggu.
+
+## Handoff: VHP Direct API, konektor siap dan menunggu kredensial · 31 Desember 2026, 11.00 WITA
+
+Konektor baca-saja untuk akun VHP Uluwatu dan Collective ada di `backend/src/vhp.rs` dan `backend/src/vhp/`. Endpoint, kolom, dan aturannya ada di [kontrak VHP Direct API](contracts/vhp-api.md). Batas kerjanya tetap: hanya Asus, tanpa DDL, push, merge, restart `:3101`, atau perubahan jadwal briefing.
+
+**Yang belum terjadi:** tidak ada login atau request laporan ke VHP. Username dan password belum diisi di `~/.config/grun-ai-office/vhp.env`; berkas itu baru berisi dua base URL (`0600`). Sertifikat TLS kedua server diperiksa tanpa mengirim kredensial, dan sah.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Audit dokumen | Selesai. Pagination, filter perubahan, mata uang, jam booking, tanggal pembatalan, dan identitas properti tidak ada di dokumen |
+| Input rahasia | `scripts/vhp.py --isi`. Password tidak tampil dan berkas disimpan utuh dengan mode `0600` |
+| Konektor | Sesi terpisah per akun, percobaan terbatas, batas sendiri 24 request per akun per hari, hanya empat endpoint laporan |
+| Pilot dan rekonsiliasi | Perintahnya siap. Belum ada hasil nyata |
+| Penarikan otomatis | Perintah dan unit `grun-vhp-pull` siap, belum dipasang dan belum aktif |
+| Agen dan laporan | Belum disambungkan. Aturannya: sumber resmi tidak diganti sebelum rekonsiliasi diterima |
+
+**Tes, semuanya sintetis:** 142 tes Rust, 88 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. E2E dijalankan sebelum perbaikan terakhir pada keluaran `--pilot`, yang tidak dipakai server atau halaman. Tes server tiruan mencakup sesi yang ditolak dan habis, login salah, gangguan sementara, pembatasan request, respons kosong dan rusak, baris ganda, proses yang dimatikan paksa, dan dua penarikan bersamaan.
+
+**Preview:** `:43112` tetap menjalankan `c949a54`, karena perubahan ini tidak mengubah server atau halaman.
+
+**Langkah berikutnya**
+
+1. Manager menjalankan `python3 scripts/vhp.py --isi` di terminal Asus.
+2. `--cek` untuk kedua akun, lalu `--pilot uluwatu rsvList 2026-12-22` dan `--rekonsiliasi 2026-12-22`.
+3. Pilot endpoint lain dan akun Collective, lalu perbarui kontrak dengan kolom yang benar-benar datang.
+4. Kirim pesan G di [permintaan akses](contracts/data-access-request.md) ke penyedia VHP. Jadwal menunggu jawaban tarif dan batas request.
+5. Sambungkan Revenue & Yield dan Operations setelah rekonsiliasi diterima.
