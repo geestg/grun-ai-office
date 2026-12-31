@@ -4,6 +4,8 @@ import { icon } from './icons.js';
 // Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend;
 // di sini hanya panjang batang grafik yang dihitung.
 const cache = new Map();
+// Jenis dokumen backend dan namanya bagi manajer; juga pilihan di formulir laporan khusus.
+export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'morning-board': 'Morning Board' };
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -40,11 +42,15 @@ export function downloads(card, onNeedCode) {
     button.dataset.focus = format;
     button.addEventListener('click', async () => {
       button.disabled = true;
+      button.ariaBusy = 'true';
+      let mark = 'check';
       try { await download(card.id, format); } catch (error) {
         if (error.code === 401) onNeedCode();
         button.lastChild.textContent = 'Gagal, coba lagi';
-        setTimeout(() => { button.lastChild.textContent = label; }, 2500);
-      } finally { button.disabled = false; }
+        mark = 'download';
+      } finally { button.disabled = false; button.ariaBusy = null; }
+      button.querySelector('svg').outerHTML = icon(mark);
+      setTimeout(() => { button.lastChild.textContent = label; button.querySelector('svg').outerHTML = icon('download'); }, 2000);
     });
     return button;
   });
@@ -59,9 +65,19 @@ export function dataDate(period) {
   const same = from[2] === to[2] ? (from[1] === to[1] ? 1 : 2) : 3;
   return `${from.slice(0, same).join(' ')}–${end}`;
 }
-// Satu bentuk status di semua tempat: titik, Lengkap atau Parsial, lalu tanggal datanya.
-export const statusLabel = ({ status, period, synthetic }) => el('span', { className: `data-status ${status === 'lengkap' ? 'complete' : 'partial'}`,
-  textContent: [status === 'lengkap' ? 'Lengkap' : 'Parsial', dataDate(period) ? `data ${dataDate(period)}` : 'tanggal data belum tersedia', synthetic && 'data contoh'].filter(Boolean).join(' · ') });
+// Satu bentuk status di semua tempat: titik, Lengkap atau Parsial, lalu tanggal datanya atau banyaknya data yang kurang.
+const dot = (status, parts) => el('span', { className: `data-status ${status === 'lengkap' ? 'complete' : 'partial'}`,
+  textContent: [status === 'lengkap' ? 'Lengkap' : 'Parsial', ...parts].filter(Boolean).join(' · ') });
+export const statusLabel = ({ status, period, synthetic }) => dot(status, [dataDate(period) ? `data ${dataDate(period)}` : 'tanggal data belum tersedia', synthetic && 'data contoh']);
+export const coverageLabel = ({ status, missing, synthetic }) => dot(status, [missing > 0 && `${missing} bagian belum tersedia`, synthetic && 'data contoh']);
+// "22–28 Desember 2026" menjadi "22–28 Des" di daftar sempit; tahun lain tetap disebut.
+const year = () => new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Makassar', year: 'numeric' });
+export const shortDate = (period) => dataDate(period).replace(/\p{L}{4,}/gu, (month) => month.slice(0, 3)).replace(` ${year()}`, '');
+export const briefLabel = (entry) => {
+  const label = dot(entry.status, [shortDate(entry.period)]);
+  label.title = statusLabel(entry).textContent;
+  return label;
+};
 
 const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
 const numbers = (text) => (text.replace(new RegExp(`\\b\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g'), '').match(/\d[\d.]*(?:,\d+)?/g) || []).map((found) => found.replace(/\.$/, ''));
@@ -87,11 +103,11 @@ export function meaningful(findings, kpis) {
   }).join(' ')).filter(Boolean);
 }
 
-function chart(section) {
+export function chart(section, limit = 15) {
   const { chart: spec, rows, values } = section;
   const top = Math.max(...values.map((value) => value ?? 0), 0);
   const size = (value) => (top ? Math.max(value / top, value > 0 ? 0.01 : 0) : 0);
-  const items = rows.map((cells, at) => ({ name: cells[0] ?? '', shown: cells[spec.column] ?? 'belum tersedia', value: values[at] })).slice(0, spec.time ? undefined : 15);
+  const items = rows.map((cells, at) => ({ name: cells[0] ?? '', shown: cells[spec.column] ?? 'belum tersedia', value: values[at] })).slice(0, spec.time ? undefined : limit);
   const plot = el('div', { className: spec.time ? 'plot time' : 'plot' }, ...items.map(({ name, shown, value }, at) => {
     const bar = el('i');
     const item = el('div', { className: value === null ? 'empty' : '' });
@@ -103,7 +119,7 @@ function chart(section) {
     item.append(bar, el('small', { textContent: (items.length - 1 - at) % every ? '' : `${Number(name.slice(8, 10))}/${Number(name.slice(5, 7))}` }));
     return item;
   }));
-  return el('figure', {}, el('figcaption', { textContent: spec.title }), plot);
+  return el('figure', {}, el('figcaption', { textContent: items.length < rows.length ? `${spec.title} · ${items.length} dari ${rows.length}` : spec.title }), plot);
 }
 
 function table({ head, numeric, rows, total }) {
@@ -120,11 +136,16 @@ const chevron = () => el('i', { innerHTML: icon('chevron-down') });
 
 const more = (title, ...children) => el('details', {}, el('summary', {}, title, chevron()), ...children);
 
-const sectionOf = (section) => el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section),
-  section.chart ? more('Tabel', table(section)) : table(section), section.note && el('p', { className: 'note', textContent: section.note }));
-const list = (title, items) => el('div', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
+// Tabel pendek langsung terlihat di bawah grafiknya; yang panjang dibuka bila perlu.
+const SHORT = 8;
+const sectionOf = (section) => {
+  const grid = section.chart ? more('Tabel', table(section)) : table(section);
+  if (section.chart) grid.open = section.rows.length <= SHORT;
+  return el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section), grid, section.note && el('p', { className: 'note', textContent: section.note }));
+};
+const list = (title, items) => el('section', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
 
-// Isi satu laporan di bawah deretan KPI-nya: analisis, rekomendasi, grafik, tabel, celah data, dan sumbernya.
+// Isi satu laporan: grafik dan tabel di kolom utama; analisis, rekomendasi, celah data, dan sumbernya di sampingnya.
 export function body(document) {
   const analysis = meaningful(document.findings, document.kpis);
   const lead = document.sections.find((section) => section.chart) || document.sections[0];
@@ -134,11 +155,9 @@ export function body(document) {
   const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
     document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  return [
-    el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations)),
-    lead && sectionOf(lead),
-    ...rest.map(sectionOf), gaps, sources,
-  ].filter(Boolean);
+  return el('div', { className: 'report-body' },
+    el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations), gaps, sources),
+    el('div', { className: 'evidence' }, ...[lead, ...rest].filter(Boolean).map(sectionOf)));
 }
 
 // Kartu di bawah jawaban Koordinator: laporannya sendiri dibaca di halaman.

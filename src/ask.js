@@ -3,7 +3,7 @@ import { renderMarkdown } from './md.js';
 import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } from './chat.js';
 import { titleOf } from './conversations.js';
-import { el as node, reportCard } from './reports.js';
+import { el as node, KINDS as KIND_OF, reportCard } from './reports.js';
 import { createMorph } from './motion.js';
 
 // Tanya Koordinator: percakapan pendukung di samping laporan, hanya terbuka bila manajer memilihnya.
@@ -16,8 +16,6 @@ const KINDS = [
   ['Prioritas B2B', false, false], ['LinkedIn', false, false], ['Morning Board', false, false],
 ];
 const PERIODS = ['kemarin', '7 hari', 'minggu lalu', 'bulan ini', 'bulan lalu'];
-// Jenis dokumen backend ke pilihan formulir, supaya revisi dimulai dari laporan yang sedang dibaca.
-const KIND_OF = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'morning-board': 'Morning Board' };
 const PROBLEMS = ['INPUT_REQUIRED', 'FAILED', 'CANCELED'];
 const LABELS = {
   SUBMITTED: 'Masuk antrean', WORKING: 'Dikerjakan', COMPLETED: 'Selesai',
@@ -352,7 +350,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     onToggle(false);
     // Laporannya bisa sudah digambar ulang selama percakapan; tombol yang sama di laporan itu menggantikannya.
     const seen = (node) => node?.isConnected && node.offsetWidth > 0 && node;
-    const back = seen(origin) || (origin?.dataset?.focus && seen(document.querySelector(`#desk-latest [data-focus="${origin.dataset.focus}"]`))) || seen($('ask-open'));
+    const back = seen(origin) || (origin?.dataset?.focus && seen(document.querySelector(`:is(#reader, #desk-latest) [data-focus="${origin.dataset.focus}"]`))) || seen($('ask-open'));
     morph.close(back, { instant });
     if (back && !instant) back.focus({ preventScroll: true });
     origin = null;

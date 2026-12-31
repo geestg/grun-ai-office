@@ -4,27 +4,31 @@
 <body>
  <header id="topbar">
   <div class="brand">Grün AI Office</div>
-  <nav aria-label="Navigasi kantor"><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="report"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden><div class="glass"></div><div id="more-agents" class="glass-body"></div></div></div></nav>
+  <nav aria-label="Navigasi kantor"><span id="nav-pill" aria-hidden="true" hidden></span><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="report"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden><div class="glass"></div><div id="more-agents" class="glass-body"></div></div></div></nav>
   <div class="notice-wrap"><button id="notice-button" type="button" aria-label="Notifikasi" aria-expanded="false" aria-controls="notice-menu"><i data-icon="bell"></i><span id="notice-count" aria-hidden="true" hidden></span></button>
    <section id="notice-menu" aria-label="Notifikasi" hidden><div class="glass"></div><div class="glass-body"><header><h2>Notifikasi</h2><button id="notice-read" class="link" type="button" hidden>Tandai semua dibaca</button></header><p id="notice-status" role="status"></p><div id="notice-list"></div></div></section></div>
  </header>
  <div id="toasts" role="status" aria-label="Notifikasi baru"></div>
  <section id="workspace" class="desk" aria-label="Halaman Koordinator" tabindex="-1" hidden><div class="desk-flow">
   <header class="desk-head">
-   <div><h1>Koordinator</h1><p id="desk-status"></p><p id="board-status" role="status"></p></div>
-   <div class="desk-actions"><button id="board-update" class="retry" type="button">Periksa data terbaru</button><button id="ask-open" class="retry primary" type="button" aria-expanded="false" aria-controls="ask">Tanya Koordinator</button></div>
+   <div><h1><span class="sr">Koordinator, </span><span id="desk-date"></span></h1><p id="desk-status"></p><p id="board-status" role="status"></p></div>
+   <div class="desk-actions"><button id="board-update" class="retry" type="button"><i data-icon="refresh"></i>Periksa data terbaru</button><button id="ask-open" class="retry primary" type="button" aria-expanded="false" aria-controls="ask">Tanya Koordinator</button></div>
   </header>
-  <button id="desk-fresh" class="retry" type="button" hidden>Tampilkan laporan baru</button>
-  <div class="desk-home">
-   <div id="desk-main" class="desk-main">
-    <section id="desk-linked" class="sheet" aria-label="Laporan dari tautan" data-scope="tautan" hidden></section>
-    <section id="desk-latest" class="sheet" aria-labelledby="latest-title"><h2 id="latest-title">Laporan terbaru</h2><div></div></section>
-    <section id="desk-agents" class="fold"><h2><button class="fold-head" type="button" aria-expanded="false" aria-controls="agents-body"><span>Hasil agen</span><span class="count"></span><i data-icon="chevron-down"></i></button></h2><div id="agents-body" class="fold-body" hidden></div></section>
-    <section id="desk-past" class="fold"><h2><button class="fold-head" type="button" aria-expanded="false" aria-controls="past-body"><span>Arsip laporan</span><span class="count"></span><i data-icon="chevron-down"></i></button></h2><div id="past-body" class="fold-body" hidden></div></section>
-   </div>
-   <section id="board" class="board" aria-labelledby="board-title"><h2 id="board-title">Morning Board</h2><div id="board-report" hidden></div></section>
+  <div id="desk-main" class="desk-main">
+   <section id="desk-latest" class="sheet" aria-labelledby="latest-title" data-scope="terbaru"><h2 id="latest-title">Laporan terbaru</h2><div></div></section>
+   <section id="desk-agents" class="sheet list" aria-labelledby="agents-title"><h2 id="agents-title">Hasil agen <span class="count"></span></h2><ul class="rows"></ul></section>
+   <section id="desk-past" class="sheet list" aria-labelledby="past-title"><header><h2 id="past-title">Arsip laporan <span class="count"></span></h2><button id="past-open" class="link" type="button" aria-haspopup="dialog" hidden><i data-icon="search"></i>Cari arsip</button></header><ul class="rows"></ul></section>
   </div>
+  <section id="board" class="board" aria-labelledby="board-title"><h2 id="board-title">Morning Board</h2><div id="board-report" hidden></div></section>
  </div></section>
+ <aside id="reader" class="reader" role="dialog" aria-labelledby="reader-title" tabindex="-1" hidden><div class="glass"></div><div class="glass-body">
+  <header class="reader-head">
+   <div class="reader-bar"><button id="reader-back" class="link" type="button" hidden><i data-icon="back"></i><span></span></button><h2 id="reader-title" data-share="judul"></h2><div id="reader-actions" class="report-actions" data-part></div><button id="reader-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup panel"></button></div>
+   <div id="reader-meta" class="reader-meta"></div>
+   <button id="desk-fresh" class="retry" type="button" hidden>Tampilkan laporan baru</button>
+  </header>
+  <div class="reader-scroll" role="region" aria-labelledby="reader-title" tabindex="0"><div class="reader-flow"></div></div>
+ </div></aside>
  <aside id="ask" class="ask" aria-label="Tanya Koordinator" tabindex="-1" hidden><div class="glass"></div><div class="glass-body">
   <div class="panel-head"><strong class="who">Tanya Koordinator</strong><button id="btn-export" class="icon-btn" type="button" data-icon="download" title="Unduh percakapan" aria-label="Unduh percakapan"></button><button id="ask-close" class="icon-btn" type="button" data-icon="close" title="Tutup percakapan" aria-label="Tutup percakapan"></button></div>
   <nav class="views" aria-label="Percakapan"><button id="btn-reset" type="button">Percakapan baru</button><button id="ask-talks" type="button" aria-expanded="false" aria-controls="ask-history">Riwayat</button><button id="ask-custom" type="button" aria-expanded="false" aria-controls="ask-report">Laporan khusus</button></nav>

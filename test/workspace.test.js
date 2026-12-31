@@ -3,10 +3,11 @@ import test from 'node:test';
 import { createArchive } from '../src/conversations.js';
 import { createSeen, toPop } from '../src/notifications.js';
 import { adopt, requestText } from '../src/ask.js';
-import { arrange, groupsOf, moves, news } from '../src/desk.js';
-import { measure, spell } from '../src/motion.js';
+import { arrange, moves, news } from '../src/desk.js';
+import { filterOf, groupsOf, kindsOf, pageOf, witaDay } from '../src/archive.js';
+import { measure, reels } from '../src/motion.js';
 import { briefs, dataDate, meaningful } from '../src/reports.js';
-import { leads } from '../src/briefing.js';
+import { leads, ranked } from '../src/briefing.js';
 import { streamChat } from '../src/chat.js';
 import { startOffice } from './support/office.js';
 
@@ -86,14 +87,39 @@ test('Popup hanya sekali per kejadian, yang terpenting dulu, tanpa mengulang bal
   assert.deepEqual(toPop([...all, notice('sumber-gagal:2', 'tinggi')], seen.read()).map(({ id }) => id), ['sumber-gagal:2']);
 });
 
-test('Arsip: lima versi per tanggal WITA, dan setiap versi dapat ditampilkan', () => {
-  // 16.30 UTC sudah tanggal berikutnya di WITA.
-  const entries = [...Array.from({ length: 7 }, (_, at) => ({ id: `b${at}`, created_at: `2026-12-29T16:3${7 - at}:00Z` })), { id: 'a', created_at: '2026-12-29T15:00:00Z' }];
-  const [today, before] = groupsOf(entries);
-  assert.deepEqual([today.day, today.total, today.rows.map(({ id }) => id)], ['30 Desember 2026', 7, ['b0', 'b1', 'b2', 'b3', 'b4']]);
-  assert.deepEqual([before.day, before.total, before.rows.length], ['29 Desember 2026', 1, 1]);
-  assert.deepEqual(groupsOf(entries, new Set(['30 Desember 2026'])).flatMap(({ rows }) => rows), entries);
+test('Arsip: kelompok menurut jenis, properti, dan periode memuat setiap versi sekali, lima entri per halaman', () => {
+  const entry = (id, kind, period, property = 'GRÜN Uluwatu') => ({ id, kind, property, period, created_at: '2026-12-29T15:00:00Z' });
+  const entries = [...Array.from({ length: 7 }, (_, at) => entry(`p${at}`, 'pick-up', '22 Desember 2026')), entry('q', 'pick-up', '21 Desember 2026'), entry('r', 'pick-up', '22 Desember 2026', 'GRÜN Canggu'), entry('s', 'prices', '22 Desember 2026')];
+  const groups = groupsOf(entries);
+  assert.deepEqual(groups.map(({ versions }) => versions.length), [7, 1, 1, 1]);
+  assert.deepEqual(groups.flatMap(({ versions }) => versions), entries, 'tidak ada versi yang hilang atau berulang');
+  assert.deepEqual(kindsOf(entries).map(({ kind, properties, total }) => [kind, properties.length, total]), [['pick-up', 2, 9], ['prices', 1, 1]]);
+  const pages = [0, 1].map((page) => pageOf(groups[0].versions, page));
+  assert.deepEqual(pages.map(({ rows, start, end, total }) => [rows.length, start, end, total]), [[5, 1, 5, 7], [2, 6, 7, 7]]);
+  assert.deepEqual(pages.flatMap(({ rows }) => rows), groups[0].versions);
+  // Halaman yang sudah tidak ada, misalnya setelah disaring, jatuh ke halaman terakhir.
+  assert.deepEqual([pageOf(groups, 9).page, pageOf([], 3)], [0, { rows: [], page: 0, pages: 1, start: 0, end: 0, total: 0 }]);
   assert.deepEqual(groupsOf([]), []);
+});
+
+test('Arsip: pencarian, jenis, dan rentang tanggal terbit WITA', () => {
+  const entry = (id, kind, created_at, more = {}) => ({ id, kind, property: 'GRÜN Uluwatu', period: '22 Desember 2026', created_at, title: '', source: '', finding: null, ...more });
+  // 16.30 UTC sudah tanggal berikutnya di WITA.
+  const entries = [entry('a', 'pick-up', '2026-12-30T16:30:00Z'), entry('b', 'prices', '2026-12-30T15:00:00Z', { source: 'Google Hotels' }), entry('c', 'pick-up', '2026-12-29T03:00:00Z', { property: 'GRÜN Canggu', finding: 'Direct membawa 11 malam.' })];
+  assert.equal(witaDay(entries[0].created_at), '2026-12-31');
+  const ids = (filter) => filterOf(entries, filter).map(({ id }) => id).join('');
+  assert.equal(ids({}), 'abc');
+  assert.deepEqual([ids({ query: 'grun canggu' }), ids({ query: ' HOTELS  uluwatu ' }), ids({ query: 'direct 11' }), ids({ query: 'ubud' })], ['c', 'b', 'c', '']);
+  assert.deepEqual([ids({ kind: 'pick-up' }), ids({ from: '2026-12-31' }), ids({ to: '2026-12-30' }), ids({ from: '2026-12-30', to: '2026-12-30' }), ids({ kind: 'pick-up', to: '2026-12-30', query: 'canggu' })], ['ac', 'a', 'bc', 'b', 'c']);
+});
+
+test('Morning Board menampilkan paling banyak tiga prioritas', () => {
+  const item = (topic, weight) => ({ topic, weight });
+  const topics = (...items) => ranked(items).map(({ topic }) => topic).join();
+  assert.equal(topics(item('a', 5), item('b', 4), item('c', 3), item('d', 2)), 'a,b,c');
+  assert.equal(topics(item('a', 5), item('b', 0)), 'a', 'yang bukan prioritas tidak mengisi tempat kosong');
+  assert.equal(topics(item('a', 0), item('b', 0)), 'a,b');
+  assert.equal(topics(), '');
 });
 
 test('Angka hanya bergerak bila metrik, properti, periode, dan satuannya sama', () => {
@@ -103,8 +129,23 @@ test('Angka hanya bergerak bila metrik, properti, periode, dan satuannya sama', 
   assert.deepEqual([...moves(before, entry(after))], [['Room nights', '31'], ['Revenue booked', 'Rp120.840.255']], 'nilai sama, satuan lain, dan metrik lain diam');
   for (const scope of [{ property: 'GRÜN Canggu' }, { period: '23 Desember 2026' }, { synthetic: true }]) assert.equal(moves(before, entry(after, scope)).size, 0, JSON.stringify(scope));
   assert.deepEqual([moves(null, before).size, moves(before, before).size, moves(before, entry({ Booking: null })).size], [0, 0, 0]);
-  for (const text of ['Rp120.840.255', '31', '1.164', '3,5', '67,4%', '−6%', '0']) assert.equal(spell(measure(text).value, measure(text)), text);
+  for (const text of ['Rp120.840.255', '31', '1.164', '3,5', '67,4%', '−6%', '0']) assert.ok(Number.isFinite(measure(text).value), text);
   for (const text of ['belum tersedia', '12 dari 30', '', null]) assert.equal(measure(text), null);
+});
+
+test('Digit bergulir dari nilai lama ke nilai baru, dan yang sama diam', () => {
+  const show = (before, after) => reels(before, after)?.map(({ char, steps }) => (steps ? `[${steps.join('')}]` : char)).join('');
+  assert.equal(show('31', '34'), '3[1234]');
+  assert.equal(show('34', '31'), '3[1234]', 'turun memakai kolom yang sama ke arah sebaliknya');
+  assert.equal(reels('34', '31')[1].up, false);
+  assert.equal(show('98', '102'), '[1][90][89012]');
+  assert.equal(show('Rp120.840.255', 'Rp120.840.260'), 'Rp120.840.2[56][567890]');
+  assert.deepEqual([reels('31', '31'), reels('31', 'Rp31'), reels('3,5', '31'), reels('belum tersedia', '31')], [null, null, null, null]);
+  for (const [before, after] of [['31', '34'], ['98', '102'], ['102', '98'], ['Rp9.900', 'Rp12.000'], ['67,4%', '61,8%']]) {
+    const columns = reels(before, after);
+    assert.equal(columns.map(({ char }) => char).join(''), after, `${before} ke ${after}`);
+    for (const { char, steps, up } of columns) if (steps) assert.equal(up ? steps.at(-1) : steps[0], char, `${before} ke ${after} berhenti di digit yang benar`);
+  }
 });
 
 test('Angka Morning Board hanya bergerak untuk temuan dengan cakupan yang sama', () => {

@@ -1,24 +1,32 @@
-import { animate } from 'motion';
+import { animate, frame } from 'motion';
 import Lenis from 'lenis';
 
-// Gerak antarmuka: buka-tutup di tempat, panel, permukaan kaca yang mengembang dari tombolnya, dan angka.
-// Teks tidak pernah diskalakan. Dengan prefers-reduced-motion semuanya langsung ke keadaan akhir.
+// Gerak antarmuka: kartu yang menjadi panel, kaca yang mengembang dari tombolnya, digit yang bergulir, batang grafik,
+// dan perpindahan dari kantor ke halaman Koordinator. Gerak hanya menjelaskan kejadian yang benar-benar terjadi.
+// Dengan prefers-reduced-motion semuanya langsung ke keadaan akhir.
+const SPRING = { type: 'spring', visualDuration: 0.4, bounce: 0.14 };
+const BACK = { duration: 0.32, ease: [0.32, 0.08, 0.1, 1] }; // tanpa ekor pegas, jadi kartu asal tampil tepat saat panelnya tiba
 const EASE = [0.22, 1, 0.36, 1];
-const OPEN = 0.3;
-const CLOSE = 0.2;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Satu gerak per elemen. Gerak baru menghentikan yang lama, jadi buka-tutup cepat tidak menumpuk animasi.
 const running = new WeakMap();
+// Nilai awal selalu dibaca dari elemennya. Tanpa itu Motion memakai nilai terakhir yang diingatnya, yang sudah usang
+// setelah gaya sebarisnya dibersihkan.
+// Opasitas harus angka: Motion tidak menganimasikan teks ke angka.
+const NEUTRAL = { transform: 'none' };
+const startOf = (node, name) => (name === 'opacity' ? Number(node.style.opacity || 1) : node.style[name] || NEUTRAL[name] || getComputedStyle(node)[name]);
 function play(node, keyframes, options, done) {
   halt(node);
-  const controls = animate(node, keyframes, { ease: EASE, ...options });
+  const frames = Object.fromEntries(Object.entries(keyframes).map(([name, to]) => [name, Array.isArray(to) ? to : [startOf(node, name), to]]));
+  const controls = animate(node, frames, { ease: EASE, ...options });
   running.set(node, controls);
-  controls.then(() => {
+  // Motion masih menulis gaya terakhirnya sesudah selesai. Pembersihan menunggu tulisan itu, dalam bingkai yang sama.
+  controls.then(() => frame.postRender(() => {
     if (running.get(node) !== controls) return;
     running.delete(node);
     done?.();
-  });
+  }));
 }
 function halt(node) {
   const controls = running.get(node);
@@ -29,45 +37,30 @@ function clear(node, ...names) {
   for (const name of names) node.style.removeProperty(name);
 }
 
-// ---------- buka dan tutup di tempat ----------
-function resize(node, from, show, done) {
-  const dim = from ? Number(getComputedStyle(node).opacity) : 0;
-  halt(node);
-  node.hidden = false;
-  node.inert = !show;
-  clear(node, 'height', 'overflow', 'opacity');
-  const settle = () => { clear(node, 'height', 'overflow', 'opacity'); node.hidden = !show; done?.(); };
-  if (calm() || !node.getClientRects().length) { settle(); return; }
-  // Laporan panjang tidak menggulung sampai ujungnya: yang di luar layar langsung berada di tempatnya.
-  const to = show ? Math.min(node.offsetHeight, from + innerHeight) : 0;
-  node.style.overflow = 'clip';
-  play(node, { height: [`${Math.min(from, to + innerHeight)}px`, `${to}px`], opacity: [dim, show ? 1 : 0] }, { duration: show ? OPEN : CLOSE }, settle);
+// ---------- kedatangan ----------
+// Bagian yang muncul berurutan, sekali per kedatangan. Jeda totalnya dibatasi, jadi daftar panjang tidak menunggu.
+export function stagger(nodes, { delay = 0, by = 0.045, y = 14, x = 0 } = {}) {
+  if (calm()) return;
+  nodes.forEach((node, at) => play(node, { opacity: [0, 1], transform: [`translate(${x}px, ${y}px)`, 'translate(0px, 0px)'] },
+    { ...SPRING, delay: delay + Math.min(at * by, 0.4), opacity: { duration: 0.28, delay: delay + Math.min(at * by, 0.4), ease: 'linear' } }, () => clear(node, 'transform', 'opacity')));
 }
-const heightOf = (node) => (node.hidden ? 0 : node.getBoundingClientRect().height);
-export const expand = (node, done) => resize(node, heightOf(node), true, done);
-export const collapse = (node, done) => resize(node, heightOf(node), false, done);
-// Isi berganti, tingginya mengikuti.
-export function swap(node, change) {
-  const from = heightOf(node);
-  change();
-  resize(node, from, true);
-}
-export function shut(node) {
-  halt(node);
-  clear(node, 'height', 'overflow', 'opacity');
-  node.hidden = true;
-}
-// Hasil agen yang baru datang.
+// Baris hasil agen yang baru datang membuka tempatnya sendiri.
 export function appear(node) {
   if (calm()) return;
   const to = node.offsetHeight;
   node.style.overflow = 'clip';
-  play(node, { height: ['0px', `${to}px`], opacity: [0, 1] }, { duration: OPEN }, () => clear(node, 'height', 'overflow', 'opacity'));
+  play(node, { height: ['0px', `${to}px`], opacity: [0, 1] }, { duration: 0.36 }, () => clear(node, 'height', 'overflow', 'opacity'));
 }
-
-// Status yang berubah pada laporan yang sama memudar masuk.
+// Sorotan sementara untuk hasil yang baru diterima. Warnanya juga tampil tanpa gerak.
+const GLOW_MS = 3200;
+export function glow(node) {
+  node.classList.remove('fresh');
+  void node.offsetWidth;
+  node.classList.add('fresh');
+  setTimeout(() => node.classList.remove('fresh'), GLOW_MS);
+}
 export function fade(node) {
-  if (!calm()) play(node, { opacity: [0, 1] }, { duration: OPEN }, () => clear(node, 'opacity'));
+  if (!calm()) play(node, { opacity: [0, 1] }, { duration: 0.3 }, () => clear(node, 'opacity'));
 }
 
 // ---------- panel di samping kantor ----------
@@ -77,79 +70,157 @@ export function slide(panel, show) {
   panel.hidden = false;
   const settle = () => { clear(panel, 'transform', 'opacity'); panel.hidden = !show; };
   if (calm()) { halt(panel); settle(); return; }
-  const away = matchMedia('(max-width: 760px)').matches ? 'translate(0px, 16px)' : 'translate(16px, 0px)';
+  const away = matchMedia('(max-width: 760px)').matches ? 'translate(0px, 24px)' : 'translate(32px, 0px)';
   if (show && !running.has(panel)) Object.assign(panel.style, { transform: away, opacity: '0' });
-  play(panel, { transform: show ? 'translate(0px, 0px)' : away, opacity: show ? 1 : 0 }, { duration: show ? OPEN : CLOSE }, settle);
+  play(panel, { transform: show ? 'translate(0px, 0px)' : away, opacity: show ? 1 : 0 }, show ? { ...SPRING, opacity: { duration: 0.2 } } : { duration: 0.2 }, settle);
 }
-// Kolom laporan bergeser ke tempat barunya tanpa menyusun ulang teksnya.
-export function glide(node, change) {
-  halt(node);
-  clear(node, 'transform');
-  const before = node.getBoundingClientRect().left;
+// Kolom dan panel bergeser ke tempat barunya tanpa menyusun ulang teksnya.
+export function glide(nodes, change) {
+  for (const node of nodes) { halt(node); clear(node, 'transform'); }
+  const before = nodes.map((node) => node.getBoundingClientRect().left);
   change();
-  const by = Math.round(before - node.getBoundingClientRect().left);
-  if (!by || !node.offsetWidth || calm()) return;
-  play(node, { transform: [`translateX(${by}px)`, 'translateX(0px)'] }, { duration: OPEN }, () => clear(node, 'transform'));
+  nodes.forEach((node, at) => {
+    const by = Math.round(before[at] - node.getBoundingClientRect().left);
+    if (!by || !node.offsetWidth || calm()) return;
+    play(node, { transform: [`translateX(${by}px)`, 'translateX(0px)'] }, SPRING, () => clear(node, 'transform'));
+  });
 }
 
-// ---------- kaca yang mengembang dari tombol pemicu ----------
-// Panel berisi .glass (permukaannya) dan .glass-body (isinya). Yang berubah ukuran hanya permukaan dan
-// potongan isinya; teks tetap pada ukuran dan tempat akhirnya.
-export function createMorph(panel) {
+// ---------- kantor ke halaman Koordinator ----------
+// Kamera seolah masuk ke meja Koordinator: kantor membesar dari titik itu sambil memudar, lalu halamannya tampil.
+export function travel(stage, page, { to, at, done }) {
+  halt(stage); halt(page);
+  if (at) stage.style.transformOrigin = `${at.x}px ${at.y}px`;
+  const settle = () => { clear(stage, 'transform', 'opacity', 'transform-origin'); clear(page, 'opacity'); done(); };
+  if (calm()) { settle(); return; }
+  if (to === 'page') {
+    if (!stage.style.transform) stage.style.transform = 'scale(1)';
+    play(stage, { transform: 'scale(1.28)', opacity: 0 }, { duration: 0.42, ease: [0.5, 0, 0.2, 1] }, settle);
+    play(page, { opacity: [0, 1] }, { duration: 0.24, delay: 0.14, ease: 'linear' }, () => clear(page, 'opacity'));
+  } else {
+    if (!stage.style.transform) Object.assign(stage.style, { transform: 'scale(1.28)', opacity: '0' });
+    play(page, { opacity: 0 }, { duration: 0.16, ease: 'linear' });
+    play(stage, { transform: 'scale(1)', opacity: 1 }, { duration: 0.46 }, settle);
+  }
+}
+// Penanda halaman aktif di bar atas berpindah dari tombol lama ke tombol baru.
+export function movePill(pill, from, to) {
+  if (calm() || !from?.offsetWidth || !to?.offsetWidth || from === to) return;
+  const box = (node) => ({ left: `${node.offsetLeft}px`, width: `${node.offsetWidth}px` });
+  if (!running.has(pill)) Object.assign(pill.style, box(from));
+  Object.assign(pill.style, { top: `${to.offsetTop}px`, height: `${to.offsetHeight}px` });
+  pill.hidden = false;
+  play(pill, box(to), SPRING, () => { pill.hidden = true; clear(pill, 'left', 'width'); });
+}
+
+// ---------- kaca yang mengembang ----------
+// Panel berisi .glass (permukaannya) dan .glass-body (isinya). Permukaan dan potongan isinya tumbuh dari kotak asal.
+// `share` memasangkan elemen yang sama di asal dan di panel, misalnya judul dan angka: elemen itu berpindah tempat,
+// tidak menghilang lalu muncul. Bagian panel lainnya menyusul berurutan.
+const boxOf = (node) => { const { left, top, width, height } = node.getBoundingClientRect(); return { left, top, width, height }; };
+const sizeOf = (node) => parseFloat(getComputedStyle(node).fontSize);
+const REST = 'translate(0px, 0px) scale(1)';
+export function createMorph(panel, { share = false } = {}) {
   const glass = panel.querySelector('.glass');
   const body = panel.querySelector('.glass-body');
   let shown = false;
+  let shared = [];
+  let after = null;
+  const radius = () => parseFloat(getComputedStyle(panel).getPropertyValue('--r3')) || 16;
   const settle = () => {
+    halt(body);
     clear(glass, 'left', 'top', 'width', 'height', 'border-radius', 'opacity');
     clear(body, 'clip-path', 'opacity');
+    for (const node of shared) { halt(node); clear(node, 'transform', 'transform-origin'); }
+    shared = [];
+    if (!shown) for (const node of body.querySelectorAll('[data-part]')) { halt(node); clear(node, 'opacity', 'transform'); }
+    const done = after;
+    after = null;
+    done?.();
     panel.hidden = !shown;
   };
   const cut = (box, frame) => `inset(${[box.top, frame.width - box.left - box.width, frame.height - box.top - box.height, box.left].map((n) => `${Math.round(n)}px`).join(' ')} round ${box.radius}px)`;
   const pixels = (box) => ({ left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: `${box.radius}px` });
-  function seed(trigger, frame) {
-    const at = trigger?.getBoundingClientRect();
-    // Tanpa tombol yang terlihat, kacanya tumbuh dari sudut kanan atas panel.
-    if (!at?.width || at.bottom < 0 || at.top > innerHeight) return { left: frame.width - 40, top: 0, width: 40, height: 40, radius: 8 };
-    return { left: at.left - frame.left, top: at.top - frame.top, width: at.width, height: at.height, radius: 8 };
+  function seed(at, frame) {
+    // Tanpa asal yang terlihat, kacanya tumbuh dari sudut kanan atas panel.
+    if (!at?.width || at.top + at.height < 0 || at.top > innerHeight) return { left: frame.width - 40, top: 0, width: 40, height: 40, radius: 8 };
+    return { left: at.left - frame.left, top: at.top - frame.top, width: at.width, height: at.height, radius: Math.min(at.height / 4, radius()) };
+  }
+  const marks = (root) => new Map(root ? [...root.querySelectorAll('[data-share]')].map((node) => [node.dataset.share, { ...boxOf(node), font: sizeOf(node) }]) : []);
+  // Pasangan yang terlihat di kedua sisi, dengan perpindahan dari tempat asalnya.
+  function pairs(from, frame) {
+    return [...body.querySelectorAll('[data-share]')].flatMap((node) => {
+      const [was, now] = [from.get(node.dataset.share), boxOf(node)];
+      if (!was?.width || !now.width || now.top < frame.top - 1 || now.top + now.height > frame.top + frame.height) return [];
+      const scale = was.font / sizeOf(node);
+      return [[node, `translate(${(was.left - now.left).toFixed(1)}px, ${(was.top + was.height / 2 - now.top - (now.height * scale) / 2).toFixed(1)}px) scale(${scale.toFixed(3)})`]];
+    });
   }
   return {
     get shown() { return shown; },
-    // `from` dan `to` adalah tombolnya. `change` mengubah tata letak halaman di antara dua pengukuran.
-    open(trigger, change) {
+    // `change` mengubah tata letak halaman di antara dua pengukuran.
+    open(origin, change, done) {
       if (shown) return;
       shown = true;
       const moving = running.has(glass);
-      const start = trigger?.getBoundingClientRect();
+      const start = origin && boxOf(origin);
+      const from = share && !moving ? marks(origin) : new Map();
       panel.hidden = false;
       panel.inert = false;
       change?.();
+      after = done;
       if (calm()) { halt(glass); halt(body); settle(); return; }
-      const frame = panel.getBoundingClientRect();
-      const full = { left: 0, top: 0, width: frame.width, height: frame.height, radius: 16 };
+      const frame = boxOf(panel);
+      const full = { left: 0, top: 0, width: frame.width, height: frame.height, radius: radius() };
       if (!moving) {
-        const from = seed(start && { getBoundingClientRect: () => start }, frame);
-        Object.assign(glass.style, pixels(from), { opacity: '1' });
-        Object.assign(body.style, { clipPath: cut(from, frame), opacity: '0' });
+        const small = seed(start, frame);
+        const twins = pairs(from, frame);
+        shared = twins.map(([node]) => node);
+        Object.assign(glass.style, pixels(small), { opacity: '1' });
+        Object.assign(body.style, { clipPath: cut(small, frame), opacity: twins.length ? '1' : '0' });
+        for (const [node, offset] of twins) Object.assign(node.style, { transformOrigin: '0 0', transform: offset });
+        const parts = [...body.querySelectorAll('[data-part]')].filter((node) => !shared.some((twin) => node.contains(twin)));
+        stagger(parts, { delay: twins.length ? 0.14 : 0.08, by: share ? 0.05 : 0.018, y: share ? 18 : 8 });
       }
-      play(glass, { ...pixels(full), opacity: 1 }, { duration: OPEN + 0.04 }, settle);
-      play(body, { clipPath: cut(full, frame), opacity: 1 }, { duration: OPEN + 0.04, opacity: { duration: 0.18, delay: 0.08, ease: 'linear' } });
+      for (const node of shared) play(node, { transform: REST }, SPRING);
+      play(glass, { ...pixels(full), opacity: 1 }, SPRING, settle);
+      play(body, { clipPath: cut(full, frame), opacity: 1 }, { ...SPRING, opacity: { duration: 0.16, ease: 'linear' } });
     },
-    close(trigger, { instant = false } = {}) {
+    // `stay`: asalnya kartu yang dikosongkan, dan pemanggil menampilkannya lagi di `done`.
+    close(origin, { instant = false, stay = false, done } = {}) {
       if (!shown) return;
       shown = false;
       panel.inert = true;
+      after = done;
       if (instant || calm()) { halt(glass); halt(body); settle(); return; }
-      const frame = panel.getBoundingClientRect();
-      const to = seed(trigger, frame);
+      const frame = boxOf(panel);
+      const to = seed(origin && boxOf(origin), frame);
+      const full = { left: 0, top: 0, width: frame.width, height: frame.height, radius: radius() };
       if (!glass.style.width) {
-        const full = { left: 0, top: 0, width: frame.width, height: frame.height, radius: 16 };
         Object.assign(glass.style, pixels(full), { opacity: '1' });
         Object.assign(body.style, { clipPath: cut(full, frame), opacity: '1' });
       }
-      play(glass, { ...pixels(to), opacity: 0 }, { duration: CLOSE + 0.04, opacity: { duration: 0.08, delay: CLOSE - 0.04, ease: 'linear' } }, settle);
-      play(body, { clipPath: cut(to, frame), opacity: 0 }, { duration: CLOSE + 0.04, opacity: { duration: 0.1, ease: 'linear' } });
+      const twins = share && !shared.length ? pairs(marks(origin), frame) : [];
+      shared.push(...twins.map(([node]) => node));
+      for (const [node, offset] of twins) {
+        Object.assign(node.style, { transformOrigin: '0 0', transform: REST });
+        play(node, { transform: offset }, BACK);
+      }
+      if (stay) {
+        // Permukaan panel menjadi permukaan kartunya; bagian yang tidak ada di kartu memudar lebih dulu.
+        for (const node of body.querySelectorAll('[data-part]')) if (!shared.some((twin) => node.contains(twin))) play(node, { opacity: 0 }, { duration: 0.14, ease: 'linear' });
+        play(glass, pixels(to), BACK, settle);
+        play(body, { clipPath: cut(to, frame) }, BACK);
+        return;
+      }
+      play(glass, { ...pixels(to), opacity: 0 }, { ...BACK, opacity: { duration: 0.1, delay: 0.2, ease: 'linear' } }, settle);
+      play(body, { clipPath: cut(to, frame), opacity: 0 }, { ...BACK, opacity: { duration: twins.length ? 0.26 : 0.12, ease: 'linear' } });
     },
   };
+}
+// Isi panel berganti di tempat: maju ke rincian datang dari kanan, kembali datang dari kiri.
+export function turn(nodes, forward) {
+  stagger(nodes, { by: 0.035, y: 0, x: forward ? 28 : -28 });
 }
 
 // ---------- angka ----------
@@ -160,26 +231,83 @@ export function measure(text) {
   const [, sign, prefix = '', whole, fraction = '', suffix = ''] = found;
   return { value: Number(`${whole.replaceAll('.', '')}.${fraction || 0}`) * (sign ? -1 : 1), unit: `${prefix}|${suffix}`, prefix, suffix, digits: fraction.length };
 }
-export function spell(value, { prefix, suffix, digits }) {
-  const rounded = Number(Math.abs(value).toFixed(digits));
-  return `${value < 0 && rounded ? '−' : ''}${prefix}${rounded.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits })}${suffix}`;
+// Kolom digit dari nilai lama ke nilai baru, dipasangkan dari kanan. Setiap kolom berisi digit yang dilewatinya:
+// 31 ke 34 menggulirkan 1, 2, 3, 4 pada satuannya dan membiarkan puluhannya diam.
+export function reels(before, after) {
+  const [from, to] = [measure(before), measure(after)];
+  if (!from || !to || from.unit !== to.unit || from.digits !== to.digits || from.value === to.value) return null;
+  const up = to.value > from.value;
+  const old = [...before].filter((c) => /\d/.test(c)).reverse();
+  let place = [...after].filter((c) => /\d/.test(c)).length;
+  return [...after].map((char) => {
+    if (!/\d/.test(char)) return { char };
+    place -= 1;
+    const was = old[place];
+    if (was === undefined) return { char, steps: up ? ['', char] : [char, ''], up };
+    const steps = [was];
+    while (steps.at(-1) !== char) steps.push(String((Number(steps.at(-1)) + (up ? 1 : 9)) % 10));
+    return steps.length > 1 ? { char, steps: up ? steps : steps.reverse(), up } : { char };
+  });
 }
+// Nilai akhirnya langsung terbaca pembaca layar; yang bergulir hanya gambarnya.
 export function tick(node, before, after) {
   halt(node);
   node.textContent = after;
-  const [from, to] = [measure(before), measure(after)];
-  if (!from || !to || from.unit !== to.unit || from.value === to.value || calm()) return;
-  node.textContent = before;
-  const controls = animate(from.value, to.value, {
-    duration: 0.7, ease: EASE,
-    onUpdate: (value) => { if (node.isConnected) node.textContent = spell(value, to); else controls.stop(); },
-  });
+  const columns = reels(before, after);
+  if (!columns) return;
+  node.classList.remove('changed');
+  void node.offsetWidth;
+  node.classList.add('changed');
+  setTimeout(() => node.classList.remove('changed'), 2400);
+  if (calm()) return;
+  const make = (className, text = '') => Object.assign(document.createElement('span'), { className, textContent: text });
+  const roll = make('roll');
+  roll.ariaHidden = 'true';
+  const moving = [];
+  for (const { char, steps, up } of columns) {
+    const cell = make(steps ? 'digit' : '', steps ? '' : char);
+    if (steps) {
+      const reel = make('reel');
+      reel.append(...steps.map((step) => make('', step)));
+      cell.append(reel);
+      const rest = -((steps.length - 1) / steps.length) * 100;
+      moving.push([reel, up ? [0, rest] : [rest, 0], steps.length]);
+    }
+    roll.append(cell);
+  }
+  node.replaceChildren(make('sr', after), roll);
+  // Satuan lebih dulu, lalu digit di kirinya, seperti penghitung mekanis.
+  const all = moving.reverse().map(([reel, [start, end], length], at) => animate(reel, { transform: [`translateY(${start}%)`, `translateY(${end}%)`] },
+    { type: 'spring', visualDuration: 0.62 + length * 0.03, bounce: 0.12, delay: at * 0.05 }));
+  const controls = { stop: () => { for (const one of all) one.stop(); } };
   running.set(node, controls);
-  controls.then(() => { if (running.get(node) === controls) { running.delete(node); node.textContent = after; } });
+  Promise.all(all).then(() => { if (running.get(node) === controls) { running.delete(node); node.textContent = after; } });
 }
 
-// ---------- gulir halaman Koordinator ----------
-// Lenis hanya menghaluskan roda tetikus, dan hanya hidup selama isinya melampaui layar. Sentuhan, keyboard,
+// ---------- grafik ----------
+// Batang tumbuh dari sumbunya saat grafiknya pertama terlihat, lalu nilainya tertulis.
+export function growCharts(root, scope) {
+  const plots = [...root.querySelectorAll('.plot')];
+  if (calm() || !plots.length) return;
+  const grow = (plot) => {
+    const axis = plot.classList.contains('time') ? 'scaleY' : 'scaleX';
+    plot.classList.remove('waiting');
+    [...plot.children].forEach((item, at) => {
+      const delay = 0.16 + Math.min(at * 0.04, 0.44);
+      const bar = item.querySelector('i');
+      const value = item.querySelector('em');
+      play(bar, { transform: [`${axis}(0)`, `${axis}(1)`] }, { type: 'spring', visualDuration: 0.5, bounce: 0.1, delay }, () => clear(bar, 'transform'));
+      if (value) play(value, { opacity: [0, 1] }, { duration: 0.24, delay: delay + 0.2, ease: 'linear' }, () => clear(value, 'opacity'));
+    });
+  };
+  const watch = new IntersectionObserver((found) => {
+    for (const { isIntersecting, target } of found) if (isIntersecting) { watch.unobserve(target); grow(target); }
+  }, { root: scope });
+  for (const plot of plots) { plot.classList.add('waiting'); watch.observe(plot); }
+}
+
+// ---------- gulir ----------
+// Lenis hanya menghaluskan roda tetikus, dan hanya hidup selama isinya melampaui wadahnya. Sentuhan, keyboard,
 // batang gulir, dan tabel memakai gulir bawaan browser. Loop-nya berhenti sendiri saat gulir selesai.
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 export function createScroller(root, content) {

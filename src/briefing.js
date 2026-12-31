@@ -1,8 +1,8 @@
 import { getCode } from './chat.js';
 import { dateLabel } from './report.js';
 import { icon } from './icons.js';
-import { statusLabel } from './reports.js';
-import { tick } from './motion.js';
+import { meaningful, statusLabel } from './reports.js';
+import { glow, tick } from './motion.js';
 
 // Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, papan 3D, dan
 // Morning Board di Ringkasan hanya menampilkan versi itu.
@@ -95,8 +95,16 @@ export function alertOf({ date, official, refresh_failed, source_alert }) {
   return source_alert ? 'Pemuatan VHP berikutnya terlambat.' : '';
 }
 
-// Morning Board: versi terbaru, dengan rincian yang dibuka di tempat.
-export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
+// Tiga prioritas teratas tampil di papan. Sisanya, data yang belum ada, dan sumbernya dibuka di panel.
+const TOP = 3;
+export function ranked(items) {
+  const priorities = items.filter((entry) => entry.weight > 0);
+  return priorities.length ? priorities.slice(0, TOP) : items.slice(0, TOP);
+}
+
+// Morning Board: versi terbaru. Rincian setiap temuan dibuka di panel baca, jadi papannya tidak memanjang.
+export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcome }) {
+  const root = $('board');
   const status = $('board-status');
   const board = $('board-report');
   const update = $('board-update');
@@ -105,111 +113,134 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
 
   const plain = (iso) => shortDate(iso).concat(' ', iso.slice(0, 4));
   const span = (entry) => [...new Set([entry.period_start, entry.period_end])].map(plain).join(' sampai ');
-  const table = ({ head, rows }) => el('table', {},
+  const mark = (node, name) => { node.dataset.share = name; return node; };
+  const table = ({ head, rows }) => el('div', { className: 'md-table-scroll', tabIndex: 0 }, el('table', {},
     el('thead', {}, el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent })))),
     el('tbody', {}, ...rows.map(([first, ...cells]) => el('tr', {},
-      el('th', { scope: 'row', textContent: first }), ...cells.map((textContent) => el('td', { textContent }))))));
+      el('th', { scope: 'row', textContent: first }), ...cells.map((textContent) => el('td', { textContent })))))));
 
-  function details(briefing, entry) {
-    const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
-    const range = entry.period_start === entry.period_end
-      ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`;
-    const link = LINKS[entry.topic] && el('button', { type: 'button', className: 'link', textContent: LINKS[entry.topic] });
-    if (link) link.addEventListener('click', () => onLink(entry, briefing));
-    return el('div', { className: 'board-detail' },
-      el('p', { textContent: [entry.finding, entry.action].filter(Boolean).join(' ') }),
-      ...(entry.owner ? [el('p', { textContent: `Pemilik: ${entry.owner}` })] : []),
-      ...(entry.figures.length ? [el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))] : []),
-      ...(entry.table ? [table(entry.table)] : []),
-      el('p', { className: 'note', textContent: [
-        `${entry.property}, data ${entry.basis} ${range}.`,
-        `${entry.source}, ${time}, ${entry.completeness}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}.`,
-        entry.stale_days ? `Data usang ${entry.stale_days} hari.` : '', entry.note,
-      ].filter(Boolean).join(' ') }),
-      ...(link ? [link] : []));
-  }
-
-  // Satu temuan: angka utama, satu konteks, dan rincian yang tertutup. Versi dari build lama belum
-  // punya angka utama, jadi kalimat pendeknya dipakai.
-  function item(briefing, entry, main = false) {
-    const name = el('h3', { textContent: entry.title });
-    const figure = entry.lead && el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit }));
+  // Angka utama dan satu konteks. Versi dari build lama belum punya angka utama, jadi kalimat pendeknya dipakai.
+  const figureOf = (entry) => entry.lead && mark(el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit })), 'utama');
+  function contextOf(entry) {
     // "14 booking · data 22 Des · parsial" memakai bentuk status yang sama dengan laporannya.
     const dated = entry.lead && /^(.*?) · data .+? · (lengkap|parsial)(?:, (.+))?$/.exec(entry.context);
-    const context = el('p', { className: 'context' }, ...(dated
-      ? [`${dated[1]}${dated[3] ? `, ${dated[3]}` : ''}`, statusLabel({ status: dated[2], period: span(entry), synthetic: briefing.synthetic })]
+    return el('p', { className: 'context' }, ...(dated
+      ? [el('span', { textContent: `${dated[1]}${dated[3] ? `, ${dated[3]}` : ''}` }), statusLabel({ status: dated[2], period: span(entry), synthetic: last.synthetic })]
       : [entry.lead ? entry.context : entry.headline]));
-    const more = el('i', { innerHTML: icon('chevron-down') });
-    const summary = main
-      ? el('summary', {}, 'Rincian', more)
-      : el('summary', {}, el('div', {}, name, ...(figure ? [figure] : []), context), more);
-    const card = el('section', { className: main ? 'board-main' : 'board-item' },
-      ...(main ? [name, ...(figure ? [figure] : []), context] : []),
-      el('details', {}, summary, details(briefing, entry)));
-    card.dataset.topic = entry.topic;
-    return card;
   }
 
-  const nameOf = (details) => details.closest('[data-topic]')?.dataset.topic || details.querySelector('summary').textContent;
-  const group = (title, ...children) => (children.length ? [el('h3', { className: 'group-title', textContent: title }), ...children] : []);
-  const more = (title, ...children) => el('details', { className: 'board-more' },
-    el('summary', {}, title, el('i', { innerHTML: icon('chevron-down') })), el('div', { className: 'board-detail' }, ...children));
+  function topicView(topic) {
+    return { key: `papan:${topic}`, name: 'Temuan', draw() {
+      const entry = last.items.find((found) => found.topic === topic);
+      if (!entry) return { title: 'Morning Board', content: [el('p', { textContent: 'Temuan ini tidak ada lagi di briefing terbaru.' })] };
+      const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
+      const range = entry.period_start === entry.period_end
+        ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`;
+      const link = LINKS[entry.topic] && el('button', { type: 'button', className: 'retry primary', textContent: LINKS[entry.topic] });
+      if (link) link.addEventListener('click', () => onLink(entry, last));
+      const part = (title, ...children) => el('section', {}, el('h4', { textContent: title }), ...children);
+      const evidence = [
+        ...(entry.figures.length ? [part('Angka', el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])))] : []),
+        ...(entry.table ? [part('Tabel', table(entry.table))] : [])];
+      const detail = el('div', { className: evidence.length ? 'report-body' : 'report-body single' },
+        el('div', { className: 'reading' },
+          part('Temuan', el('p', { textContent: entry.finding })),
+          ...(entry.action ? [part('Tindakan', el('p', { textContent: [entry.action, entry.owner && `Pemilik: ${entry.owner}.`].filter(Boolean).join(' ') }))] : []),
+          part('Sumber', el('p', { className: 'note', textContent: [
+            `${entry.property}, data ${entry.basis} ${range}.`,
+            `${entry.source}, ${time}, ${entry.completeness}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}.`,
+            entry.stale_days ? `Data usang ${entry.stale_days} hari.` : '', entry.note,
+          ].filter(Boolean).join(' ') }))),
+        ...(evidence.length ? [el('div', { className: 'evidence' }, ...evidence)] : []));
+      detail.dataset.topic = entry.topic;
+      return { title: entry.title, meta: [el('p', { className: 'note', textContent: `${entry.property} · data ${entry.basis}` })], actions: [link], content: [el('div', { className: 'lead' }, ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry)), detail] };
+    } };
+  }
+  const wholeView = { key: 'papan', name: 'Morning Board', draw() {
+    const rows = last.items.map((entry) => {
+      const row = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: entry.title }), el('span', { className: 'finding', textContent: entry.headline, title: entry.headline })));
+      row.insertAdjacentHTML('beforeend', icon('arrow-right'));
+      row.dataset.focus = entry.topic;
+      row.dataset.topic = entry.topic;
+      row.addEventListener('click', () => reader.push(topicView(entry.topic)));
+      return el('li', { className: 'item' }, row);
+    });
+    const part = (title, ...children) => el('section', {}, el('h4', { textContent: title }), ...children);
+    return { title: 'Morning Board', meta: [el('p', { className: 'note', textContent: `Briefing ${dateLabel(last.date)}${last.synthetic ? ' · data contoh' : ''}` })],
+      content: [part('Semua temuan', el('ul', { className: 'rows' }, ...rows)), el('div', { className: 'report-body' },
+        el('div', { className: 'reading' }, part('Sumber dan versi', el('p', { className: 'note', textContent: `${last.source_check} Versi ${last.id}.` }))),
+        el('div', { className: 'evidence' }, ...(last.gaps.length ? [part('Data belum tersedia', el('dl', { className: 'gaps' }, ...last.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])))] : [])))] };
+  } };
 
+  // Nama temuannya adalah tombol; bidang di sekelilingnya ikut dapat ditekan.
+  function item(entry, main) {
+    const open = mark(el('button', { type: 'button', textContent: entry.title }), 'judul');
+    open.dataset.focus = 'temuan';
+    open.setAttribute('aria-haspopup', 'dialog');
+    open.addEventListener('click', () => reader.open(topicView(entry.topic), { from: () => board.querySelector(`[data-topic="${entry.topic}"]`) }));
+    const told = entry.finding && meaningful([entry.finding], entry.figures).join(' '); // tanpa kalimat yang hanya mengulang angkanya
+    const card = el('section', { className: main ? 'board-main' : 'board-item' }, el('h3', {}, open),
+      ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry), ...(told ? [el('p', { className: 'told', textContent: told })] : []), ...(entry.action ? [el('p', { className: 'action', textContent: entry.action, title: entry.action })] : []));
+    card.insertAdjacentHTML('beforeend', icon('arrow-right'));
+    card.dataset.topic = entry.topic;
+    card.dataset.scope = `papan:${entry.topic}`;
+    return card;
+  }
   function fill(briefing) {
-    const [main, ...rest] = briefing.items.filter((entry) => entry.weight > 0);
-    const watched = briefing.items.filter((entry) => entry.weight <= 0);
     const alert = alertOf(briefing);
+    const dated = briefing.synthetic || briefing.date !== witaToday();
+    const all = el('button', { type: 'button', className: 'board-foot' }, `${briefing.items.length} temuan${briefing.gaps.length ? `, ${briefing.gaps.length} data belum tersedia` : ''}`);
+    all.insertAdjacentHTML('beforeend', icon('arrow-right'));
+    all.setAttribute('aria-haspopup', 'dialog');
+    all.addEventListener('click', () => reader.open(wholeView, { from: () => board.querySelector('.board-foot') }));
     board.dataset.id = briefing.id;
+    const top = ranked(briefing.items);
     board.replaceChildren(
-      el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }),
-        ...(briefing.synthetic ? [' · data contoh'] : [])),
+      ...(dated ? [el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }), ...(briefing.synthetic ? [' · data contoh'] : []))] : []),
       ...(alert ? [el('p', { className: 'stale', textContent: alert })] : []),
-      main ? item(briefing, main, true) : el('p', { textContent: briefing.headline }),
-      ...group('Prioritas berikutnya', ...rest.map((entry) => item(briefing, entry))),
-      ...group('Dipantau', ...watched.map((entry) => item(briefing, entry))),
-      el('div', { className: 'board-foot' },
-        ...(briefing.gaps.length ? [more('Data belum tersedia', el('dl', { className: 'gaps' }, ...briefing.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])))] : []),
-        more('Sumber dan versi', el('p', { className: 'note', textContent: `${briefing.source_check} Versi ${briefing.id}.` }))),
-    );
+      ...(top.length ? top.map((entry, at) => item(entry, at === 0)) : [el('p', { textContent: briefing.headline })]), all);
     board.hidden = false;
     status.textContent = '';
   }
 
+  // Tombolnya berputar selama sumber benar-benar diperiksa, lalu menandai selesai.
   update.addEventListener('click', async () => {
     const before = board.dataset.id;
     update.disabled = true;
+    root.ariaBusy = update.ariaBusy = 'true';
     status.textContent = last?.official ? 'Memeriksa briefing resmi…' : 'Memeriksa sumber…';
+    let done = 'refresh';
     try {
       const briefing = await onUpdate(true);
+      done = 'check';
       if (briefing.official) status.textContent = briefing.id === before && !briefing.official.lost_since ? 'Belum ada briefing resmi yang lebih baru.' : '';
-      else if (briefing.refresh_failed) status.textContent = 'Sebagian sumber gagal dibaca. Coba lagi sebentar.';
-      else if (briefing.id === before) status.textContent = 'Belum ada perubahan dari sumber.';
+      else if (briefing.refresh_failed) { status.textContent = 'Sebagian sumber gagal dibaca. Coba lagi sebentar.'; done = 'refresh'; } else if (briefing.id === before) status.textContent = 'Belum ada perubahan dari sumber.';
     } catch (error) {
       if (error.code === 401) onNeedCode();
       else status.textContent = error.message;
     } finally {
       update.disabled = false;
+      root.ariaBusy = update.ariaBusy = null;
+      update.querySelector('i').innerHTML = icon(done);
+      setTimeout(() => { update.querySelector('i').innerHTML = icon('refresh'); }, 1800);
     }
   });
   return {
     show(briefing) {
-      // Rincian yang sedang dibuka manajer tidak tertutup oleh pemeriksaan yang isinya sama.
       const stamp = JSON.stringify(briefing);
       if (stamp === shown) return;
+      const newer = last && last.id !== briefing.id;
+      const old = last;
       shown = stamp;
-      const openOnes = [...board.querySelectorAll('details[open]')].map(nameOf);
-      const focused = board.contains(document.activeElement) && document.activeElement.closest('details');
-      const at = focused && nameOf(focused);
-      hold(() => {
-        fill(briefing);
-        for (const details of board.querySelectorAll('details')) details.open = openOnes.includes(nameOf(details));
-      });
-      for (const [topic, value] of leads(last, briefing)) {
+      last = briefing;
+      hold(() => fill(briefing));
+      if (reader.key.startsWith('papan')) reader.renew(reader.key);
+      for (const [topic, value] of leads(old, briefing)) {
         const figure = board.querySelector(`[data-topic="${topic}"] .figure strong`);
         if (figure) tick(figure, value, figure.textContent);
       }
-      last = briefing;
-      if (at) [...board.querySelectorAll('details')].find((details) => nameOf(details) === at)?.querySelector('summary').focus({ preventScroll: true });
+      if (newer && root.offsetWidth) glow(root);
+      welcome();
     },
     trouble(message) { if (board.hidden) status.textContent = message; },
     reset() { shown = ''; last = null; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },

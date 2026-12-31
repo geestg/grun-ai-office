@@ -13,7 +13,7 @@ import { createArchive } from './conversations.js';
 import { createNotifications } from './notifications.js';
 import { createAsk } from './ask.js';
 import { AGENT_VIEW, ARCHIVE_VIEW, clock, createDesk, PAGE, REPORT_VIEW, TOPIC_AGENT } from './desk.js';
-import { createMorph, glide, slide } from './motion.js';
+import { createMorph, glide, movePill, slide, travel } from './motion.js';
 import { forgetReports } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
@@ -100,6 +100,8 @@ const desk = createDesk({
 });
 const board = createBoard({
   hold: desk.hold,
+  reader: desk.reader,
+  welcome: desk.welcome,
   onNeedCode: needCode,
   onUpdate: (refresh) => briefing.load(refresh),
   onLink: (item, version) => {
@@ -118,7 +120,8 @@ const ask = createAsk({
   onNeedCode: needCode,
   // Kolom laporan tetap selebar semula dan hanya bergeser, jadi teks yang dibaca tidak tersusun ulang.
   onToggle: (shown) => {
-    glide($('desk-main'), () => document.body.classList.toggle('asking', shown));
+    glide([$('desk-main'), $('reader')], () => document.body.classList.toggle('asking', shown));
+    desk.cover();
     $('ask-open').setAttribute('aria-expanded', String(shown));
   },
 });
@@ -183,8 +186,11 @@ for (const division of DIVISIONS) {
 if (OPS) individualAgents.push(OPS);
 addGroup('', individualAgents);
 function mark() {
+  const tabs = [$('home'), $('room')];
+  const before = tabs.find((tab) => tab.getAttribute('aria-current') === 'page');
   $('home').setAttribute('aria-current', open ? 'false' : 'page');
   $('room').setAttribute('aria-current', open === 'page' ? 'page' : 'false');
+  movePill($('nav-pill'), before, tabs.find((tab) => tab.getAttribute('aria-current') === 'page'));
   for (const button of directory.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.key === (open === 'ops' ? OPS.id : selectedId)));
   }
@@ -207,19 +213,35 @@ addEventListener('pointerdown', (e) => { if (!e.target.closest('.more-wrap')) se
 // ---------- slot kanan: satu panel saja (laporan atau briefing Operations) ----------
 function setOpen(kind) {
   if (kind !== 'report') panel.close();
-  if (kind !== 'page') { selectedId = ''; ask.close(true); }
+  if (kind !== 'page') { selectedId = ''; ask.close(true); desk.reader.close({ silent: true, instant: true }); }
+  const [from, to] = [open, kind];
   open = kind;
-  $('workspace').hidden = kind !== 'page';
+  cross(from, to);
   document.body.dataset.panel = kind;
   $('panel').inert = kind !== 'report';
   $('panel').setAttribute('aria-hidden', String(kind !== 'report'));
   slide($('panel'), kind === 'report');
   slide($('ops-panel'), kind === 'ops');
-  stage?.setDrawn(kind !== 'page');
   $('ops-tag').setAttribute('aria-expanded', String(kind === 'ops'));
   if (!kind) stage?.setRing(null);
   mark();
   fitStage();
+}
+// Dari kantor ke halaman Koordinator kamera masuk ke mejanya; kembali dari titik yang sama. Kantor tetap digambar
+// selama perpindahan, dan berhenti digambar setelah tertutup halaman.
+let started = false;
+function cross(from, to) {
+  const page = $('workspace');
+  const settle = () => { page.hidden = open !== 'page'; page.inert = false; document.body.classList.remove('crossing'); stage?.setDrawn(open !== 'page'); };
+  if ((from === 'page') === (to === 'page') || !stage || !started) { settle(); return; }
+  const desk = document.querySelector(`.tag[data-agent="${BRIEFING_AGENT}"]`);
+  const frame = $('stage').getBoundingClientRect();
+  const known = !$('stage').style.transform && desk?.dataset.bodyX;
+  page.hidden = false;
+  page.inert = to !== 'page';
+  document.body.classList.add('crossing');
+  stage.setDrawn(true);
+  travel($('stage'), page, { to: to === 'page' ? 'page' : 'office', at: known && { x: desk.dataset.bodyX - frame.left, y: desk.dataset.bodyY - frame.top }, done: settle });
 }
 // Kanvas tetap satu ukuran; kamera menggeser ruang ke area yang tidak ditempati panel.
 function fitStage() {
@@ -455,6 +477,7 @@ addEventListener('keydown', (e) => {
   if (menu.shown) { setMenu(false); $('chips-more').focus(); return; }
   if (notifications.open) { notifications.close(); $('notice-button').focus(); return; }
   if (ask.shown) { ask.close(); return; }
+  if (desk.reader.shown) { desk.reader.back(); return; }
   if (open && open !== 'page') go(''); // dashboard ditutup lewat navigasi
 });
 
@@ -517,6 +540,7 @@ $('gate-form').addEventListener('submit', async (e) => {
   setOpen('');
   for (const room of ROOMS) loadReport(room);
   applyHash();
+  started = true;
   $('loading').classList.add('gone');
   setTimeout(() => $('loading').remove(), 900);
   desk.load();
