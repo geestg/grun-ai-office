@@ -48,7 +48,7 @@ async function schedule(t) {
   const settings = Object.entries(env).map(([name, value]) => `${name}='${value}'`).join(' ');
   await writeFile(resolve(release, 'grun-ai-office'), `#!/bin/sh
 echo jalan >> '${home}/panggilan'
-[ -e '${home}/macet' ] && sleep 30
+[ -e '${home}/macet' ] && exec sleep 30
 exec env -i TASK_DATA_DIR="$TASK_DATA_DIR" ${settings} '${binary}' "$@"
 `);
   await chmod(resolve(release, 'grun-ai-office'), 0o700);
