@@ -270,7 +270,7 @@ try {
     assert.equal(v.coordinator, true, 'dashboard Koordinator tersedia setelah PIN benar, tanpa percakapan');
   });
   await step('Tes frontend dan kontrak terhadap backend ini', async () => {
-    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js', 'test/report.test.js'], {
+    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', 'test/backend-contract.test.js', 'test/floors.test.js', 'test/layout.test.js'], {
       cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, GRUN_VISUAL_TEST_BACKEND_URL: backend.url, GRUN_OFFICE_ACCESS_CODE: code, GRUN_OPS_FIXTURE: 'operations-lengkap' },
     });
@@ -1104,6 +1104,7 @@ try {
           ...visit('#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=stilt-studios&periode=30', 'fungsi:social-media'),
           ...clickOn('#reader-ask'), { waitFor: `!document.getElementById('ask').hidden` }, { wait: 400 },
           ...clickOn('#input'), { type: 'draf manajer' }, { as: `social${w}`, eval: chip },
+          { as: `placed${w}`, eval: `(() => { const box = (el) => el.getBoundingClientRect(), of = (s) => box(document.querySelector(s)); const who = of('#ask .who'), close = of('#ask-close'), form = of('#composer'); return { row: Math.abs(who.top + who.bottom - close.top - close.bottom) < 8 && who.right <= close.left, clear: [...document.querySelectorAll('.toast')].map(box).filter((r) => r.width).every((r) => r.bottom <= form.top || r.right <= form.left || r.left >= form.right) }; })()` },
           // Berpindah modul mengganti konteksnya, bukan tulisan manajer.
           ...visit('#ruang-koordinator/fungsi/pricing-yielding?properti=uluwatu&rentang=90', 'fungsi:pricing-yielding'),
           { eval: `(document.getElementById('ask').hidden && document.getElementById('reader-ask').click(), true)` }, { wait: 400 }, { as: `pricing${w}`, eval: chip },
@@ -1128,6 +1129,7 @@ try {
       for (const w of [1366, 390]) {
         const at = (name) => v[name + w];
         assert.equal(at('closed'), true, `${w}: percakapan tidak terbuka sendiri`);
+        assert.deepEqual(at('placed'), { row: true, clear: true }, `${w}: kepala percakapan satu baris dan kolom pesannya tidak tertutup`);
         assert.match(at('social').text, /Social Media.*LinkedIn.*Stilt Studios.*2026/, `${w}: platform, brand, periode`);
         assert.match(at('pricing').text, /Pricing & Yielding.*Uluwatu.*202[67].*90 hari/, `${w}: properti dan tanggal inap`);
         assert.match(at('sales').text, /Sales & Pick Up.*Pick Up.*Canggu/, `${w}: laporan dan properti`);

@@ -32,7 +32,7 @@ fn live_now(direct: &Direct, today: NaiveDate) -> Option<Section> {
 }
 
 /// Satu hari penuh terhadap rata-rata kemarinnya dan hari yang sama minggu sebelumnya.
-fn strength(direct: &Direct, property: Property, date: NaiveDate) -> Option<Section> {
+fn strength(direct: &Direct, property: Property, date: NaiveDate) -> Option<(Section, String)> {
     let nights = |date: NaiveDate| direct.produced(property, DateRange::day(date), DateRange::day(date))?.remove(&date).filter(|day| day.complete).map(|day| day.metrics[1]);
     let (before, week) = (date - Days::new(1), date - Days::new(7));
     let (now, first, second) = (nights(date)?, nights(before)?, nights(week)?);
@@ -42,10 +42,13 @@ fn strength(direct: &Direct, property: Property, date: NaiveDate) -> Option<Sect
     }
     let change = (now as f64 / average - 1.0) * 100.0;
     let verdict = if change >= STRONG { "kuat" } else if change < -STRONG { "lemah" } else { "normal" };
-    Some(Section::new("Strength of the Day", Table::new(&[("Hari", Unit::Text), ("Room nights", Unit::Count)], vec![
+    let moved = reports::shown(&json!(change), Unit::Change).unwrap_or_default();
+    let told = format!("Hari {verdict}: room nights {moved} terhadap rata-rata kemarinnya dan hari yang sama minggu lalu.");
+    let section = Section::new("Strength of the Day", Table::new(&[("Hari", Unit::Text), ("Room nights", Unit::Count)], vec![
         vec![json!(day(date)), json!(now)], vec![json!(format!("Kemarinnya, {}", short_day(before, date))), json!(first)], vec![json!(format!("Minggu lalu, {}", short_day(week, date))), json!(second)],
     ])).chart(ChartSpec::ranking("Room nights terhadap dua hari pembanding", "Apakah hari ini lebih kuat dari biasanya?", &[1]).ordered())
-        .note(format!("Hari {verdict}: {} terhadap rata-rata kedua pembanding. Kuat berarti sedikitnya 10% di atasnya, lemah berarti lebih dari 10% di bawahnya. Sumber {DIRECT}.", reports::shown(&json!(change), Unit::Change).unwrap_or_default())))
+        .note(format!("Hari {verdict}: {moved} terhadap rata-rata kedua pembanding. Kuat berarti sedikitnya 10% di atasnya, lemah berarti lebih dari 10% di bawahnya. Sumber {DIRECT}."));
+    Some((section, told))
 }
 
 /// Corong pemasaran dari iklan sampai booking. Tahap tanpa izin baca tetap terlihat kosong.
@@ -89,7 +92,11 @@ pub(super) fn read(sources: &Sources, kind: Kind, property: Property, range: Dat
         // Sesudah grafik utama laporan ini, supaya jawabannya tetap yang pertama terbaca.
         let at = out.sections.len().min(1);
         if range.start == range.end && range.end < today {
-            out.sections.splice(at..at, strength(direct, property, range.end));
+            if let Some((section, told)) = strength(direct, property, range.end) {
+                out.sections.insert(at, section);
+                // Setelah kalimat jumlahnya, sebelum rincian kanal.
+                out.findings.insert(out.findings.len().min(1), told);
+            }
         }
         out.sections.extend(live_now(direct, today));
     }

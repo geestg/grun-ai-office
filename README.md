@@ -191,21 +191,33 @@ Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak bol
 
 | Fungsi | Isi | Agen |
 | --- | --- | --- |
-| Sales & Pick Up | Sales Production, Pick Up, dan Room Production | Revenue & Yield |
+| Sales & Pick Up | Sales Production, Pick Up, Channels, dan Room Production | Revenue & Yield |
 | Pricing & Yielding | On the books, standard pace, delta, target, dan harga tampil | Paritas Tarif, Rank OTA |
 | Social Media | Kanal organik: LinkedIn, Instagram, Facebook, Pinterest | Social Media |
 | Paid Media | Google Ads dan Meta Ads | Google Ads, Meta Ads |
-| Repeat Guest | Agregat tamu berulang, tanpa data pribadi | Belum ada |
-| Operations | Laporan ruang Operations | Operations |
-| B2B & Mail | Prioritas B2B | GRÜN Mail |
+| Guest Analytics | Agregat tamu berulang, tanpa data pribadi | Belum ada |
+| Operations | Kamar out of order dari VHP. Guest Happiness dan kesiapan tim menunggu izin | Operations |
+| B2B | Prioritas dan tahapan Sales CRM | GRÜN Mail |
 
 LinkedIn adalah kanal Social Media. Laporan LinkedIn lama tetap memakai ID, jenis, dan isinya; hanya pengelompokannya yang berpindah.
+
+Data yang sudah nyata, yang baru diuji dengan data contoh, dan yang menunggu izin tercatat per kebutuhan di [capability matrix](contracts/capability-matrix.md).
+
+### Susunan laporan
+
+Setiap analisis, laporan tersimpan, dan temuan Morning Board memakai satu susunan di `src/report-layout.js`. Modul baru mengirim `Document` dari Rust dan tidak membuat susunan sendiri.
+
+1. **Kepala:** nama, properti, periode, status data, filter, unduhan, dan Tanya Koordinator.
+2. **Angka utama:** paling banyak lima.
+3. **Grafik utama**, lalu satu **grafik pembanding** yang dapat diganti.
+4. **Temuan** paling banyak tiga, tanpa mengulang angka utama. **Rekomendasi** paling banyak tiga.
+5. **Rincian** yang tertutup sampai dibuka, satu per satu: tabel, metodologi, data belum tersedia, sumber, semua temuan, dan riwayat versi. Memilih elemen grafik membuka baris tabelnya.
 
 ### Halaman Koordinator, laporan, dan notifikasi
 
 **Koordinator** di bar atas membuka `#ruang-koordinator`. Isinya tampil tanpa permintaan, dalam satu layar di desktop:
 
-- **Morning Board:** paling banyak tiga prioritas dari briefing resmi.
+- **Morning Board:** paling banyak empat fungsi bisnis yang punya temuan. Temuan briefing resmi memimpin. Angka terkini dari VHP menyusul di bawahnya dan disebut di luar briefing resmi. Platform seperti LinkedIn disebut di dalam Social Media.
 - **Laporan terbaru:** periode, sumber, status data, angka utama, dan grafiknya.
 - **Hasil per fungsi:** satu baris per fungsi bisnis. Fungsi yang belum punya data disertai alasannya.
 - **Arsip:** semua versi laporan menurut fungsi, properti, dan periode, lima baris per halaman.
@@ -221,7 +233,7 @@ Laporan, analisis, temuan, dan arsip dibuka di satu panel baca yang tumbuh dari 
 
 Unduhan PDF dan HTML dibuat dari dokumen yang sama dengan yang tampil, termasuk filternya. Isinya berasal dari briefing terjadwal, laporan yang diminta, dan tugas agen yang tersimpan. Hasil yang isinya tidak berubah tidak terbit ulang; hanya waktu pemeriksaannya yang maju. Halaman memeriksa hasil baru setiap menit. Bila manajer sedang membaca, hasil baru menunggu tombol **Tampilkan laporan baru**. Versi briefing disimpan 14 hari; laporan khusus tidak dihapus otomatis.
 
-**Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. **Tanya atau revisi** pada laporan menyiapkan konteksnya. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
+**Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. Konteksnya mengikuti laporan atau analisis yang sedang terbuka, beserta filternya, dan terlihat di atas kolom pesan. Konteks dapat dilepas. Kolom pesan tidak pernah diisi atau diganti, dan drafnya bertahan saat halaman dimuat ulang. Pertanyaan tentang isi laporan itu dijawab Rust dari dokumennya, tanpa Luna. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
 
 Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim bersama status dan pekerjaannya. Bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, menerbitkan hasil baru, atau diklik. Hanya klik pada Koordinator yang membuka halaman kerja.
 
@@ -285,7 +297,7 @@ Urutan prioritas mengikuti dampak: Pick Up yang belum punya target terverifikasi
 
 Pipeline B2B dibaca dari Sales CRM di Google Sheets oleh Revenue & Yield. Pembacaannya mati sampai pemilik CRM menyetujuinya dan `GRUN_SALES_CRM_SHEET` diisi. Aturan prioritas, kolom yang dibaca, dan cara mengaktifkannya ada di [contracts/sales-crm-scope.md](contracts/sales-crm-scope.md).
 
-Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Social Media lalu menampilkan LinkedIn untuk tujuh atau tiga puluh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan bahwa datanya belum tersedia. Fixture tidak dipakai sebagai pengganti.
+Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Social Media lalu menampilkan LinkedIn untuk tujuh atau tiga puluh hari UTC terakhir dari Windsor setelah nama kedua akun cocok, dan Operations menampilkan kamar out of order dari simpanan VHP bila ada, dengan Guest Happiness disebut belum tersedia. Fixture tidak dipakai sebagai pengganti.
 
 ## Pengujian dan pengembangan
 

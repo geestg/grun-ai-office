@@ -266,7 +266,7 @@ function showHome() {
   if ($('gate').hidden) (returnFocus?.offsetWidth ? returnFocus : $('home')).focus({ preventScroll: true });
 }
 function showPage(view, id, query) {
-  if (open !== 'page') { setOpen('page'); notifications.clear(); } // temuannya tampil di halaman dan tetap ada di lonceng
+  if (open !== 'page') { setOpen('page'); tags?.hushTold(); notifications.clear(); } // temuannya tampil di halaman dan tetap ada di lonceng
   // Tombol halaman yang baru dipakai tetap memegang fokus.
   if ($('gate').hidden && !ask.shown && !$('workspace').contains(document.activeElement)) $('workspace').focus({ preventScroll: true });
   desk.show(view, id, query);

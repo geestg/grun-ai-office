@@ -23,7 +23,23 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
-**Urutan:** kirim G2, G3, A1, B, C, dan E1 lebih dulu. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
+Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md).
+
+## Urutan tindak lanjut
+
+Per 31 Desember 2026 belum ada jawaban yang tercatat. Pesannya siap disalin di bawah; pengirimannya oleh manager.
+
+| Urutan | Yang dipastikan | No | Kepada | Yang sudah disiapkan |
+| --- | --- | --- | --- | --- |
+| 1 | Dua booking Event Uluwatu | E1 | Sales/Event | Diperiksa: bukan duplikasi. Laporan menandainya sebagai pencilan |
+| 2 | Biaya dan batas request VHP | G2 | Penyedia VHP | Kebutuhan request sudah dihitung di pesan G. Penarikan otomatis tetap mati |
+| 3 | Penerimaan rekonsiliasi VHP | G3 | Pemilik data VHP bersama Revenue | [Hasil rekonsiliasi](vhp-api.md#hasil-rekonsiliasi) |
+| 4 | Jumlah kamar jual per properti | B | Pemilik operasional properti | Pembanding dari VHP ditambahkan di pesan B |
+| 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
+| 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
+| 7 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
+
+P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 
 **Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat. Y1–Y5 dan T1–T5 dijawab bersama permintaannya masing-masing.
 
@@ -49,9 +65,9 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 
 ### B. Pemilik operasional properti
 
-> Mohon tetapkan jumlah kamar yang dapat dijual di Uluwatu, Canggu, dan Ubud, beserta tanggal mulai berlakunya. Acuan kami berbeda-beda: Uluwatu 67, 66, atau 65, Canggu 15 atau 16, dan Ubud 3.
+> Mohon tetapkan jumlah kamar yang dapat dijual di Uluwatu, Canggu, dan Ubud, beserta tanggal mulai berlakunya. Acuan kami berbeda-beda: Uluwatu 67, 66, atau 65, Canggu 15 atau 16, dan Ubud 3. Daily Forecast VHP yang dibaca 30 Desember 2026 mencatat 71 kamar aktif di Uluwatu, sebelum dikurangi kamar out of order.
 >
-> Mohon jelaskan juga apakah kamar rusak jangka panjang dikurangkan, dan apakah target 80% berlaku untuk semua properti.
+> Mohon jelaskan juga apakah kamar rusak jangka panjang dikurangkan, dan apakah target 80% berlaku untuk semua properti. Menurut VHP, kamar out of order di Uluwatu bertambah banyak mulai 8 Januari 2027. Mohon pastikan jadwal itu benar.
 
 ### C. Pemilik Sales CRM
 
@@ -81,7 +97,7 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 
 > Kami memakai VHP Integration API V1.0.1 untuk akun GRÜN Uluwatu dan GRÜN Collective. Mohon jawab:
 >
-> 1. Berapa tarif per request dan batas request per menit atau per hari untuk endpoint laporan?
+> 1. Berapa tarif per request dan batas request per menit atau per hari untuk endpoint laporan? Rencana awal kami satu putaran per hari: tiga request per akun, jadi enam untuk kedua akun. Bila Live Now diperbarui setiap jam, kebutuhannya menjadi sekitar 144 per hari.
 > 2. Apakah kedua server yang diberikan berisi data produksi atau staging?
 > 3. Kami membaca Canggu, Ubud, dan Villa Canggu di akun Collective menurut tipe kamarnya. Apakah benar, dan adakah kolom properti yang dapat ditambahkan?
 > 4. `rsvList` terbukti menyaring tanggal pembuatan. Adakah filter tanggal inap untuk On the Books?
@@ -89,6 +105,17 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 > 6. Zona waktu apa yang dipakai `creation-date` dan `sessionExpiredAt`?
 > 7. Dapatkah jam pembuatan reservasi dan tanggal pembatalan ditambahkan?
 > 8. Apa arti kode `ind` 1, 2, dan 3 di `historyOOO`, dan apakah `to-date` termasuk malam terakhir?
+
+### G3. Pemilik data VHP bersama Revenue, untuk rekonsiliasi
+
+> Kami membandingkan VHP Direct API dengan data VHP di Supabase, hanya berupa jumlah:
+>
+> - Uluwatu 22 Desember 2026: booking, room nights, revenue, dan kedua kanal sama.
+> - Pick Up 17–30 Desember 2026 di empat properti: 55 dari 56 hari-properti sama. Selisih di Uluwatu 28 Desember berasal dari reservasi yang berubah sesudah pemuatan Supabase.
+> - Kamar in-house 24–30 Desember 2026: sama untuk kedua akun.
+> - Kamar out of order Uluwatu: 11 dari 13 malam sama dengan Daily Forecast yang dibaca sehari sebelumnya. Dua malam berselisih satu kamar.
+>
+> Mohon balas “diterima” bila VHP Direct API boleh dipakai untuk tanggal yang belum tersedia di Supabase, atau tuliskan tanggal dan angka yang perlu diperiksa lagi. Supabase tetap sumber resmi untuk tanggal yang sudah tersedia.
 
 ### P. Revenue, untuk Pricing & Yielding
 
@@ -213,7 +240,7 @@ SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql
 
 ### S. Kanal organik dan iklan
 
-Keadaan Windsor.ai pada 31 Desember 2026: LinkedIn Organic kedua brand tersambung. Instagram tersambung ke akun lain. Facebook, Pinterest, TikTok, Google Ads, dan Meta Ads belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
+Keadaan Windsor.ai pada 31 Desember 2026, diperiksa dua kali dan hanya baca: LinkedIn Organic kedua brand tersambung. Instagram tersambung ke akun yang bukan milik perusahaan dan tidak dipakai. Facebook, Pinterest, TikTok, YouTube, Google Ads, Meta Ads, dan Google Analytics belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
 
 ### Kebutuhan dari keempat berkas acuan
 

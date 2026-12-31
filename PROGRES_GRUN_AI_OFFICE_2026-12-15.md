@@ -353,3 +353,27 @@ Kantor kini hanya memperlihatkan aktivitas agen. Percakapan, analisis, laporan, 
 1. Manager mengirim permintaan di [satu daftar](contracts/data-access-request.md). Yang baru: P1, P2, R1, S1, S2, dan E1.
 2. Setelah view P1 atau R1 aktif, sambungkan ke `Cockpit` dan `Guests` di `backend/src/modules/`.
 3. Penarikan VHP otomatis tetap mati sampai biaya, batas request, dan rekonsiliasi dikonfirmasi.
+
+## Handoff: susunan laporan bersama, Morning Board per fungsi, dan konteks Tanya Koordinator · 31 Desember 2026, sore
+
+Semua modul Koordinator kini memakai satu susunan laporan, dan percakapan mengikuti laporan yang sedang terbuka. Semuanya di branch lokal `feat/coordinator-workspace`, terpasang hanya di `:43112`. Belum ada modul yang selesai seluruhnya; keadaannya per kebutuhan ada di [capability matrix](contracts/capability-matrix.md), termasuk roadmap.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Kantor | Hanya klik karakter Koordinator yang membuka halaman kerja. Agen lain memunculkan bubble sementara berisi pekerjaan aktual atau terakhirnya. Diuji untuk setiap karakter |
+| Susunan laporan | Kepala, angka utama, grafik utama, grafik pembanding, temuan, rekomendasi, lalu rincian yang tertutup. Kodenya di `src/report-layout.js`, aturannya di README bagian [Susunan laporan](README.md#susunan-laporan) |
+| Morning Board | Dikelompokkan menurut fungsi bisnis. LinkedIn tampil di dalam Social Media. Isi dan versi briefing resmi tidak berubah |
+| Tanya Koordinator | Membawa modul beserta filternya, atau ID dan versi laporan. Kolom pesan tidak pernah diisi otomatis dan draf tidak ditimpa. Pertanyaan tentang isi laporan dijawab Rust dari dokumennya, tanpa Luna |
+| Operations | Kamar out of order nyata dari VHP. Guest Happiness dan kesiapan tim masih menunggu izin |
+| B2B | Prioritas dan tahapan Sales CRM siap, baru diuji dengan data contoh |
+| Social Media | Filter metrik ditambahkan. Di Windsor.ai hanya LinkedIn kedua brand yang dapat dipakai; akun Instagram yang tersambung bukan milik perusahaan |
+
+**Perubahan tes:** `test/report.test.js` dihapus karena fungsi yang diujinya sudah tidak dipakai. Pemeriksaan tentang sumber yang terlambat, gagal, dan bertentangan dipindah ke tes Rust di `backend/src/modules/operations.rs`.
+
+**Tes:** 173 tes Rust, 102 tes Node, build produksi, dan 18 langkah E2E lulus. Pada putaran E2E pertama lima langkah gagal: satu menyebut berkas tes yang sudah dihapus, satu menemukan bubble yang tertinggal saat halaman dibuka, dan tiga lulus saat diulang dengan beban lebih ringan. Dua yang pertama diperbaiki, lalu ke-18 langkah diulang dalam tiga kelompok bersamaan.
+
+**Langkah berikutnya**
+
+1. Manager mengirim permintaan menurut [urutan tindak lanjut](contracts/data-access-request.md#urutan-tindak-lanjut), mulai dari dua booking Event Uluwatu.
+2. Setiap jawaban dikerjakan dengan cara yang sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di capability matrix.
+3. Penarikan VHP otomatis tetap mati sampai biaya, batas request, dan rekonsiliasi dikonfirmasi.

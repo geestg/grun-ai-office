@@ -396,6 +396,7 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
 .md-table-scroll thead th { background: var(--sage); }
 .md-table-scroll th:first-child { position: sticky; left: 0; text-align: left; }
 .md-table-scroll tbody th { background: #fdfdfb; }
+.bubble .md-table-scroll tbody th { background: var(--sage); }
 .md-table-scroll tbody tr:hover :is(th, td) { background: #f1f5ee; }
 .report-body :is(th, td):not(.number) { text-align: left; }
 .report-body td:not(.number) { white-space: normal; min-width: 128px; }
@@ -464,9 +465,11 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
 .plot.line :is(.tick, .baseline) { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #243b3517; }
 .plot.line .tick { left: calc(var(--axis) * -1); color: var(--ink-soft); line-height: 0; }
 .plot.line .baseline { border-top: 1.5px dashed var(--ink-soft); }
-.plot.line .baseline small { position: absolute; bottom: 4px; left: 4px; color: var(--ink-soft); font-size: var(--t1); line-height: 14px; white-space: nowrap; }
+.plot.line .baseline small { position: absolute; bottom: 4px; left: calc(var(--at, 0%) + 4px); color: var(--ink-soft); font-size: var(--t1); line-height: 14px; white-space: nowrap; }
 /* Namanya tetap terbaca saat garis data melintas di belakangnya. */
-.plot.line .baseline small { text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface), 0 0 4px var(--surface); }
+/* Bila tidak ada tempat lengang, namanya tampil di atas garis data; halonya memutus garis tepat di belakang huruf. */
+.plot.line .baseline { z-index: 1; pointer-events: none; }
+.plot.line .baseline small { padding-inline: 2px; text-shadow: -2px 0px 1px var(--surface), 2px 0px 1px var(--surface), 0px -2px 1px var(--surface), 0px 2px 1px var(--surface), -1px -1px 1px var(--surface), 1px 1px 1px var(--surface), -1px 1px 1px var(--surface), 1px -1px 1px var(--surface); }
 .plot.line .baseline.under small { bottom: auto; top: 4px; }
 .plot.line .baseline.after small { left: auto; right: 4px; }
 .plot.line .ink strong.end { translate: calc(-100% + 12px) calc(-100% - 8px); }
@@ -522,7 +525,8 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
    Panelnya selebar Morning Board, jadi kolom laporan dan panel baca hanya bergeser dan teksnya tidak tersusun ulang. */
 .ask { position: fixed; z-index: 5; top: 88px; right: var(--edge); bottom: var(--bottom); width: var(--side); isolation: isolate; outline: none; }
 .ask > .glass-body { height: 100%; display: flex; flex-direction: column; border-radius: var(--r3); overflow: hidden; }
-.ask .panel-head { padding-left: 16px; }
+.ask .panel-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0 16px; }
+.ask .who { flex: 1; min-width: 0; font-size: var(--t4); font-weight: 500; line-height: 24px; }
 .views { flex: none; display: flex; gap: 4px; padding: 0 8px 8px; }
 .views button { height: 40px; padding: 0 8px; border: 0; border-radius: var(--r1); background: transparent; color: var(--ink-soft); font-size: var(--t2); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .14s, color .14s; }
 .views button:hover:enabled { background: var(--sage); color: var(--ink); }
@@ -712,6 +716,7 @@ body[data-panel='page'] .toast + .toast, body[data-panel='page'] .toast .notice 
   .asking .desk-main { grid-column: 1; }
   .asking .desk-flow > .board { display: none; } /* tempatnya dipakai percakapan */
   .asking .reader { left: var(--edge); right: calc(var(--edge) + var(--side) + var(--gap)); }
+  body[data-panel='page'].asking #toasts { right: calc(var(--edge) + var(--side) + var(--gap)); } /* kolom pesannya tidak tertutup */
 }
 @media (max-width: 900px) {
   .desk-flow { grid-template-columns: minmax(0, 1fr); }
@@ -764,9 +769,11 @@ body[data-panel='page'] .toast + .toast, body[data-panel='page'] .toast .notice 
   .filters.scope .field select { flex: 1; min-width: 0; max-width: none; }
   .kpis dt { white-space: normal; }
   .reader { top: 72px; }
+  :is(.reader:not(.warm), .ask) > .glass { box-shadow: 0 0 0 var(--gutter) var(--bg); } /* halaman di belakangnya tidak mengintip di tepi */
   .reader-head { padding: 8px 8px 12px 16px; }
   .reader-flow { padding: 12px 16px 28px; }
   .ask { top: 72px; }
+  body.asking #toasts { display: none; } /* percakapan memenuhi layar; notifikasinya tetap di lonceng */
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }

@@ -9,7 +9,8 @@ Berlaku untuk halaman Koordinator, Morning Board, analisis setiap fungsi, serta 
 | Kontrak dan validasi | `backend/src/reports/spec.rs` | Bentuk, tujuan, kolom, titik acuan, urutan, pencilan, sumbu, dan teks angka |
 | Gambar statis | `backend/src/reports/chart.rs` | Satu gambar vektor yang dipakai HTML dan PDF |
 | Grafik penjualan | `backend/src/sales_blocks/charts.rs` | Satu pembangun untuk laporan, briefing, dan analisis Sales & Pick Up |
-| Grafik fungsi lain | `backend/src/modules/` | Pricing, Social Media, dan Repeat Guest |
+| Grafik fungsi lain | `backend/src/modules/` | Pricing, Social Media, Guest Analytics, dan Operations |
+| Susunan laporan | `src/report-layout.js` | Grafik utama, satu grafik pembanding, dan tabel yang dibuka dari rincian |
 | Penyaji browser | `src/chart.js` | Posisi, tooltip, keyboard, pilihan ukuran, dan gerak |
 
 Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sama, jadi grafik dan tabel tidak dapat berbeda. Browser tidak menjumlah, mengurutkan, atau menghitung persentase.

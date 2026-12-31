@@ -132,5 +132,11 @@ export function createTags(stage, container, { onSelect } = {}) {
     heard.textContent = `${it.c.agent.name}. ${status}. ${work}`;
   }
 
-  return { say, tell, quiet, mark, setHovered(id) { hoveredId = id; } };
+  // Perkenalan hanya untuk Kantor, jadi tidak menunggu di balik halaman yang dibuka.
+  function hushTold() {
+    if (told?.bubble?.matches('.info')) hush(told);
+    told = null;
+  }
+
+  return { say, tell, hushTold, quiet, mark, setHovered(id) { hoveredId = id; } };
 }

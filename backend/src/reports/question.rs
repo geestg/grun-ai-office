@@ -1,8 +1,8 @@
 //! Pertanyaan tentang laporan yang sedang dibuka manajer, dijawab dari isi laporan itu. Tidak ada angka baru, dan isinya
 //! tidak dikirim ke Luna. `None` berarti pertanyaannya bukan tentang laporan ini, jadi mengikuti jalur biasa.
 
-use super::{Document, Kind, Section, request, shown, span};
-use crate::sales_scope::Property;
+use super::{Document, Kind, Section, Unit, request, shown, span};
+use crate::{briefing::day, sales_scope::Property};
 use chrono::{DateTime, FixedOffset};
 use std::fmt::Write as _;
 
@@ -18,12 +18,22 @@ const TASKS: [&str; 18] = [
 const WHY: [&str; 3] = ["kenapa", "mengapa", "penyebab"];
 const WHOLE: [&str; 7] = ["ringkas", "ringkasan", "ringkaskan", "rangkum", "temuan", "rekomendasi", "isi"];
 /// Kata yang ada di hampir semua laporan, jadi tidak menunjuk satu bagian.
-const COMMON: [&str; 34] = [
+const COMMON: [&str; 39] = [
     "yang", "dan", "atau", "ini", "itu", "dari", "untuk", "pada", "dengan", "ada", "laporan", "data", "angka", "hari", "per", "total", "paling",
-    "tertinggi", "terendah", "terbesar", "terkecil", "naik", "turun", "lebih", "sudah", "belum", "berapa", "grün", "periode", "tanggal", "jumlah",
+    "tertinggi", "terendah", "terbesar", "terkecil", "terbanyak", "tersedikit", "terbaik", "terburuk", "puncak", "naik", "turun", "lebih", "sudah", "belum", "berapa", "grün", "periode", "tanggal", "jumlah",
     "kita", "kami", "resorts",
 ];
 const LISTED: usize = 12;
+const HIGHEST: [&str; 5] = ["tertinggi", "terbesar", "terbanyak", "terbaik", "puncak"];
+const LOWEST: [&str; 4] = ["terendah", "terkecil", "tersedikit", "terburuk"];
+
+/// Tanggal ISO di tabel ditulis seperti di kalimat.
+fn cell(value: &serde_json::Value, unit: Unit) -> String {
+    match value.as_str().and_then(|text| text.parse::<chrono::NaiveDate>().ok()) {
+        Some(date) => day(date),
+        None => shown(value, unit).unwrap_or_else(|| "belum tersedia".into()),
+    }
+}
 
 /// Kata tanpa akhiran "-nya", jadi "tayangannya" menunjuk ukuran yang sama dengan "tayangan".
 fn words(text: &str) -> Vec<String> {
@@ -88,6 +98,8 @@ impl Document {
 
         let mut out = String::new();
         let best = |scores: Vec<usize>| scores.into_iter().max().filter(|top| *top > 0);
+        // "Tertinggi" atau "terendah" menunjuk satu baris, di ukuran yang disebut.
+        let edge = [(true, &HIGHEST[..]), (false, &LOWEST[..])].into_iter().find(|(_, terms)| has(terms)).map(|(highest, _)| highest);
         let top = best(self.kpis.iter().map(|kpi| score(&kpi.label)).collect());
         let kpis: Vec<_> = self.kpis.iter().filter(|kpi| Some(score(&kpi.label)) == top).collect();
         // Satu bagian menjawab bila judul, kolom, atau barisnya disebut. Baris yang disebut tampil sendiri.
@@ -122,14 +134,22 @@ impl Document {
             writeln!(out, "- {}: {}", kpi.label, shown(&kpi.value, kpi.unit).unwrap_or_else(|| "belum tersedia".into())).unwrap();
         }
         // Angka utama yang sudah menjawab semua kata yang ditanyakan tidak disusul tabel yang mengulangnya.
-        let told = top == Some(asked.len()) && !section.is_some_and(|section| !rows(section).is_empty());
+        let told = edge.is_none() && top == Some(asked.len()) && !section.is_some_and(|section| !rows(section).is_empty());
         if let Some(section) = section.filter(|_| !whole && !told) {
             let table = &section.table;
-            let named = rows(section);
+            let named = match edge.and_then(|highest| {
+                let columns = table.columns.iter().enumerate().skip(1).filter(|(_, column)| column.unit != Unit::Text);
+                let (at, _) = columns.max_by_key(|(at, column)| (score(&column.label), std::cmp::Reverse(*at)))?;
+                let values = table.rows.iter().enumerate().filter_map(|(row, cells)| Some((row, cells[at].as_f64()?)));
+                values.max_by(|a, b| { let order = a.1.total_cmp(&b.1); if highest { order } else { order.reverse() }.then(b.0.cmp(&a.0)) })
+            }) {
+                Some((row, _)) => vec![row],
+                None => rows(section),
+            };
             let picked: Vec<_> = if named.is_empty() { table.rows.iter().take(LISTED).collect() } else { named.iter().take(LISTED).map(|at| &table.rows[*at]).collect() };
             writeln!(out, "\n**{}**\n\n| {} |\n|{}", section.title, table.columns.iter().map(|column| column.label.as_str()).collect::<Vec<_>>().join(" | "), " --- |".repeat(table.columns.len())).unwrap();
             for row in picked.into_iter().chain(table.total.as_ref().filter(|_| named.is_empty())) {
-                let cells = row.iter().zip(&table.columns).map(|(value, column)| shown(value, column.unit).unwrap_or_else(|| "belum tersedia".into()).replace('|', "\\|"));
+                let cells = row.iter().zip(&table.columns).map(|(value, column)| cell(value, column.unit).replace('|', "\\|"));
                 writeln!(out, "| {} |", cells.collect::<Vec<_>>().join(" | ")).unwrap();
             }
             if named.is_empty() && table.rows.len() > LISTED {
@@ -201,6 +221,10 @@ mod tests {
         assert!(nights.contains("- Room nights: 280") && !nights.contains("| OTA"), "{nights}");
         let row = report().answer("Berapa revenue Event?", now()).unwrap();
         assert!(row.contains("| Event | 240 | Rp864.000.000 |") && !row.contains("| OTA"), "{row}");
+        let highest = report().answer("Kanal mana dengan room nights tertinggi?", now()).unwrap();
+        assert!(highest.contains("| Event | 240 |") && !highest.contains("| OTA"), "{highest}");
+        let lowest = report().answer("Kanal mana dengan revenue terendah?", now()).unwrap();
+        assert!(lowest.contains("| OTA | 24 |") && !lowest.contains("| Event"), "{lowest}");
         assert!(report().answer("Kenapa room nights naik?", now()).unwrap().contains("tidak mencatat penyebabnya"));
         assert!(report().answer("Ringkas laporan ini", now()).unwrap().contains("Event membawa 240"));
         assert!(report().answer("Mana hour by hour?", now()).unwrap().contains("Waktu booking belum ada"));

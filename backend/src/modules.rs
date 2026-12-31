@@ -218,7 +218,8 @@ fn operations(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Modu
     }
     let place = choose(query, "properti", "Properti", &[("uluwatu", "GRÜN Uluwatu"), ("collective", "GRÜN Canggu dan Ubud")], "uluwatu");
     let direct = sources.sales.as_deref().and_then(|sales| sales.direct());
-    Ok(Module { result: operations::current(direct, place.value == "uluwatu", today), filters: vec![place], version: None })
+    let forecast = sources.forecast.as_deref().and_then(|path| crate::on_the_books::Forecast::load(path).inspect_err(|error| eprintln!("Forecast VHP: {error:#}")).ok());
+    Ok(Module { result: operations::current(direct, forecast.as_ref(), place.value == "uluwatu", today), filters: vec![place], version: None })
 }
 
 fn b2b(sources: &Sources, today: NaiveDate) -> Module {

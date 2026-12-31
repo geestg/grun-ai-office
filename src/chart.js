@@ -82,13 +82,19 @@ function bars(spec, measure, { limit, mark, kept }) {
   return { nodes, style: { '--zero': zero, '--room': `${room + 1}ch`, '--room-left': low < 0 ? `${room + 1}ch` : '0px' }, hidden: order.length - rows.length };
 }
 
-// Sisi garis acuan yang paling lengang untuk namanya: kiri atau kanan, di atas atau di bawah garis.
-function clearSide(series, level, top) {
-  const crowd = (ends, under) => series.reduce((sum, { values }) => sum + ends(values).filter((value) => value !== null && (under ? level - value : value - level) >= -top * 0.02 && Math.abs(value - level) < top * 0.16).length, 0);
-  const third = (values) => Math.ceil(values.length / 4) + 1;
-  const [start, end] = [(values) => values.slice(0, third(values)), (values) => values.slice(-third(values))];
-  return [[start, false, []], [start, true, ['under']], [end, false, ['after']], [end, true, ['under', 'after']]]
-    .map(([ends, under, names]) => ({ names, count: crowd(ends, under) })).sort((a, b) => a.count - b.count)[0].names;
+// Tempat paling lengang di sepanjang garis acuan untuk namanya, di atas atau di bawahnya. Yang dihitung adalah garis di
+// antara titik, bukan titiknya saja, karena garis yang menyeberang juga menimpa namanya. Bila sama lengang, tepi didahulukan.
+const LABEL = { wide: 0.2, tall: 0.12 };
+export function clearSide(series, level, top) {
+  const between = (values, x) => {
+    const at = Math.min(Math.max(x * values.length - 0.5, 0), values.length - 1);
+    const [from, to] = [values[Math.floor(at)], values[Math.ceil(at)]];
+    return from === null || to === null ? null : from + (to - from) * (at % 1);
+  };
+  const crowd = (start, under) => series.reduce((sum, { values }) => sum + Array.from({ length: 13 }, (_, k) => between(values, start + (LABEL.wide * k) / 12))
+    .filter((value) => value !== null).map((value) => (under ? level - value : value - level) / top).filter((gap) => gap > -0.01 && gap < LABEL.tall).length, 0);
+  const starts = [0, 1 - LABEL.wide, ...Array.from({ length: 15 }, (_, k) => (k + 1) / 20)];
+  return starts.flatMap((start) => [false, true].map((under) => ({ start, under, count: crowd(start, under) }))).sort((a, b) => a.count - b.count)[0];
 }
 
 function line(spec, measure, { mark, mini }) {
@@ -127,7 +133,12 @@ function line(spec, measure, { mark, mini }) {
   if (baseline) {
     const node = el('span', { className: 'baseline' }, !mini && el('small', { textContent: `${baseline.label} ${baseline.shown}` }));
     node.style.top = pct(y(baseline.value));
-    if (!mini) node.classList.add(...clearSide(series, baseline.value, top));
+    if (!mini) {
+      const { start, under } = clearSide(series, baseline.value, top);
+      node.classList.toggle('under', under);
+      node.classList.toggle('after', start === 1 - LABEL.wide);
+      node.style.setProperty('--at', pct(start * 100));
+    }
     guides.push(node);
   }
   const every = Math.ceil(count / (spec.shared ? 3 : 8));

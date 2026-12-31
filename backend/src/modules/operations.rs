@@ -5,7 +5,9 @@ use crate::{
     briefing::day,
     consent::Source,
     hermes::{OPERATIONS_UNAVAILABLE, Room},
+    on_the_books::Forecast,
     reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, span},
+    sales_scope::Property,
     vhp::Direct,
 };
 use anyhow::{Context, Result};
@@ -131,11 +133,10 @@ fn from_room(report: &Value) -> Result<Document> {
 }
 
 /// Kamar yang tidak dapat dijual menurut VHP, hari ini ke depan. Akun Collective memuat beberapa properti tanpa pemisah.
-pub(super) fn current(direct: Option<&Direct>, uluwatu: bool, today: NaiveDate) -> Result<Document, String> {
+pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluwatu: bool, today: NaiveDate) -> Result<Document, String> {
     let nights = direct.map(|direct| direct.closed(uluwatu, today)).unwrap_or_default();
     let (Some(first), Some(last)) = (nights.first(), nights.last()) else { return Err(OPERATIONS_UNAVAILABLE.into()) };
     let mut out = Document::new(Kind::GuestHappiness, if uluwatu { "GRÜN Uluwatu" } else { "GRÜN Canggu dan Ubud" }, "tanggal inap WITA", first.date, last.date);
-    out.title = format!("Laporan Kamar out of order · {}", out.property);
     out.sources = vec![Source::Vhp];
     let peak = nights.iter().max_by_key(|night| night.rooms).expect("sudah ada malam");
     let mut kinds = BTreeMap::<&str, i64>::new();
@@ -150,6 +151,11 @@ pub(super) fn current(direct: Option<&Direct>, uluwatu: bool, today: NaiveDate) 
     ] {
         out.kpis.push(Kpi { label: label.into(), unit: Unit::Count, value: json!(value) });
     }
+    // Laporan lain dari VHP sendiri: Daily Forecast mencatat out of order per malam pada tanggal bacanya.
+    let pairs: Vec<_> = nights.iter().filter_map(|night| Some((night.rooms, i64::from(forecast?.night(Property::Uluwatu, night.date).filter(|_| uluwatu)?.out_of_order)))).collect();
+    let checked = forecast.filter(|_| !pairs.is_empty()).map_or_else(String::new, |record| format!(
+        " Daily Forecast VHP yang dibaca {} mencatat jumlah yang sama pada {} dari {} malam.", day(record.read_on), pairs.iter().filter(|(now, then)| now == then).count(), pairs.len(),
+    ));
     // Setiap tanggal di dalam rentang punya barisnya sendiri; yang belum ditarik tetap kosong.
     let rows: Vec<_> = first.date.iter_days().take_while(|date| *date <= last.date)
         .map(|date| vec![json!(date.to_string()), json!(nights.iter().find(|night| night.date == date).map(|night| night.rooms))]).collect();
@@ -159,7 +165,7 @@ pub(super) fn current(direct: Option<&Direct>, uluwatu: bool, today: NaiveDate) 
         section.chart(ChartSpec::line("Kamar out of order per malam", "Kapan kamar yang tidak dapat dijual paling banyak?", &[1]))
     } else {
         section.chart(ChartSpec::ranking("Kamar out of order per malam", "Berapa kamar yang tidak dapat dijual?", &[1]).ordered())
-    }.note("Dari daftar out of order VHP. Satu kamar dihitung sekali per malam, dan alasan perbaikannya tidak dibaca."));
+    }.note(format!("Dari daftar out of order VHP. Satu kamar dihitung sekali per malam, dan alasan perbaikannya tidak dibaca.{checked}")));
     if !kinds.is_empty() {
         out.sections.push(Section::new("Menurut tipe kamar", Table::new(&[("Tipe kamar VHP", Unit::Text), ("Room nights", Unit::Count)], kinds.iter().map(|(name, rooms)| vec![json!(name), json!(rooms)]).collect()))
             .chart(ChartSpec::ranking("Room nights out of order menurut tipe kamar", "Tipe kamar mana yang paling banyak tidak dapat dijual?", &[1])));
@@ -183,6 +189,8 @@ pub(super) fn current(direct: Option<&Direct>, uluwatu: bool, today: NaiveDate) 
     let checked = nights.iter().map(|night| night.checked_at).min().expect("sudah ada malam");
     out.origins.push(Origin { name: crate::sales_blocks::DIRECT.into(), agent: "Operations Desk".into(), time: Some(read_at(checked)), status: PARTIAL.into(), scope: "Kamar out of order per malam dan tipe kamar".into() });
     out.settle();
+    // Isinya kamar, bukan kepuasan tamu, jadi judul berkasnya juga menyebut kamar.
+    out.title = format!("Kamar out of order · {}", out.property);
     Ok(out)
 }
 
@@ -234,14 +242,15 @@ mod tests {
             closed(&folder, "uluwatu", date, rooms);
         }
         let today = "2026-12-31".parse().unwrap();
-        let found = current(Some(&direct(&folder)), true, today).unwrap();
+        let found = current(Some(&direct(&folder)), None, true, today).unwrap();
+        assert_eq!(found.title, "Kamar out of order · GRÜN Uluwatu");
         found.validate().unwrap();
         assert_eq!(found.kpis.iter().map(|kpi| kpi.value.as_i64().unwrap()).collect::<Vec<_>>(), [4, 27, 37, 1]);
         assert!(found.findings[0].contains("dari 6 menjadi 27 kamar"), "{}", found.findings[0]);
         assert_eq!(found.public()["sections"][0]["rows"][2], json!(["2027-01-02", null]), "tanggal yang belum ditarik tetap kosong");
         assert!(found.missing.iter().any(|gap| gap.title == "Guest Happiness"));
-        assert!(current(Some(&direct(&folder)), false, today).err().unwrap().contains("belum tersedia"), "akun lain tidak dipakai sebagai pengganti");
-        assert!(current(None, true, today).is_err());
+        assert!(current(Some(&direct(&folder)), None, false, today).err().unwrap().contains("belum tersedia"), "akun lain tidak dipakai sebagai pengganti");
+        assert!(current(None, None, true, today).is_err());
         std::fs::remove_dir_all(folder).ok();
     }
 }
