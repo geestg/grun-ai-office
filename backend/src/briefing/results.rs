@@ -80,6 +80,10 @@ impl Stored {
         for item in self.items(REVENUE) {
             self.add(&mut out, item);
         }
+        // Baru setelah semua topik terbaca: temuan berikutnya bisa membawa tindakannya sendiri.
+        if out.recommendations.is_empty() {
+            out.recommendations.push("Tidak ada tindakan mendesak dari sumber yang terbaca.".into());
+        }
         // Setelah kalimat utama: kanal penyumbang terbesar, dari tabel Channels di atas.
         if let Some(top) = rows("channels").first().filter(|row| rows("channels").len() > 1 && row["revenue_idr"].as_f64().is_some_and(|revenue| revenue > 0.0))
             && let (Some(label), Some(revenue), Some(share)) = (top["label"].as_str(), shown(&top["revenue_idr"], Unit::Idr), shown(&top["share"], Unit::Percent))
@@ -151,9 +155,6 @@ impl Stored {
             status: if item.completeness == COMPLETE && item.stale_days.is_none() { COMPLETE } else { PARTIAL }.into(),
             scope: format!("{}, {}", item.title, item.basis),
         });
-        if out.recommendations.is_empty() {
-            out.recommendations.push("Tidak ada tindakan mendesak dari sumber yang terbaca.".into());
-        }
     }
 
     fn linkedin_result(&self) -> Option<Document> {

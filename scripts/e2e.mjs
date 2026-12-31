@@ -192,6 +192,7 @@ const $text = (id) => `document.getElementById(${JSON.stringify(id)}).textConten
 const PAGE_STEP = 'Halaman Koordinator satu layar: panel laporan, Hasil agen, Arsip, unduhan, laporan khusus, riwayat, dan notifikasi pada 1366×768 dan 390×844';
 const DOOR_STEP = 'Satu pintu: karakter, menu Tim, bubble, notifikasi, dan alamat lama membuka konteksnya di Koordinator, tanpa panel di Kantor';
 const SOCIAL_STEP = 'Social Media: LinkedIn sebagai kanal, filter platform, brand, dan periode, tautan lama, muat ulang, dan unduhan pada 1366×768 dan 390×844';
+const CONTEXT_STEP = 'Tanya Koordinator mengikuti laporan aktif: modul, filter, versi, draf manajer, dan konteks yang dilepas pada 1366×768 dan 390×844';
 const MOTION_STEP = 'Gerak dan tampilan: digit bergulir, kartu ke panel, gulir halus, kaca, prefers-reduced-motion, kontras, dan skala huruf';
 const info = {
   visual: { sha: git(repo, 'rev-parse', 'HEAD'), dirty: git(repo, 'status', '--porcelain', '--untracked-files=no') !== '' },
@@ -211,7 +212,7 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]
 try {
   await copySource();
   // Langkah halaman Koordinator memakai biner Rust. Dibangun di sini supaya tidak pernah memakai biner lama.
-  if ([PAGE_STEP, DOOR_STEP, SOCIAL_STEP, MOTION_STEP].some((name) => only.test(name))) {
+  if ([PAGE_STEP, DOOR_STEP, SOCIAL_STEP, CONTEXT_STEP, MOTION_STEP].some((name) => only.test(name))) {
     const cargo = spawnSync('cargo', ['build', '--locked', '--manifest-path', path.join(repo, 'backend/Cargo.toml')], { encoding: 'utf8' });
     if (cargo.status !== 0) throw new Error(`cargo build gagal: ${(cargo.stderr || cargo.error?.message || '').slice(-300)}`);
   }
@@ -531,7 +532,7 @@ try {
         { waitFor: `!document.getElementById('loading') && !document.getElementById('board-report').hidden`, timeout: 20000 }, { wait: 300 },
         { as: `glance${w}`, eval: `(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const board = document.getElementById('board-report'), page = document.getElementById('workspace');
           return { seen: ${w} === 390 || box('.board-main .context').bottom < innerHeight, order: box('#desk-latest').top < innerHeight / 2, next: ${w} === 390 || [...board.querySelectorAll('.board-item, .board-foot')].every((el) => el.getBoundingClientRect().bottom <= innerHeight), scroll: ${w} === 390 ? 0 : page.scrollHeight - page.clientHeight,
-            figures: (board.innerText.match(/17/g) || []).length, topics: [...board.querySelectorAll('[data-topic]')].map((el) => el.dataset.topic).join(),
+            figures: (board.innerText.match(/17/g) || []).length, topics: [...board.querySelectorAll('section[data-function]')].map((el) => el.dataset.function).join(), names: [...board.querySelectorAll('h3')].map((el) => el.textContent).join(),
             tabs: document.querySelectorAll('.desk [aria-current]').length, ask: document.getElementById('ask').hidden, saved: localStorage.getItem('grun-ai-office.history.v1') }; })()` },
         // Jawaban dikirim per potongan supaya bubble yang sedang ditulis dapat diperiksa.
         { eval: `(() => { window.sent = 0; window.arrived = [];
@@ -578,7 +579,7 @@ try {
     }
     const v = (await interact(steps)).named;
     for (const w of [1366, 390]) {
-      assert.deepEqual(v[`glance${w}`], { seen: true, next: true, order: true, scroll: 0, figures: 1, topics: 'penjualan,b2b,yielding', tabs: 0, ask: true, saved: null }, `${w}: viewport pertama`);
+      assert.deepEqual(v[`glance${w}`], { seen: true, next: true, order: true, scroll: 0, figures: 1, topics: 'sales-pick-up,b2b-mail,pricing-yielding', names: 'Sales & Pick Up,B2B,Pricing & Yielding', tabs: 0, ask: true, saved: null }, `${w}: viewport pertama`);
       assert.equal(v[`draft${w}`], 'ok', `${w}: draf bertahan`);
       assert.deepEqual([v[`busy${w}`], v[`half${w}`]], [true, false], `${w}: teks tampil sebelum selesai`);
       assert.deepEqual(v[`talk${w}`], { same: true, sent: 1, arrived: 'msg user new|msg assistant new', short: true, sides: true, above: true }, `${w}: bubble`);
@@ -611,9 +612,11 @@ try {
         { as: `calm${w}`, eval: `({ panel: document.body.dataset.panel, ask: document.getElementById('ask').hidden, saved: localStorage.getItem('grun-ai-office.history.v1'), requests: ${requests}, overflow: document.documentElement.scrollWidth > innerWidth })` },
         ...clickOn('#room'),
         ...clickOn('[data-topic="penjualan"] h3 button'),
-        { waitFor: `document.getElementById('reader').dataset.key === 'papan:penjualan' && !document.getElementById('reader').hidden` }, { wait: 500 },
+        { waitFor: `document.getElementById('reader').dataset.key === 'papan:sales-pick-up' && !document.getElementById('reader').hidden` }, { wait: 500 },
         { as: `items${w}`, eval: `({ id: ${version}, text: document.querySelector('#board [data-topic="penjualan"]').textContent + document.getElementById('reader').textContent, wide: document.getElementById('workspace').scrollWidth > document.getElementById('workspace').clientWidth })` },
-        ...clickOn('#reader-actions .primary'),
+        { eval: `(document.querySelector('#reader [data-focus="rincian-sumber"]').click(), true)` }, { wait: 200 },
+        { as: `source${w}`, eval: `document.querySelector('#reader .detail-pane').textContent + document.getElementById('reader-meta').textContent` },
+        ...clickOn('#reader-actions .retry'),
         // Rinciannya terbuka di panel yang sama, untuk versi briefing yang sama.
         { as: `detail${w}`, waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator/fungsi/sales-pick-up?versi=' + ${version} && document.getElementById('reader').dataset.key === 'fungsi:sales-pick-up'`, timeout: 8000 },
         // Refresh dan kembali ke kantor tidak mengulang bubble versi yang sama.
@@ -631,7 +634,7 @@ try {
         { as: `next${w}`, waitFor: `window.nextDay && ${version}.startsWith(window.nextDay)`, timeout: 8000 },
         { wait: 1500 },
         { as: `kept${w}`, eval: `({ shown: ${shown}, focus: document.activeElement.id, draft: document.getElementById('input').value, messages: document.querySelectorAll('.msg').length })` },
-        { eval: `(() => { localStorage.clear(); return true; })()` },
+        { eval: `(() => { localStorage.clear(); sessionStorage.removeItem('grun-ai-office.draft'); return true; })()` },
       );
     }
     const v = (await interact(steps)).named;
@@ -648,8 +651,7 @@ try {
       assert.equal(v[`items${w}`].wide, false);
       assert.ok(v[`items${w}`].text.includes(fact), `${w}: ${v[`items${w}`].text}`);
       // Data lama terbaca jelas.
-      assert.match(v[`items${w}`].text, /data tanggal booking .*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA.*Data usang 8 hari/);
-      assert.match(v[`items${w}`].text, /parsial, snapshot v1/);
+      assert.match(v[`source${w}`], /tanggal booking.*22 Desember 2026.*dimuat 22 Desember 2026 09:00 WITA, snapshot v1, parsial.*Data usang 8 hari/);
       assert.deepEqual(v[`again${w}`], { shown: false, panel: '', requests: 1 }, `${w}: refresh tanpa duplikasi`);
       const [before, after] = [v[`items${w}`].id, v[`version${w}`]].map((id) => Number(id.split('.')[1]));
       assert.deepEqual([Boolean(v[`pushed${w}`]), after], [true, before + 1], `${w}: versi baru dari job tampil sendiri`);
@@ -741,7 +743,7 @@ try {
   })()`;
   // Layar pertama di desktop: Morning Board di samping laporan terbaru, dengan judul, periode, status, KPI, dan tombolnya.
   const firstView = `(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const report = box('#desk-latest'), board = box('#board');
-    return { zoom: devicePixelRatio, scrolled: document.getElementById('workspace').scrollTop, seen: ['h3', '.facts', '.data-status', '.kpis', '.primary'].every((s) => { const r = box('#desk-latest ' + s); return r.top >= 0 && r.bottom <= innerHeight; }), board: box('.board-main').top >= 0 && box('.board-main .context').bottom <= innerHeight, beside: board.right <= report.left && Math.abs(board.top - report.top) < 4 }; })()`;
+    return { zoom: devicePixelRatio, scrolled: document.getElementById('workspace').scrollTop, seen: ['h3', '.facts', '.data-status', '.kpis', '[data-focus=baca]'].every((s) => { const r = box('#desk-latest ' + s); return r.top >= 0 && r.bottom <= innerHeight; }), board: box('.board-main').top >= 0 && box('.board-main .context').bottom <= innerHeight, beside: board.right <= report.left && Math.abs(board.top - report.top) < 4 }; })()`;
   // Tinggi dokumen dan halaman di luar layar; panel dan arsip yang terbuka tidak boleh menambahnya.
   const rise = `(() => { const page = document.getElementById('workspace'); return { document: document.documentElement.scrollHeight - innerHeight, page: page.scrollHeight - page.clientHeight, top: page.scrollTop }; })()`;
   const whole = { wide: 0, page: 0, out: [], covered: [] };
@@ -751,7 +753,7 @@ try {
     ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' },
     { waitFor: `document.getElementById('gate').hidden` },
   ];
-  const filled = `document.querySelector('#desk-latest .primary') && !document.getElementById('board-report').hidden`;
+  const filled = `document.querySelector('#desk-latest [data-focus=baca]') && !document.getElementById('board-report').hidden`;
   const into = (selector) => [{ eval: `(document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' }), true)` }, { wait: 150 }];
   await step(PAGE_STEP, async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
@@ -793,23 +795,29 @@ try {
         { as: 'fitDesk', eval: fit }, { as: 'riseDesk', eval: rise },
         { viewport: { w: 1920, h: 1080 } }, { wait: 400 },
         { as: 'firstWide', eval: firstView }, { as: 'fitWide', eval: fit }, { as: 'riseWide', eval: rise },
-        ...clickOn('#desk-latest .primary'), { waitFor: `document.querySelector('#reader .reading')` }, { wait: 600 }, { as: 'riseWideDetail', eval: rise }, { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
+        ...clickOn('#desk-latest [data-focus=baca]'), { waitFor: `document.querySelector('#reader .summary')` }, { wait: 600 }, { as: 'riseWideDetail', eval: rise }, { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
         { viewport: { w: 1366, h: 768 } }, { wait: 400 },
         // Kartunya menjadi panel dengan gulir sendiri; alamatnya ikut, tanpa menambah riwayat Back atau tinggi halaman.
         { eval: `(window.depth = history.length, window.card = JSON.stringify(document.getElementById('desk-latest').getBoundingClientRect()), true)` },
-        ...clickOn('#desk-latest .primary'),
-        { as: 'read', waitFor: `location.hash.startsWith('#ruang-koordinator/laporan/') && document.querySelector('#reader .reading') && document.querySelector('#reader table') && document.querySelector('#reader .plot')` },
+        ...clickOn('#desk-latest [data-focus=baca]'),
+        { as: 'read', waitFor: `location.hash.startsWith('#ruang-koordinator/laporan/') && document.querySelector('#reader .summary') && document.querySelector('#reader .plot')` },
         { wait: 700 },
         { as: 'detail', eval: `({ heads: [...document.querySelectorAll('#reader h4')].map((el) => el.textContent), actions: [...document.querySelectorAll('#reader-actions button')].map((el) => el.ariaLabel || el.innerText.trim().replace(/\\s+/g, ' ')), kpis: document.querySelectorAll('#reader .kpis').length, depth: history.length - depth, own: (() => { const el = document.querySelector('.reader-scroll'); return el.scrollHeight > el.clientHeight; })(), behind: document.getElementById('desk-main').inert, focus: document.activeElement.matches('.reader-scroll') })` },
         { as: 'fitDetail', eval: fit }, { as: 'riseDetail', eval: rise },
+        // Tabel dan informasi sekunder tertutup sampai diminta, dan dibuka satu per satu.
+        { as: 'closedDetail', eval: `({ tables: document.querySelectorAll('#reader table').length, pane: document.getElementById('detail-pane').hidden, bar: [...document.querySelectorAll('#reader .detail-bar button')].map((el) => el.dataset.focus.slice(8)), charts: document.querySelectorAll('#reader .chart').length })` },
+        { eval: `(document.querySelector('#reader [data-focus="rincian-tabel"]').click(), true)` }, { wait: 300 },
+        { as: 'openTable', eval: `({ tables: document.querySelectorAll('#reader table').length, open: document.querySelectorAll('#reader .detail-bar [aria-expanded=true]').length })` },
+        { eval: `(document.querySelector('#reader [data-focus="rincian-sumber"]').click(), true)` }, { wait: 300 },
+        { as: 'openSource', eval: `({ tables: document.querySelectorAll('#reader table').length, open: document.querySelectorAll('#reader .detail-bar [aria-expanded=true]').length, text: document.getElementById('detail-pane').textContent.length > 20 })` },
         // Ditutup: kembali ke kartunya, dan fokus kembali ke tombol asalnya.
         ...clickOn('#reader-close'), { waitFor: `document.getElementById('reader').hidden` },
-        { as: 'closed', eval: `({ focus: document.activeElement === document.querySelector('#desk-latest .primary'), text: document.activeElement.innerText, same: JSON.stringify(document.getElementById('desk-latest').getBoundingClientRect()) === card, veil: document.getElementById('desk-latest').style.opacity, hash: location.hash, behind: document.getElementById('desk-main').inert })` },
+        { as: 'closed', eval: `({ focus: document.activeElement === document.querySelector('#desk-latest [data-focus=baca]'), text: document.activeElement.innerText, same: JSON.stringify(document.getElementById('desk-latest').getBoundingClientRect()) === card, veil: document.getElementById('desk-latest').style.opacity, hash: location.hash, behind: document.getElementById('desk-main').inert })` },
         // Hasil per fungsi bisnis: satu baris per fungsi, dibuka di panel yang sama dengan filternya.
         { as: 'agents', waitFor: `document.querySelectorAll('#desk-agents .item[data-report]').length` },
         { as: 'agentRows', eval: `[...document.querySelectorAll('#desk-agents .item[data-report]')].map((el) => [el.querySelectorAll('.row-title').length, el.querySelectorAll('.finding').length, el.querySelectorAll('.data-status').length].join())` },
         ...clickOn('#desk-agents .row'),
-        { as: 'expanded', waitFor: `location.hash.startsWith('#ruang-koordinator/fungsi/' + document.querySelector('#desk-agents .item').dataset.function) && document.querySelector('#reader .reading') && document.querySelector('#reader .filters.scope select')`, timeout: 15000 },
+        { as: 'expanded', waitFor: `location.hash.startsWith('#ruang-koordinator/fungsi/' + document.querySelector('#desk-agents .item').dataset.function) && document.querySelector('#reader .summary') && document.querySelector('#reader .filters.scope select')`, timeout: 15000 },
         { eval: `(document.querySelector('#reader [data-format=pdf]').click(), document.querySelector('#reader [data-format=html]').click(), true)` },
         { as: 'savedResult', waitFor: `saved.length === 2` },
         { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
@@ -832,10 +840,10 @@ try {
         { as: 'saved', waitFor: `saved.length === 4` },
         { as: 'files', eval: 'saved' },
         { eval: `document.querySelector('.report-card .primary').click() || true` },
-        { as: 'reading', waitFor: `/^#ruang-koordinator\\/laporan\\/[0-9a-f-]{36}$/.test(location.hash) && document.querySelectorAll('#reader table').length >= 2` }, { wait: 600 }, { as: 'fitBoth', eval: fit },
+        { as: 'reading', waitFor: `/^#ruang-koordinator\\/laporan\\/[0-9a-f-]{36}$/.test(location.hash) && document.querySelector('#reader .summary') && document.querySelector('#reader [data-focus="rincian-tabel"]')` }, { wait: 600 }, { as: 'fitBoth', eval: fit },
         // Laporan baru terbit saat yang lama dibaca: yang dibaca tetap, yang baru menunggu di tombolnya.
         { as: 'seeded', eval: `(async () => { window.held = document.getElementById('reader').dataset.key; for (const property of ['Canggu', 'Uluwatu', 'Canggu', 'Uluwatu']) await (await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': sessionStorage.getItem('grun-ai-office.code') }, body: JSON.stringify({ agentId: 'coordinator', messages: [{ role: 'user', content: 'Buat laporan Pick Up ' + property + ' kemarin' }] }) })).text(); document.dispatchEvent(new Event('visibilitychange')); return true; })()` },
-        { as: 'waiting', waitFor: `!document.getElementById('desk-fresh').hidden && document.getElementById('reader').dataset.key === held && document.querySelector('#reader .reading') && 'laporan:' + document.querySelector('#desk-latest .report').dataset.report !== held`, timeout: 10000 },
+        { as: 'waiting', waitFor: `!document.getElementById('desk-fresh').hidden && document.getElementById('reader').dataset.key === held && document.querySelector('#reader .summary') && 'laporan:' + document.querySelector('#desk-latest .report').dataset.report !== held`, timeout: 10000 },
         ...clickOn('#desk-fresh'),
         { as: 'swapped', waitFor: `document.getElementById('desk-fresh').hidden && document.getElementById('reader').dataset.key === 'laporan:' + document.querySelector('#desk-latest .report').dataset.report && location.hash.endsWith(document.querySelector('#desk-latest .report').dataset.report)` },
         // Laporan dari luar tab ini tercatat di lonceng sebelum halaman dimuat ulang.
@@ -874,24 +882,25 @@ try {
         { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
         { as: 'oldClosed', eval: `({ focus: document.activeElement.id, hash: location.hash })` },
         // Tanya atau revisi membawa laporan yang dipilih.
-        ...clickOn('#desk-latest [data-focus=tanya]'),
-        { as: 'about', waitFor: `!document.getElementById('ask').hidden && /^Tentang laporan .+: $/.test(document.getElementById('input').value) && document.activeElement.id === 'input'` },
+        ...clickOn('#desk-latest [data-focus=baca]'), { waitFor: `document.querySelector('#reader .summary')` }, { wait: 600 },
+        ...clickOn('#reader-ask'),
+        { as: 'about', waitFor: `!document.getElementById('ask').hidden && /Prioritas B2B .*versi/.test(document.getElementById('ask-about').textContent) && document.getElementById('input').value === '' && document.activeElement.id === 'input'` },
         // Revisi dikerjakan dengan cakupan laporan itu, tanpa menyebut jenis atau periodenya lagi.
         { eval: `(window.cards = document.querySelectorAll('.report-card').length, true)` },
         { type: 'jadikan PDF saja' }, { key: 'Enter' },
         { as: 'revised', waitFor: `${idle} && document.querySelectorAll('.report-card').length === cards + 1`, timeout: 30000 },
         { as: 'revision', eval: `({ title: [...document.querySelectorAll('.msg.assistant .bubble')].at(-1).innerText.includes('Prioritas B2B'), files: [...[...document.querySelectorAll('.report-card')].at(-1).querySelectorAll('[data-format]')].map((el) => el.dataset.format) })` },
-        ...clickOn('#ask-close'), { wait: 300 },
+        ...clickOn('#ask-close'), { wait: 300 }, ...clickOn('#reader-close'), { waitFor: `document.getElementById('reader').hidden` },
         { viewport: { w: 390, h: 844 } }, { wait: 400 },
         ...into('#past-open'), ...clickOn('#past-open'), { wait: 600 },
         { as: 'fitPastMobile', eval: fit }, ...clickOn('#reader-close'), { waitFor: `document.getElementById('reader').hidden` },
-        ...into('#desk-agents .row'), ...clickOn('#desk-agents .row'), { waitFor: `document.querySelector('#reader .reading')` }, { wait: 600 },
+        ...into('#desk-agents .row'), ...clickOn('#desk-agents .row'), { waitFor: `document.querySelector('#reader .summary')` }, { wait: 600 },
         { as: 'fitAgentsMobile', eval: fit },
         ...clickOn('#room'), { waitFor: `document.getElementById('reader').hidden` }, { wait: 300 },
         { as: 'fitMobile', eval: fit },
         { as: 'order', eval: `(() => { const tops = ['desk-latest', 'board', 'desk-agents', 'desk-past'].map((id) => document.getElementById(id).getBoundingClientRect().top); return tops.every((top, at) => !at || top > tops[at - 1]); })()` },
-        ...into('#desk-latest .primary'), { eval: `(window.long = document.getElementById('workspace').scrollHeight, window.at = document.getElementById('workspace').scrollTop, true)` }, ...clickOn('#desk-latest .primary'),
-        { waitFor: `document.querySelector('#reader .reading')` }, { wait: 600 },
+        ...into('#desk-latest [data-focus=baca]'), { eval: `(window.long = document.getElementById('workspace').scrollHeight, window.at = document.getElementById('workspace').scrollTop, true)` }, ...clickOn('#desk-latest [data-focus=baca]'),
+        { waitFor: `document.querySelector('#reader .summary')` }, { wait: 600 },
         { as: 'fitDetailMobile', eval: fit },
         { as: 'keptMobile', eval: `({ grown: document.getElementById('workspace').scrollHeight - long, moved: document.getElementById('workspace').scrollTop - at })` },
         ...clickOn('#room'), { wait: 300 }, ...clickOn('#ask-open'), { wait: 500 },
@@ -911,14 +920,17 @@ try {
       assert.equal(Number(v.badgeAfter), v.notices.unread - 1, 'yang dibuka tercatat dibaca');
       const { counts, expected, kinds, wanted, facts, ...desk } = v.desk;
       assert.deepEqual([counts, kinds], [expected, wanted], 'jumlah sesuai data');
-      assert.deepEqual(desk, { asked: 0, ask: true, tabs: 0, input: 0, reader: true, body: 0, plots: 1, actions: ['Baca laporan', 'Unduh PDF', 'Unduh HTML', 'Tanya atau revisi'], frames: 0 });
-      assert.deepEqual(facts.slice(0, 3), ['Periode', 'Terakhir diperiksa', 'Sumber']);
-      assert.match(v.latest.facts[1], /\d{2}\.\d{2} WITA/);
+      assert.deepEqual(desk, { asked: 0, ask: true, tabs: 0, input: 0, reader: true, body: 0, plots: 1, actions: ['PDF', 'HTML', 'Baca laporan'], frames: 0 });
+      assert.deepEqual(facts.slice(0, 3), ['Properti', 'Periode', 'Diperiksa']);
+      assert.match(v.latest.facts[2], /\d{2}\.\d{2} WITA/);
       assert.match(v.latest.status, /^(Lengkap|Parsial)( · \d+ bagian belum tersedia)? · data contoh$/);
       assert.ok(v.latest.kpis > 0, JSON.stringify(v.latest));
       for (const key of ['first', 'firstWide']) assert.deepEqual(v[key], { zoom: 1, scrolled: 0, seen: true, board: true, beside: true }, `${key}: judul, periode, status, KPI, dan Baca laporan terlihat tanpa menggulir`);
-      assert.ok(['Analisis', 'Rekomendasi', 'Sumber dan proses'].every((name) => v.detail.heads.includes(name)), v.detail.heads.join());
-      assert.deepEqual({ ...v.detail, heads: 0 }, { heads: 0, actions: ['Unduh PDF', 'Unduh HTML', 'Tanya atau revisi'], kpis: 1, depth: 0, own: true, behind: true, focus: true });
+      assert.ok(['Temuan', 'Rekomendasi'].every((name) => v.detail.heads.includes(name)), v.detail.heads.join());
+      assert.deepEqual({ ...v.detail, heads: 0 }, { heads: 0, actions: ['Unduh PDF', 'Unduh HTML'], kpis: 1, depth: 0, own: true, behind: true, focus: true });
+      assert.deepEqual([v.closedDetail.tables, v.closedDetail.pane, v.closedDetail.charts <= 2], [0, true, true], JSON.stringify(v.closedDetail));
+      for (const name of ['tabel', 'metode', 'sumber']) assert.ok(v.closedDetail.bar.includes(name), name);
+      assert.deepEqual([v.openTable, v.openSource], [{ tables: 1, open: 1 }, { tables: 0, open: 1, text: true }], 'satu rincian dalam satu waktu');
       assert.deepEqual(v.closed, { focus: true, text: 'Baca laporan', same: true, veil: '', hash: '#ruang-koordinator', behind: false }, 'panel kembali ke kartunya');
       for (const key of ['riseDesk', 'riseWide', 'riseWideDetail', 'riseDetail', 'riseAgents', 'risePast']) assert.deepEqual(v[key], { document: 0, page: 0, top: 0 }, `${key}: halaman desktop tetap satu layar`);
       assert.equal(v.folded, true, 'fokus kembali ke baris agen');
@@ -1029,7 +1041,7 @@ try {
     try {
       vite = await startVite(webPort, office.base);
       const loaded = `document.getElementById('reader').dataset.key === 'fungsi:social-media' && document.querySelector('.analysis > *') && !document.querySelector('.analysis').ariaBusy`;
-      const view = `({ hash: location.hash, title: document.getElementById('reader-title').textContent, filters: [...document.querySelectorAll('.filters.scope select')].map((el) => el.value).join(), kpis: [...document.querySelectorAll('.analysis .kpis dt')].map((el) => el.textContent), charts: document.querySelectorAll('.analysis .chart').length, tables: document.querySelectorAll('.analysis table').length, absent: document.querySelector('.analysis .absent p')?.textContent || '', frames: document.querySelectorAll('iframe').length, wide: document.documentElement.scrollWidth > innerWidth })`;
+      const view = `({ hash: location.hash, title: document.getElementById('reader-title').textContent, filters: [...document.querySelectorAll('.filters.scope select')].map((el) => el.value).join(), kpis: [...document.querySelectorAll('.analysis .kpis dt')].map((el) => el.textContent), charts: document.querySelectorAll('.analysis .chart').length, tabs: [...document.querySelectorAll('.analysis .secondary-view > .measures button')].map((el) => el.textContent), tables: document.querySelectorAll('.analysis table').length, absent: document.querySelector('.analysis .absent p')?.textContent || '', frames: document.querySelectorAll('iframe').length, wide: document.documentElement.scrollWidth > innerWidth })`;
       const pick = (name, value) => [{ eval: `(() => { const el = document.querySelector('.filters.scope [name=${name}]'); el.focus(); el.value = '${value}'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()` }, { waitFor: `location.hash.includes('${name}=${value}') && ${loaded}`, timeout: 15000 }, { wait: 300 }];
       const steps = [];
       for (const [w, h] of [[1366, 768], [390, 844]]) {
@@ -1043,7 +1055,7 @@ try {
           ...pick('periode', '30'), ...pick('brand', 'semua'), { as: `both${w}`, eval: view },
           ...pick('platform', 'pinterest'), { as: `none${w}`, eval: view },
           ...pick('platform', 'semua'), { as: `all${w}`, eval: view },
-          { as: `rows${w}`, eval: `(() => { const table = document.querySelector('.analysis section table'); return { names: [...table.querySelectorAll('tbody th')].map((el) => el.textContent), total: Boolean(table.querySelector('tfoot')) }; })()` },
+          { as: `rows${w}`, eval: `(() => { document.querySelector('.analysis [data-focus="rincian-tabel"]').click(); const table = document.querySelector('.analysis table'); return { names: [...table.querySelectorAll('tbody th')].map((el) => el.textContent), total: Boolean(table.querySelector('tfoot')) }; })()` },
           { eval: `(() => { window.saved = []; const create = URL.createObjectURL; URL.createObjectURL = (blob) => { saved.push([blob.type, blob.size]); return create(blob); }; for (const format of ['pdf', 'html']) document.querySelector('#reader [data-format=' + format + ']').click(); return true; })()` },
           { as: `saved${w}`, waitFor: `saved.length === 2 && saved.every(([, size]) => size > 3000)`, timeout: 10000 },
           { nav: `${vite.url}/?r=${w}#social-media/linkedin/stilt-studios` }, { waitFor: loaded, timeout: 30000 }, { as: `refresh${w}`, eval: view },
@@ -1052,20 +1064,82 @@ try {
       const v = (await interact(steps)).named;
       for (const w of [1366, 390]) {
         const at = (name) => v[name + w];
-        assert.deepEqual([at('old').hash, at('old').title, at('old').filters], ['#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=grun-resorts', 'Social Media', 'linkedin,grun-resorts,7'], `${w}: tautan LinkedIn lama`);
+        assert.deepEqual([at('old').hash, at('old').title, at('old').filters], ['#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=grun-resorts', 'Social Media', 'linkedin,grun-resorts,tayangan,7'], `${w}: tautan LinkedIn lama`);
         assert.deepEqual(at('old').kpis, ['Tayangan GRÜN Resorts', 'Engagement rate GRÜN Resorts']);
         assert.deepEqual(at('stilt').kpis, ['Tayangan Stilt Studios', 'Engagement rate Stilt Studios']);
         assert.equal(at('focus'), 'brand', `${w}: fokus tetap di filter`);
         assert.equal(at('both').kpis.length, 4, `${w}: kedua brand terpisah`);
-        assert.ok(at('both').charts >= 5, `${w}: tayangan, perbandingan, reach, engagement, followers, konten`);
+        assert.equal(at('both').charts, 2, `${w}: satu grafik utama dan satu pembanding`);
+        assert.ok(['Reach', 'Engagement', 'Pertumbuhan followers', 'Performa konten'].every((name) => at('both').tabs.includes(name)), at('both').tabs.join());
+        assert.equal(at('both').tables, 0, `${w}: tabel tertutup`);
         assert.match(at('none').absent, /Pinterest/, `${w}: kanal tanpa akses menyebut alasannya`);
         assert.deepEqual([at('none').charts, at('none').tables], [0, 0], `${w}: tanpa angka pengganti`);
         assert.deepEqual(at('rows'), { names: ['LinkedIn · GRÜN Resorts', 'LinkedIn · Stilt Studios', 'Instagram · GRÜN Resorts'], total: false }, `${w}: tidak dijumlahkan lintas platform`);
         assert.equal(at('saved'), true);
-        assert.equal(at('refresh').filters, 'linkedin,stilt-studios,7');
+        assert.equal(at('refresh').filters, 'linkedin,stilt-studios,tayangan,7');
         for (const name of ['old', 'stilt', 'both', 'none', 'all', 'refresh']) assert.deepEqual([at(name).frames, at(name).wide], [0, false], `${name} ${w}`);
       }
       assert.equal(office.state.luna, 0, 'analisis dikirim ke Luna');
+    } finally {
+      await stop(vite);
+      await office.stop();
+    }
+  });
+  await step(CONTEXT_STEP, async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const webPort = await freePort();
+    const office = await startOffice({ webPort });
+    try {
+      vite = await startVite(webPort, office.base);
+      const visit = (hash, key) => [{ eval: `(location.hash = ${JSON.stringify(hash)}, true)` }, { waitFor: `document.getElementById('reader').dataset.key === ${JSON.stringify(key)} && document.querySelector('#reader .analysis > *, #reader .report-body') && !document.querySelector('#reader [aria-busy=true]')`, timeout: 15000 }, { wait: 250 }];
+      const chip = `({ text: document.getElementById('ask-about').textContent, draft: document.getElementById('input').value, open: !document.getElementById('ask').hidden })`;
+      const steps = [];
+      for (const [w, h] of [[1366, 768], [390, 844]]) {
+        steps.push(
+          { viewport: { w, h } }, { nav: `${vite.url}/?k=${w}#ruang-koordinator` },
+          ...(w === 1366 ? [{ waitFor: `document.getElementById('gate') && !document.getElementById('gate').hidden`, timeout: 45000 }, ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' }] : []),
+          { waitFor: `!document.getElementById('loading') && ${filled}`, timeout: 30000 },
+          { eval: `(() => { window.bodies = []; const send = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) bodies.push(JSON.parse(init.body)); return send(url, init); }; return true; })()` },
+          { as: `closed${w}`, eval: `document.getElementById('ask').hidden` },
+          ...visit('#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=stilt-studios&periode=30', 'fungsi:social-media'),
+          ...clickOn('#reader-ask'), { waitFor: `!document.getElementById('ask').hidden` }, { wait: 400 },
+          ...clickOn('#input'), { type: 'draf manajer' }, { as: `social${w}`, eval: chip },
+          // Berpindah modul mengganti konteksnya, bukan tulisan manajer.
+          ...visit('#ruang-koordinator/fungsi/pricing-yielding?properti=uluwatu&rentang=90', 'fungsi:pricing-yielding'),
+          { eval: `(document.getElementById('ask').hidden && document.getElementById('reader-ask').click(), true)` }, { wait: 400 }, { as: `pricing${w}`, eval: chip },
+          ...visit('#ruang-koordinator/fungsi/sales-pick-up?laporan=pick-up&properti=canggu&periode=terakhir', 'fungsi:sales-pick-up'),
+          { eval: `(document.getElementById('ask').hidden && document.getElementById('reader-ask').click(), true)` }, { wait: 400 }, { as: `sales${w}`, eval: chip },
+          { eval: `(() => { const input = document.getElementById('input'); input.value = 'Berapa room nights?'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('composer').requestSubmit(); return true; })()` },
+          { waitFor: `!document.querySelector('#messages [aria-busy]') && document.querySelectorAll('.msg.assistant').length > 0`, timeout: 15000 },
+          { as: `asked${w}`, eval: `({ body: bodies.at(-1), user: document.querySelector('.msg.user .bubble').textContent, about: document.querySelector('.msg-about')?.textContent, answer: [...document.querySelectorAll('.msg.assistant')].at(-1).innerText })` },
+          // Konteks dapat dilepas; pertanyaan berikutnya tidak membawanya.
+          { eval: `(document.querySelector('#ask-about button').click(), true)` }, { wait: 150 }, { as: `dropped${w}`, eval: chip },
+          { eval: `(() => { const input = document.getElementById('input'); input.value = 'Halo'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('composer').requestSubmit(); return true; })()` },
+          { waitFor: `bodies.length === 2 && !document.querySelector('#messages [aria-busy]')`, timeout: 15000 }, { as: `free${w}`, eval: `bodies.at(-1).context ?? null` },
+          // Laporan historis membawa ID dan versinya.
+          { eval: `(async () => { const { reports } = await (await fetch('/api/office/feed', { headers: { 'x-access-code': sessionStorage.getItem('grun-ai-office.code') } })).json(); window.old = reports.find(({ id }) => /^\\d{4}-.*\\.revenue-yield$/.test(id)).id; location.hash = '#ruang-koordinator/laporan/' + old; return true; })()` },
+          { waitFor: `document.getElementById('reader').dataset.key === 'laporan:' + old && document.querySelector('#reader .report-body')`, timeout: 10000 }, { wait: 300 },
+          { eval: `(document.getElementById('ask').hidden && document.getElementById('reader-ask').click(), true)` }, { wait: 400 },
+          { as: `stored${w}`, eval: `({ version: old.split('.').slice(0, 2).join('.'), ...${chip} })` },
+          { eval: `(sessionStorage.removeItem('grun-ai-office.draft'), localStorage.clear(), true)` },
+        );
+      }
+      const v = (await interact(steps)).named;
+      for (const w of [1366, 390]) {
+        const at = (name) => v[name + w];
+        assert.equal(at('closed'), true, `${w}: percakapan tidak terbuka sendiri`);
+        assert.match(at('social').text, /Social Media.*LinkedIn.*Stilt Studios.*2026/, `${w}: platform, brand, periode`);
+        assert.match(at('pricing').text, /Pricing & Yielding.*Uluwatu.*202[67].*90 hari/, `${w}: properti dan tanggal inap`);
+        assert.match(at('sales').text, /Sales & Pick Up.*Pick Up.*Canggu/, `${w}: laporan dan properti`);
+        for (const name of ['social', 'pricing', 'sales']) assert.equal(at(name).draft, 'draf manajer', `${w} ${name}: tulisan manajer tidak diganti`);
+        assert.equal(at('asked').body.context.module, 'sales-pick-up');
+        assert.match(at('asked').body.context.query, /properti=canggu/);
+        assert.equal(at('asked').body.messages.at(-1).content, 'Berapa room nights?', `${w}: pertanyaan terkirim apa adanya`);
+        assert.match(at('asked').about, /Pick Up.*Canggu/);
+        assert.match(at('asked').answer, /Pick Up · GRÜN Canggu[\s\S]*Room nights: \d+/);
+        assert.ok(!/Canggu/.test(at('dropped').text) && at('free') === null, `${w}: ${JSON.stringify([at('dropped'), at('free')])}`);
+        assert.ok(at('stored').text.includes(at('stored').version), `${w}: ${JSON.stringify(at('stored'))}`);
+      }
     } finally {
       await stop(vite);
       await office.stop();
@@ -1104,7 +1178,7 @@ try {
         for (let at = 0; at < 8; at += 1) { document.getElementById('chips-more').click(); await rest(at % 2 ? 60 : 420); document.getElementById('chips-more').click(); await rest(at % 2 ? 60 : 320);
           document.getElementById('notice-button').click(); await rest(at % 2 ? 60 : 420); document.getElementById('notice-button').click(); await rest(at % 2 ? 60 : 320);
           document.getElementById('ask-open').click(); await rest(at % 2 ? 60 : 420); document.getElementById('ask-close').click(); await rest(at % 2 ? 60 : 320);
-          document.querySelector('#desk-latest .primary').click(); await rest(at % 2 ? 60 : 420); document.getElementById('reader-close').click(); await rest(at % 2 ? 60 : 360); }
+          document.querySelector('#desk-latest [data-focus=baca]').click(); await rest(at % 2 ? 60 : 420); document.getElementById('reader-close').click(); await rest(at % 2 ? 60 : 360); }
         const running = () => document.getAnimations().filter((a) => a.playState === 'running').length;
         await rest(1000); for (let at = 0; at < 30 && running(); at += 1) await rest(100); window.setInterval = plan;
         return { timers, checks: window.checks - checks, menu: document.getElementById('more-menu').hidden, notices: document.getElementById('notice-menu').hidden, ask: document.getElementById('ask').hidden, reader: document.getElementById('reader').hidden, card: document.getElementById('desk-latest').style.opacity, moving: document.getAnimations().filter((a) => a.playState === 'running').length, left: [...document.querySelectorAll('.glass[style*="width"], .glass-body[style*="clip"], #reader [style*="transform"], .desk [style*="transform"]')].map((el) => el.cloneNode().outerHTML) }; })()`;
@@ -1135,9 +1209,9 @@ try {
         { as: 'auditNotices', eval: audit },
         { key: 'Escape' }, { as: 'noticesClosed', waitFor: `document.getElementById('notice-menu').hidden && document.activeElement.id === 'notice-button'` },
         // Analisis dua fungsi di Koordinator: laporan ruang Operations dan Sales & Pick Up.
-        { eval: `(location.hash = '#operations-desk', true)` }, { waitFor: `document.querySelector('#reader .report-body.ops')`, timeout: 15000 }, { wait: 900 },
+        { eval: `(location.hash = '#operations-desk', true)` }, { waitFor: `document.getElementById('reader').dataset.key === 'fungsi:operations' && document.querySelector('#reader .analysis .summary')`, timeout: 15000 }, { wait: 900 },
         { as: 'auditOps', eval: audit },
-        { eval: `(location.hash = '#reporting-desk/sales-production', true)` }, { waitFor: `document.getElementById('reader').dataset.key === 'fungsi:sales-pick-up' && document.querySelector('#reader .analysis .reading')`, timeout: 20000 }, { wait: 900 },
+        { eval: `(location.hash = '#reporting-desk/sales-production', true)` }, { waitFor: `document.getElementById('reader').dataset.key === 'fungsi:sales-pick-up' && document.querySelector('#reader .analysis .summary')`, timeout: 20000 }, { wait: 900 },
         { as: 'auditSales', eval: audit },
         { eval: patch },
         // Dari kantor ke halaman: kantor memudar sementara halamannya datang, lalu berhenti digambar. Tanpa GPU kantor 3D
@@ -1154,8 +1228,8 @@ try {
         { as: 'grown', eval: `(async () => { const glass = document.querySelector('#reader > .glass'), row = document.querySelector('#desk-agents .row'); const from = row.getBoundingClientRect(); row.click(); const heights = [], titles = new Set();
           for (const end = performance.now() + 700; performance.now() < end;) { heights.push(Math.round(glass.getBoundingClientRect().height)); titles.add(Math.round(document.getElementById('reader-title').getBoundingClientRect().top)); await new Promise((go) => requestAnimationFrame(go)); }
           return { start: Math.abs(heights[0] - from.height) < 6, steps: new Set(heights).size, title: titles.size, frames: heights.length, end: heights.at(-1) === Math.round(document.getElementById('reader').getBoundingClientRect().height) }; })()` },
-        { waitFor: `document.querySelector('#reader .reading') && document.querySelector('.reader-scroll').dataset.scroll === 'halus'` }, { wait: 900 },
-        { as: 'charted', eval: `({ bars: document.querySelectorAll('#reader .plot :is(i, path)').length > 0, waiting: [...document.querySelectorAll('#reader .plot.waiting')].filter((el) => el.getBoundingClientRect().top < innerHeight).length })` },
+        { waitFor: `document.querySelector('#reader .summary') && document.querySelector('.reader-scroll').dataset.scroll === 'halus'` }, { wait: 900 },
+        { as: 'charted', eval: `({ bars: document.querySelectorAll('#reader .plot :is(i, path)').length > 0, waiting: [...document.querySelectorAll('#reader .plot.waiting')].filter((el) => el.getBoundingClientRect().top < document.querySelector('.reader-scroll').getBoundingClientRect().bottom).length })` },
         // Keyboard pada grafik: satu perhentian Tab, panah berpindah dan menyebut angka, Enter menandai baris tabel yang sama.
         { eval: `(window.picked = document.querySelector('#reader .plot .mark[tabindex="0"]'), picked.closest('.plot').scrollIntoView({ block: 'center' }), picked.focus({ preventScroll: true, focusVisible: true }), true)` },
         { key: 'ArrowRight' }, { key: 'ArrowLeft' }, { wait: 150 },
@@ -1173,7 +1247,7 @@ try {
         { key: 'PageDown' }, { wait: 900 },
         { as: 'paged', eval: `${top} > 100` },
         { eval: `(document.querySelector('.reader-scroll').scrollTop = 120, document.querySelector('#reader-actions [data-format=pdf]').focus({ preventScroll: true }), true)` }, { wait: 200 },
-        { eval: `(window.kept = { key: document.getElementById('reader').dataset.key, focus: document.activeElement, part: document.querySelector('#reader .reading') }, true)` },
+        { eval: `(window.kept = { key: document.getElementById('reader').dataset.key, focus: document.activeElement, part: document.querySelector('#reader .summary') }, true)` },
         { as: 'arrive', ...update({ ...other, id: 'uji-4', findings: ['Satu temuan baru tanpa angka yang menambah tinggi laporan.', 'Temuan kedua.', 'Temuan ketiga.'] }) },
         { as: 'steady', eval: `({ focus: document.activeElement === kept.focus, open: document.getElementById('reader').dataset.key === kept.key && kept.part.isConnected, top: Math.round(${top}) })` },
         { as: 'auditReader', eval: audit },
@@ -1195,7 +1269,7 @@ try {
         { as: 'calmTick', ...update(one) }, { as: 'calmMoved', ...update(two) },
         { as: 'calmMenu', eval: `(() => { document.getElementById('chips-more').click(); const open = [document.getElementById('more-menu').hidden, document.getAnimations().filter((a) => a.playState === 'running').length]; document.getElementById('chips-more').click(); return [...open, document.getElementById('more-menu').hidden]; })()` },
         { as: 'calmReader', eval: `(() => { document.querySelector('#desk-agents .row').click(); const glass = document.querySelector('#reader > .glass').getBoundingClientRect(), panel = document.getElementById('reader').getBoundingClientRect(); return [document.getElementById('reader').hidden, glass.height === panel.height, document.getAnimations().filter((a) => a.playState === 'running').length]; })()` },
-        { waitFor: `document.querySelector('#reader .reading')` }, { wait: 300 },
+        { waitFor: `document.querySelector('#reader .summary')` }, { wait: 300 },
         { as: 'calmScroll', eval: `document.querySelector('.reader-scroll').dataset.scroll` },
         { as: 'calmBars', eval: `document.querySelectorAll('#reader .waiting').length` },
         wheelAt('.reader-scroll', 200), { wait: 600 },

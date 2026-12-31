@@ -34,7 +34,7 @@ fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect()
 }
 
-fn kind(text: &str, words: &[&str]) -> Option<Kind> {
+pub(super) fn kind(text: &str, words: &[&str]) -> Option<Kind> {
     let has = |terms: &[&str]| terms.iter().any(|term| words.contains(term));
     let says = |phrases: &[&str]| phrases.iter().any(|phrase| text.contains(phrase));
     Some(if says(&["morning board"]) || has(&["briefing"]) {
@@ -74,7 +74,7 @@ fn kind(text: &str, words: &[&str]) -> Option<Kind> {
 }
 
 /// Dua tanggal, "1 sampai 7 Desember 2026", nama bulan, atau periode yang juga dikenal chat.
-fn range(words: &[&str], today: NaiveDate) -> Option<Result<DateRange, &'static str>> {
+pub(super) fn range(words: &[&str], today: NaiveDate) -> Option<Result<DateRange, &'static str>> {
     const INVALID: &str = "Tanggalnya tidak valid.";
     let month = |word: &str| MONTHS.iter().position(|name| *name == word).map(|at| at as u32 + 1);
     let year = |word: &str| word.parse::<i32>().ok().filter(|year| word.len() == 4 && (2020..2100).contains(year));

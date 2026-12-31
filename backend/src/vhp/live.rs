@@ -19,6 +19,14 @@ pub(crate) struct Night {
     pub(crate) checked_at: DateTime<FixedOffset>,
 }
 
+/// Kamar yang tidak dapat dijual pada satu malam, hari ini ke depan.
+pub(crate) struct Closed {
+    pub(crate) date: NaiveDate,
+    pub(crate) rooms: i64,
+    pub(crate) kinds: BTreeMap<String, i64>,
+    pub(crate) checked_at: DateTime<FixedOffset>,
+}
+
 fn account(property: Property) -> Account {
     if property == Property::Uluwatu { Account::Uluwatu } else { Account::Collective }
 }
@@ -74,22 +82,34 @@ impl Direct {
         }).collect()
     }
 
-    fn dates(&self, account: Account) -> Vec<NaiveDate> {
-        let folder = self.data.join(account.id()).join(Endpoint::Reservations.id());
+    /// Out of order satu akun mulai `from`. Akun Collective tidak dapat dipisah per properti, jadi angkanya satu akun.
+    pub(crate) fn closed(&self, uluwatu: bool, from: NaiveDate) -> Vec<Closed> {
+        let account = if uluwatu { Account::Uluwatu } else { Account::Collective };
+        let mut dates: Vec<_> = self.dates(account, Endpoint::OutOfOrder).into_iter().filter(|date| *date >= from).collect();
+        dates.sort_unstable();
+        dates.into_iter().filter_map(|date| {
+            let stored = pull::stored(&self.data, account, Endpoint::OutOfOrder, date).inspect_err(|error| eprintln!("{error:#}")).ok()??;
+            let Figures::OutOfOrder { rooms, by_type } = stored.figures else { return None };
+            (stored.synthetic == crate::hermes::fixture_enabled()).then_some(Closed { date, rooms, kinds: by_type, checked_at: stored.checked_at })
+        }).collect()
+    }
+
+    fn dates(&self, account: Account, endpoint: Endpoint) -> Vec<NaiveDate> {
+        let folder = self.data.join(account.id()).join(endpoint.id());
         fs::read_dir(folder).into_iter().flatten()
             .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse().ok()).collect()
     }
 
     /// Tanggal booking terakhir yang pernah ditarik.
     pub(crate) fn newest(&self) -> Option<NaiveDate> {
-        Account::ALL.into_iter().flat_map(|account| self.dates(account)).max()
+        Account::ALL.into_iter().flat_map(|account| self.dates(account, Endpoint::Reservations)).max()
     }
 
     /// Perubahan angka di antara dua pembacaan nyata. Pembacaan pertama bukan perubahan.
     pub(crate) fn notices(&self) -> Vec<Notice> {
         let mut found = Vec::new();
         for account in Account::ALL {
-            for date in self.dates(account) {
+            for date in self.dates(account, Endpoint::Reservations) {
                 let Ok(Some(stored)) = pull::stored(&self.data, account, Endpoint::Reservations, date) else { continue };
                 let Some(change) = stored.changed.filter(|_| stored.synthetic == crate::hermes::fixture_enabled()) else { continue };
                 for (property, [old, new]) in change.totals {
@@ -134,6 +154,11 @@ pub(crate) mod tests {
         let house = json!({"in-house": {"rooms": rooms, "complimentary_rooms": 2, "lodging": 1, "rooms_by_type": {}, "duplicates": 0}});
         write(folder, "uluwatu", "inhouseGuestList", date, &json!({"version": 1, "loaded_at": "2026-12-31T12:00:00+08:00", "checked_at": "2026-12-31T12:30:00+08:00",
             "failed_at": null, "complete": complete, "synthetic": false, "figures": house, "properties": {"GRÜN Uluwatu": house}}));
+    }
+
+    pub(crate) fn closed(folder: &std::path::Path, account: &str, date: &str, rooms: i64) {
+        write(folder, account, "historyOOO", date, &json!({"version": 1, "loaded_at": "2026-12-31T12:00:00+08:00", "checked_at": "2026-12-31T12:30:00+08:00",
+            "failed_at": null, "complete": false, "synthetic": false, "figures": {"out-of-order": {"rooms": rooms, "by_type": {"DLX": rooms}}}}));
     }
 
     fn write(folder: &std::path::Path, account: &str, endpoint: &str, date: &str, stored: &Value) {

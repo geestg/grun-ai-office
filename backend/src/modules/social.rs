@@ -24,6 +24,9 @@ pub(super) const PLATFORMS: [(&str, &str, &str); 5] = [
 ];
 const POSTS: usize = 10;
 
+/// Metrik yang dapat memimpin analisis. Yang dipilih menjadi angka utama dan grafik utamanya.
+pub(super) const METRICS: [(&str, &str); 4] = [("tayangan", "Tayangan"), ("reach", "Reach"), ("interaksi", "Interaksi"), ("followers", "Followers baru")];
+
 pub(super) fn brand(slug: &str) -> &'static str {
     PAGES.iter().find(|page| page.2 == slug).map_or("", |page| page.1)
 }
@@ -195,7 +198,7 @@ impl Feed {
     }
 
     /// `Err` berisi alasan bila kanal yang dipilih belum punya data.
-    pub(super) fn document(&self, on: Option<&str>, of: Option<&str>, range: DateRange) -> Result<Document, String> {
+    pub(super) fn document(&self, on: Option<&str>, of: Option<&str>, metric: &str, range: DateRange) -> Result<Document, String> {
         let mut chosen: Vec<_> = self.channels.iter().filter(|channel| on.is_none_or(|slug| channel.platform == slug) && of.is_none_or(|slug| channel.brand == slug)).collect();
         if chosen.is_empty() {
             let reason = on.and_then(|slug| PLATFORMS.iter().find(|known| known.0 == slug)).filter(|known| !self.channels.iter().any(|channel| channel.platform == known.0)).map(|known| known.2);
@@ -219,6 +222,7 @@ impl Feed {
         let length = range.dates().count();
 
         let mut changes = Vec::new();
+        let mut rates = Vec::new();
         let rows: Vec<_> = chosen.iter().map(|channel| {
             let totals = |of: fn(&Daily) -> Option<u64>| (channel.total(range, of), channel.total(last, of));
             let ((views, views_before), (acts, acts_before)) = (totals(|day| day.impressions), totals(|day| day.engagements));
@@ -228,13 +232,19 @@ impl Feed {
             if known < length {
                 out.missing.push(Missing { title: format!("Tayangan {}", channel.name()), reason: format!("{} dari {length} hari tidak punya nilai di sumber.", length - known) });
             }
-            if let Some(views) = views {
-                let against = moved.map_or_else(|| ", tanpa pembanding".into(), |moved| format!(", {} terhadap periode sebelumnya", say(json!(moved), Unit::Change)));
-                out.findings.push(format!("{}: {} tayangan{against}.", channel.name(), say(json!(views), Unit::Count)));
+            if let (Some(views), None) = (views, moved) {
+                out.findings.push(format!("{}: {} tayangan, tanpa pembanding.", channel.name(), say(json!(views), Unit::Count)));
             }
+            rates.extend(share.map(|share| (share, channel.name())));
             changes.extend(moved.map(|moved| (moved, channel.name())));
             let label = if platforms.len() > 1 { channel.name() } else { brand(channel.brand).to_owned() };
-            out.kpis.push(Kpi { label: format!("Tayangan {label}"), unit: Unit::Count, value: json!(views) });
+            let (name, unit, value) = match metric {
+                "reach" => ("Reach per hari", Unit::Decimal, json!(reach)),
+                "interaksi" => ("Interaksi", Unit::Count, json!(acts)),
+                "followers" => ("Followers", Unit::Count, json!(channel.followers)),
+                _ => ("Tayangan", Unit::Count, json!(views)),
+            };
+            out.kpis.push(Kpi { label: format!("{name} {label}"), unit, value });
             if platforms.len() == 1 {
                 out.kpis.push(Kpi { label: format!("Engagement rate {label}"), unit: Unit::Percent, value: json!(share) });
             }
@@ -261,11 +271,16 @@ impl Feed {
                 let section = Section::new(&title, Table::new(&columns, rows)).chart(ChartSpec::line(chart, purpose, &(1..=mine.len()).collect::<Vec<_>>()));
                 (known > 1).then(|| match note { Some(note) => section.note(note), None => section })
             };
-            out.sections.extend(daily("Tren tayangan", "Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", None, |day| day.impressions));
-            if platforms.len() > 1 { continue }
-            out.sections.extend(daily("Reach", "Akun unik yang dijangkau per hari", "Berapa orang berbeda yang melihat setiap hari?", Some("Reach dihitung unik per hari. Satu orang bisa muncul di beberapa hari, jadi angkanya tidak dijumlahkan."), |day| day.reach));
-            out.sections.extend(daily("Engagement", "Interaksi per hari", "Hari mana yang paling banyak ditanggapi?", None, |day| day.engagements));
-            out.sections.extend(daily("Pertumbuhan followers", "Followers baru per hari", "Apakah pengikut bertambah merata?", None, |day| day.follows));
+            // Beberapa platform hanya memuat metrik yang dipilih; satu platform memuat semuanya.
+            let alone = platforms.len() == 1;
+            let first = out.sections.len();
+            if alone || metric == "tayangan" { out.sections.extend(daily("Tren tayangan", "Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", None, |day| day.impressions)); }
+            if alone || metric == "reach" { out.sections.extend(daily("Reach", "Akun unik yang dijangkau per hari", "Berapa orang berbeda yang melihat setiap hari?", Some("Reach dihitung unik per hari. Satu orang bisa muncul di beberapa hari, jadi angkanya tidak dijumlahkan."), |day| day.reach)); }
+            if alone || metric == "interaksi" { out.sections.extend(daily("Engagement", "Interaksi per hari", "Hari mana yang paling banyak ditanggapi?", None, |day| day.engagements)); }
+            if alone || metric == "followers" { out.sections.extend(daily("Pertumbuhan followers", "Followers baru per hari", "Apakah pengikut bertambah merata?", None, |day| day.follows)); }
+            if !alone { continue }
+            let title = match metric { "reach" => "Reach", "interaksi" => "Engagement", "followers" => "Pertumbuhan followers", _ => "Tren tayangan" };
+            out.sections[first..].sort_by_key(|section| section.title != title);
             if range.dates().any(|date| mine.iter().any(|channel| channel.on(date, |day| day.follows).is_none())) {
                 out.missing.push(Missing { title: "Followers baru".into(), reason: "Sumber menerbitkan followers baru lebih lambat daripada tayangan, jadi tanggal terakhir bisa kosong.".into() });
             }
@@ -290,7 +305,7 @@ impl Feed {
             }
         }
         // Satu platform dibuka oleh trennya; beberapa platform oleh perbandingannya.
-        let at = if platforms.len() == 1 { out.sections.len().min(1) } else { 0 };
+        let at = if platforms.len() == 1 || metric != "tayangan" { out.sections.len().min(1) } else { 0 };
         out.sections.insert(at, summary);
         if on.is_none() {
             let absent: Vec<_> = PLATFORMS.iter().filter(|known| !self.channels.iter().any(|channel| channel.platform == known.0)).collect();
@@ -302,6 +317,15 @@ impl Feed {
                 }).collect())));
         }
 
+        // Temuan menyebut perbandingan yang tidak terbaca dari angka utamanya.
+        rates.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Interaksi tiap platform didefinisikan berbeda, jadi rasionya hanya dibandingkan di dalam satu platform.
+        if let ([(share, name), _, ..], 1) = (rates.as_slice(), platforms.len()) {
+            out.findings.insert(0, format!("Engagement rate tertinggi: {name}, {} dari tayangannya.", say(json!(share), Unit::Percent)));
+        }
+        if let Some((moved, name)) = changes.iter().max_by(|a, b| a.0.abs().total_cmp(&b.0.abs())) {
+            out.findings.insert(0, format!("Perubahan tayangan terbesar: {name}, {} terhadap periode sebelumnya.", say(json!(moved), Unit::Change)));
+        }
         changes.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, name) in changes.iter().filter(|(moved, _)| moved.round() < 0.0) {
             out.recommendations.push(format!("Tayangan {name} turun. Bandingkan jumlah dan jenis konten yang terbit pada kedua periode sebelum mengubah jadwal."));
@@ -334,14 +358,14 @@ mod tests {
     #[test]
     fn platforms_stay_apart_and_brands_stay_distinguishable() {
         let feed = Feed::fixture(range(7).end).unwrap();
-        let all = feed.document(None, None, range(30)).unwrap();
+        let all = feed.document(None, None, "tayangan", range(30)).unwrap();
         all.validate().unwrap();
         let public = all.public();
         let names: Vec<_> = public["sections"][0]["rows"].as_array().unwrap().iter().map(|row| row[0].as_str().unwrap().to_owned()).collect();
         assert_eq!(names, ["LinkedIn · GRÜN Resorts", "LinkedIn · Stilt Studios", "Instagram · GRÜN Resorts"]);
         assert!(public["sections"][0]["total"].is_null(), "metrik lintas platform tidak dijumlahkan");
         assert!(all.missing.iter().any(|gap| gap.title == "Pinterest"));
-        let one = feed.document(Some("linkedin"), Some("stilt-studios"), range(30)).unwrap();
+        let one = feed.document(Some("linkedin"), Some("stilt-studios"), "tayangan", range(30)).unwrap();
         one.validate().unwrap();
         assert_eq!(one.property, "Stilt Studios");
         let titles: Vec<_> = one.public()["sections"].as_array().unwrap().iter().map(|section| section["title"].as_str().unwrap().to_owned()).collect();
@@ -354,7 +378,7 @@ mod tests {
         let mut feed = Feed::fixture(range(7).end).unwrap();
         feed.channels.truncate(1);
         feed.channels[0].days.remove(&range(7).start);
-        let found = feed.document(None, None, range(7)).unwrap();
+        let found = feed.document(None, None, "tayangan", range(7)).unwrap();
         found.validate().unwrap();
         assert!(found.kpis[0].value.is_null());
         assert_eq!(found.status, PARTIAL);
@@ -363,7 +387,7 @@ mod tests {
     #[test]
     fn an_unconnected_channel_explains_itself() {
         let feed = Feed::fixture(range(7).end).unwrap();
-        assert!(feed.document(Some("pinterest"), None, range(7)).err().unwrap().contains("Pinterest"));
-        assert!(feed.document(Some("instagram"), Some("stilt-studios"), range(7)).is_err());
+        assert!(feed.document(Some("pinterest"), None, "tayangan", range(7)).err().unwrap().contains("Pinterest"));
+        assert!(feed.document(Some("instagram"), Some("stilt-studios"), "tayangan", range(7)).is_err());
     }
 }

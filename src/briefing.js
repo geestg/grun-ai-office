@@ -1,7 +1,9 @@
 import { getCode } from './chat.js';
 import { chart } from './chart.js';
 import { dateLabel } from './report.js';
+import { FUNCTIONS, placeOf } from './functions.js';
 import { icon } from './icons.js';
+import { detailBar, reportBody, reportKpis } from './report-layout.js';
 import { meaningful, statusLabel } from './reports.js';
 import { glow, tick } from './motion.js';
 
@@ -11,8 +13,8 @@ export const BRIEFING_AGENT = 'coordinator';
 
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
 const POLL_MS = 5 * 60_000; // versi baru dari pemuatan VHP berikutnya, tanpa membaca ulang sumber
-// Fungsi bisnis yang memuat rincian tiap temuan.
-const LINKS = { penjualan: 'Buka Sales & Pick Up', langsung: 'Buka Sales & Pick Up', b2b: 'Buka B2B & Mail', yielding: 'Buka Pricing & Yielding', sosial: 'Buka Social Media', tamu: 'Buka Operations' };
+// Hasil terjadwal yang terbit bersama briefing ini, dengan ID dan versinya sendiri. Dipakai sebagai konteks pertanyaan.
+const RESULTS = { penjualan: 'revenue-yield', yielding: 'rate-parity', sosial: 'social-media' };
 const $ = (id) => document.getElementById(id);
 const store = {
   get() { try { return localStorage.getItem(KEY_SEEN) || ''; } catch { return ''; } },
@@ -57,16 +59,32 @@ export function alertOf({ date, official, refresh_failed, source_alert }) {
   return source_alert ? 'Pemuatan VHP berikutnya terlambat.' : '';
 }
 
-// Tiga prioritas teratas tampil di papan. Sisanya, data yang belum ada, dan sumbernya dibuka di panel.
-const TOP = 3;
+// Papan adalah ringkasan per fungsi bisnis. Setiap fungsi punya satu temuan utama dari briefing resmi; temuan resmi lain dan
+// angka terkini dari VHP menyusul di bawahnya dengan namanya sendiri. Isi briefing resminya tidak diubah.
+export const TOP = 4;
 const MINI = 3; // baris grafik ringkas di papan
-export function ranked(items) {
-  const priorities = items.filter((entry) => entry.weight > 0);
-  return priorities.length ? priorities.slice(0, TOP) : items.slice(0, TOP);
+export function categories({ items, direct }) {
+  const found = new Map();
+  for (const entry of [...items, direct].filter(Boolean)) {
+    const { fn } = placeOf(entry);
+    if (!fn) continue;
+    if (!found.has(fn.id)) found.set(fn.id, { fn, official: [], live: null });
+    if (entry.topic === 'langsung') found.get(fn.id).live = entry; else found.get(fn.id).official.push(entry);
+  }
+  return [...found.values()].map(({ fn, official, live }) => {
+    const [lead = live, ...others] = [...official].sort((a, b) => b.weight - a.weight);
+    return { fn, lead, others, live: lead === live ? null : live };
+  }).sort((a, b) => b.lead.weight - a.lead.weight || FUNCTIONS.indexOf(a.fn) - FUNCTIONS.indexOf(b.fn));
+}
+// Yang tampil di papan: fungsi dengan temuan yang perlu perhatian atau angka terkini, paling banyak empat.
+export function ranked(briefing) {
+  const all = categories(briefing);
+  const priorities = all.filter(({ lead, live }) => lead.weight > 0 || live);
+  return (priorities.length ? priorities : all).slice(0, TOP);
 }
 
 // Morning Board: versi terbaru. Rincian setiap temuan dibuka di panel baca, jadi papannya tidak memanjang.
-export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcome }) {
+export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcome, onVersion }) {
   const root = $('board');
   const status = $('board-status');
   const board = $('board-report');
@@ -86,13 +104,9 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
   const plain = (iso) => shortDate(iso).concat(' ', iso.slice(0, 4));
   const span = (entry) => [...new Set([entry.period_start, entry.period_end])].map(plain).join(' sampai ');
   const mark = (node, name) => { node.dataset.share = name; return node; };
-  const table = ({ head, rows }) => el('div', { className: 'md-table-scroll', tabIndex: 0 }, el('table', {},
-    el('thead', {}, el('tr', {}, ...head.map((textContent) => el('th', { scope: 'col', textContent })))),
-    el('tbody', {}, ...rows.map(([first, ...cells]) => el('tr', {},
-      el('th', { scope: 'row', textContent: first }), ...cells.map((textContent) => el('td', { textContent })))))));
-
+  const LIVE = 'Terkini dari VHP, di luar briefing resmi';
   // Angka utama dan satu konteks. Versi dari build lama belum punya angka utama, jadi kalimat pendeknya dipakai.
-  const figureOf = (entry) => entry.lead && mark(el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: entry.lead.unit })), 'utama');
+  const figureOf = (entry) => entry.lead && mark(el('p', { className: 'figure' }, el('strong', { textContent: entry.lead.value }), ' ', el('span', { textContent: placeOf(entry).unit })), 'utama');
   function contextOf(entry) {
     // "14 booking · data 22 Des · parsial" memakai bentuk status yang sama dengan laporannya.
     const dated = entry.lead && /^(.*?) · data .+? · (lengkap|parsial)(?:, (.+))?$/.exec(entry.context);
@@ -101,64 +115,97 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
       : [entry.lead ? entry.context : entry.headline]));
   }
 
-  function topicView(topic) {
-    return { key: `papan:${topic}`, name: 'Temuan', draw() {
-      const entry = entries(last).find((found) => found.topic === topic);
-      if (!entry) return { title: 'Morning Board', content: [el('p', { textContent: 'Temuan ini tidak ada lagi di briefing terbaru.' })] };
-      const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
-      const range = entry.period_start === entry.period_end
-        ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`;
-      const link = LINKS[entry.topic] && el('button', { type: 'button', className: 'retry primary', textContent: LINKS[entry.topic] });
-      if (link) link.addEventListener('click', () => onLink(entry, last));
-      const part = (title, ...children) => el('section', {}, el('h4', { textContent: title }), ...children);
-      const evidence = [
-        ...(entry.figures.length ? [part('Angka', el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])))] : []),
-        ...(entry.table ? [part('Tabel', table(entry.table))] : [])];
+  // Satu fungsi di panel memakai susunan laporan yang sama: angka utama dari temuan resminya, lalu semua temuan, tindakan,
+  // grafik, tabel, dan sumber fungsi itu.
+  const chartTable = (spec) => {
+    const series = spec.measures.flatMap((measure) => measure.series);
+    return { head: ['', ...series.map(({ label }) => label)], numeric: [false, ...series.map(() => true)], rows: spec.labels.map((label, row) => [label, ...series.map(({ shown: text }) => text[row] ?? null)]) };
+  };
+  function documentOf({ lead, others, live }) {
+    const all = [lead, ...others, live].filter(Boolean);
+    const name = (entry) => placeOf(entry).scope;
+    const sections = all.flatMap((entry) => {
       const spec = last.charts?.[entry.topic];
-      if (spec) evidence.unshift(part('Grafik', chart(spec)));
-      const detail = el('div', { className: evidence.length ? 'report-body' : 'report-body single' },
-        el('div', { className: 'reading' },
-          part('Temuan', el('p', { textContent: entry.finding })),
-          ...(entry.action ? [part('Tindakan', el('p', { textContent: [entry.action, entry.owner && `Pemilik: ${entry.owner}.`].filter(Boolean).join(' ') }))] : []),
-          part('Sumber', el('p', { className: 'note', textContent: [
-            `${entry.property}, data ${entry.basis} ${range}.`,
-            `${entry.source}, ${time}, ${entry.completeness}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}.`,
-            entry.stale_days ? `Data usang ${entry.stale_days} hari.` : '', entry.note,
-          ].filter(Boolean).join(' ') }))),
-        ...(evidence.length ? [el('div', { className: 'evidence' }, ...evidence)] : []));
-      detail.dataset.topic = entry.topic;
-      return { title: entry.title, meta: [el('p', { className: 'note', textContent: `${entry.property} · data ${entry.basis}` })], actions: [link], content: [el('div', { className: 'lead' }, ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry)), detail] };
-    } };
-  }
-  const wholeView = { key: 'papan', name: 'Morning Board', draw() {
-    const rows = entries(last).map((entry) => {
-      const row = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: entry.title }), el('span', { className: 'finding', textContent: entry.headline, title: entry.headline })));
-      row.insertAdjacentHTML('beforeend', icon('arrow-right'));
-      row.dataset.focus = entry.topic;
-      row.dataset.topic = entry.topic;
-      row.addEventListener('click', () => reader.push(topicView(entry.topic)));
-      return el('li', { className: 'item' }, row);
+      return [
+        spec && { title: `Grafik ${name(entry)}`, chart: spec, ...chartTable(spec) },
+        entry.figures.length > 0 && { title: `Angka ${name(entry)}`, head: ['Ukuran', 'Nilai'], numeric: [false, true], rows: entry.figures.map(({ label, value }) => [label, value]), note: entry.note },
+        entry.table && { title: `Rincian ${name(entry)}`, head: entry.table.head, numeric: entry.table.head.map((_, at) => at > 0), rows: entry.table.rows },
+      ].filter(Boolean);
     });
-    const part = (title, ...children) => el('section', {}, el('h4', { textContent: title }), ...children);
-    return { title: 'Morning Board', meta: [el('p', { className: 'note', textContent: `Briefing ${dateLabel(last.date)}${last.synthetic ? ' · data contoh' : ''}` })],
-      content: [part('Semua temuan', el('ul', { className: 'rows' }, ...rows)), el('div', { className: 'report-body' },
-        el('div', { className: 'reading' }, part('Sumber dan versi', el('p', { className: 'note', textContent: `${last.source_check} Versi ${last.id}.` }))),
-        el('div', { className: 'evidence' }, ...(last.gaps.length ? [part('Data belum tersedia', el('dl', { className: 'gaps' }, ...last.gaps.flatMap((gap) => [el('dt', { textContent: gap.title }), el('dd', { textContent: gap.reason })])))] : [])))] };
-  } };
+    const range = (entry) => (entry.period_start === entry.period_end ? dateLabel(entry.period_end) : `${dateLabel(entry.period_start)} sampai ${dateLabel(entry.period_end)}`);
+    return {
+      period: `${range(lead)} · ${lead.basis}`, kpis: lead.figures, sections, steps: [],
+      findings: all.map((entry) => (entry === live ? `${LIVE}: ${entry.finding}` : entry.finding)),
+      recommendations: all.filter(({ action }) => action).map(({ action, owner }) => [action, owner && `Pemilik: ${owner}.`].filter(Boolean).join(' ')),
+      gaps: all.filter(({ stale_days: days }) => days).map((entry) => ({ title: `Kesegaran ${name(entry)}`, reason: `Data usang ${entry.stale_days} hari untuk tanggal briefing ini.` })),
+      origins: all.map((entry) => ({ name: entry.source, scope: `${name(entry)}, ${entry.basis} ${range(entry)}`, status: entry.completeness, time: entry.source_time ? `${entry.time_label} ${entry.source_time}${entry.snapshot_version ? `, snapshot v${entry.snapshot_version}` : ''}` : null })),
+    };
+  }
+  const versionRow = () => {
+    const open = el('button', { type: 'button', className: 'link', textContent: 'Buka versi ini' });
+    open.addEventListener('click', () => onVersion(last.id));
+    return el('p', { className: 'edition' }, `Briefing resmi versi ${last.id}${last.synthetic ? ', data contoh' : ''}`, open);
+  };
+  function categoryView(id) {
+    const now = () => categories(last).find(({ fn }) => fn.id === id);
+    return { key: `papan:${id}`, name: 'Temuan',
+      get subject() {
+        const entry = now()?.lead;
+        if (!entry) return null;
+        const { fn, scope } = placeOf(entry);
+        if (entry.topic === 'langsung') return { key: `fungsi:${fn.id}?`, module: fn.id, query: '', label: `${fn.name} · ${scope}` };
+        return { key: `papan:${last.id}:${id}`, report: [last.id, RESULTS[entry.topic]].filter(Boolean).join('.'), label: `${fn.name} · ${scope} · briefing ${last.id}` };
+      },
+      draw() {
+        const found = now();
+        if (!found) return { title: 'Morning Board', content: [el('p', { textContent: 'Temuan ini tidak ada lagi di briefing terbaru.' })] };
+        const { fn, lead } = found;
+        const link = el('button', { type: 'button', className: 'retry', textContent: `Buka ${fn.name}` });
+        link.addEventListener('click', () => onLink(lead, last));
+        const document = documentOf(found);
+        const body = reportBody(document);
+        body.dataset.topic = lead.topic;
+        return { title: fn.name, meta: [el('p', { textContent: placeOf(lead).scope }), statusLabel({ status: lead.completeness, period: document.period, synthetic: last.synthetic }), lead.stale_days && el('p', { className: 'stale', textContent: `Data usang ${lead.stale_days} hari` })], filters: [versionRow()], actions: [link],
+          content: [document.kpis.length ? reportKpis(document) : contextOf(lead), body] };
+      } };
+  }
+  const wholeView = { key: 'papan', name: 'Morning Board',
+    get subject() { return { key: `papan:${last.id}`, report: last.id, label: `Morning Board · ${dateLabel(last.date)} · versi ${last.id}` }; },
+    draw() {
+      const rows = categories(last).map(({ fn, lead, others, live }) => {
+        const row = el('button', { type: 'button', className: 'row tall' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: fn.name }),
+          ...[lead, ...others, live].filter(Boolean).map((entry) => el('span', { className: 'finding', textContent: `${placeOf(entry).scope}: ${entry === live ? `${LIVE}. ` : ''}${entry.headline}` }))));
+        row.insertAdjacentHTML('beforeend', icon('arrow-right'));
+        row.dataset.focus = fn.id;
+        row.dataset.function = fn.id;
+        row.addEventListener('click', () => reader.push(categoryView(fn.id)));
+        return el('li', { className: 'item' }, row);
+      });
+      const detail = detailBar({ document: { period: `${dateLabel(last.date)} · tanggal briefing WITA`, kpis: [], sections: [], findings: [], recommendations: [], steps: [], gaps: last.gaps,
+        origins: [...last.items, last.direct].filter(Boolean).map((entry) => ({ name: entry.source, scope: placeOf(entry).scope, status: entry.completeness, time: entry.source_time ? `${entry.time_label} ${entry.source_time}` : null })) } });
+      return { title: 'Morning Board', meta: [el('p', { textContent: `Briefing ${dateLabel(last.date)}` }), el('p', { className: 'note', textContent: last.source_check })], filters: [versionRow()], content: [el('ul', { className: 'rows' }, ...rows), detail] };
+    } };
 
-  // Nama temuannya adalah tombol; bidang di sekelilingnya ikut dapat ditekan.
-  function item(entry, main) {
-    const open = mark(el('button', { type: 'button', textContent: entry.title }), 'judul');
+  // Nama fungsinya adalah tombol; bidang di sekelilingnya ikut dapat ditekan.
+  function item({ fn, lead, others, live }, main) {
+    const open = mark(el('button', { type: 'button', textContent: fn.name }), 'judul');
     open.dataset.focus = 'temuan';
     open.setAttribute('aria-haspopup', 'dialog');
-    open.addEventListener('click', () => reader.open(topicView(entry.topic), { from: () => board.querySelector(`[data-topic="${entry.topic}"]`) }));
-    const told = entry.finding && meaningful([entry.finding], entry.figures).join(' '); // tanpa kalimat yang hanya mengulang angkanya
-    const drawn = mini(entry.topic);
-    const card = el('section', { className: main ? 'board-main' : 'board-item' }, el('h3', {}, open),
-      ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry), ...(drawn ? [drawn] : []), ...(told && !drawn ? [el('p', { className: 'told', textContent: told })] : []), ...(entry.action ? [el('p', { className: 'action', textContent: entry.action, title: entry.action })] : []));
+    open.addEventListener('click', () => reader.open(categoryView(fn.id), { from: () => board.querySelector(`[data-function="${fn.id}"]`) }));
+    const told = lead.finding && meaningful([lead.finding], lead.figures).join(' '); // tanpa kalimat yang hanya mengulang angkanya
+    const drawn = mini(lead.topic);
+    // Temuan lain di fungsi yang sama cukup satu baris; angka terkini selalu disebut di luar briefing resmi.
+    const also = [...others.map((entry) => [entry, placeOf(entry).scope.split(' · ')[0]]), ...(live ? [[live, LIVE]] : [])].map(([entry, name]) => {
+      const line = el('p', { className: 'also' }, el('span', { textContent: name }), ...(entry.lead ? [figureOf(entry)] : [el('span', { textContent: entry.headline })]), ...(entry === live ? [contextOf(entry)] : []));
+      line.dataset.topic = entry.topic;
+      return line;
+    });
+    const card = el('section', { className: main ? 'board-main' : 'board-item' }, el('h3', {}, open), el('p', { className: 'scope', textContent: lead.topic === 'langsung' ? LIVE : placeOf(lead).scope }),
+      ...(lead.lead ? [figureOf(lead)] : []), contextOf(lead), ...(drawn ? [drawn] : []), ...(told && !drawn ? [el('p', { className: 'told', textContent: told })] : []), ...(lead.action ? [el('p', { className: 'action', textContent: lead.action, title: lead.action })] : []), ...also);
     card.insertAdjacentHTML('beforeend', icon('arrow-right'));
-    card.dataset.topic = entry.topic;
-    card.dataset.scope = `papan:${entry.topic}`;
+    card.dataset.topic = lead.topic;
+    card.dataset.function = fn.id;
+    card.dataset.scope = `papan:${fn.id}`;
     return card;
   }
   function fill(briefing) {
@@ -169,12 +216,12 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
     all.setAttribute('aria-haspopup', 'dialog');
     all.addEventListener('click', () => reader.open(wholeView, { from: () => board.querySelector('.board-foot') }));
     board.dataset.id = briefing.id;
-    const top = ranked(briefing.items);
+    const top = ranked(briefing);
     board.replaceChildren(
       ...(dated ? [el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }), ...(briefing.synthetic ? [' · data contoh'] : []))] : []),
       ...(alert ? [el('p', { className: 'stale', textContent: alert })] : []),
       ...(top.length ? top.map((entry, at) => item(entry, at === 0)) : [el('p', { textContent: briefing.headline })]),
-      ...(briefing.direct ? [el('p', { className: 'board-apart', textContent: 'Terkini dari VHP, di luar briefing resmi' }), item(briefing.direct, false)] : []), all);
+      all);
     board.hidden = false;
     status.textContent = '';
   }
@@ -212,7 +259,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
       hold(() => fill(briefing));
       if (reader.key.startsWith('papan')) reader.renew(reader.key);
       for (const [topic, value] of leads(old, briefing)) {
-        const figure = board.querySelector(`[data-topic="${topic}"] .figure strong`);
+        const figure = board.querySelector(`:is(section, .also)[data-topic="${topic}"] > .figure strong`);
         if (figure) tick(figure, value, figure.textContent);
       }
       if (newer && root.offsetWidth) glow(root);

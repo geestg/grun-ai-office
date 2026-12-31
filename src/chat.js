@@ -66,11 +66,11 @@ async function next(reader, ms) {
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onStage, onPhase, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, report, silentMs = SILENT_MS,
+  onText, onTask, onStage, onPhase, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, context, silentMs = SILENT_MS,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
   const sent = messages.map(({ role, content }) => ({ role, content }));
-  const body = room ? { agentId, messages: sent, room } : { agentId, messages: sent, taskId, briefing, report };
+  const body = room ? { agentId, messages: sent, room } : { agentId, messages: sent, taskId, briefing, context };
   let res;
   try {
     res = await fetch('/api/chat', {

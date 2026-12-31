@@ -162,6 +162,8 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['pricing-yielding?properti=uluwatu&rentang=90', ['line', 'diverging', 'grouped', 'bullet']],
     ['social-media?platform=linkedin&brand=semua&periode=30', ['line', 'diverging', 'ranking']],
     ['repeat-guest', ['line', 'ranking']],
+    ['social-media?platform=linkedin&metrik=interaksi&periode=30', ['line']],
+    ['operations', ['grouped', 'bullet']],
     ['b2b-mail', []],
   ]) {
     const { document, reason, filters } = await module(path);
@@ -205,10 +207,44 @@ test('LinkedIn di dalam Social Media: merek terpisah, laporan lama dan ID-nya te
   for (const report of reports.filter(({ kind }) => kind === 'linkedin')) assert.match(report.id, /^\d{4}-\d{2}-\d{2}\.\d+\.social-media$/);
 });
 
+test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filternya', async (t) => {
+  const app = await startOffice();
+  t.after(app.stop);
+  const asked = async (module, query, text) => {
+    const { document } = await (await app.get(`/api/office/modules/${module}?${query}`)).json();
+    return { document, answer: await app.ask(text, { context: { module, query } }) };
+  };
+  // Social Media: platform, brand, metrik, dan periode yang dipilih.
+  const social = await asked('social-media', 'platform=linkedin&brand=stilt-studios&metrik=tayangan&periode=30', 'Berapa tayangannya?');
+  const views = social.document.kpis.find(({ label }) => label.startsWith('Tayangan')).value;
+  assert.ok(social.answer.text.includes(views) && social.answer.text.includes('Stilt Studios'), social.answer.text);
+  assert.ok(social.answer.text.includes(social.document.period.split(' ·')[0]), social.document.period);
+  // Pricing: properti dan rentang tanggal inap.
+  const pricing = await asked('pricing-yielding', 'properti=uluwatu&rentang=30', 'Ringkas laporan ini');
+  assert.ok(pricing.answer.text.includes('GRÜN Uluwatu') && pricing.answer.text.includes(pricing.document.findings[0]), pricing.answer.text);
+  // Sales: laporan dan properti yang sedang tampil.
+  const sales = await asked('sales-pick-up', 'laporan=pick-up&properti=canggu&periode=terakhir', 'Berapa room nights?');
+  assert.ok(sales.answer.text.includes('GRÜN Canggu') && sales.answer.text.includes(sales.document.kpis.find(({ label }) => label === 'Room nights').value), sales.answer.text);
+  // Fungsi tanpa data menjawab alasannya, bukan dugaan.
+  const { answer: paid } = await asked('paid-media', 'platform=google-ads', 'Kenapa datanya kosong?');
+  assert.match(paid.text, /belum tersedia/);
+  assert.doesNotMatch(paid.text, /Rp\d/);
+  // Laporan historis menyebut ID versinya.
+  await app.get('/api/office/briefing');
+  const id = `${wita()}.1`;
+  const past = await app.ask('Ringkas laporan ini', { context: { report: `${id}.revenue-yield` } });
+  assert.ok(past.text.includes(`versi briefing ${id}`), past.text);
+  assert.equal(app.state.luna, 0, 'isi laporan tidak dikirim ke Luna');
+  // Konteks yang tidak dikenal diabaikan; tanpa PIN laporannya tidak dibuka.
+  for (const context of [{ report: '../x' }, { module: 'tidak-ada', query: '' }, 'teks', { module: 7 }]) assert.equal((await app.ask('Berapa room nights?', { context })).status, 200);
+  const outside = await fetch(`${app.base}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentId: 'coordinator', context: { report: `${id}.revenue-yield` }, messages: [{ role: 'user', content: 'Ringkas laporan ini' }] }) });
+  assert.doesNotMatch(await outside.text(), /versi briefing/);
+});
+
 test('Mode nyata tanpa sumber menyebut alasannya dan tidak pernah memakai data contoh', async (t) => {
   const app = await startOffice({ env: { GRUN_HERMES_FIXTURE: '0', GRUN_SUPABASE_RO_MOCK_URL: undefined, GRUN_RUST_OPENAI_MOCK_URL: undefined, GRUN_SUPABASE_RO_VIEW: undefined } });
   t.after(app.stop);
-  await Promise.all(FUNCTIONS.filter(({ id }) => id !== 'operations').map(async ({ id }) => {
+  await Promise.all(FUNCTIONS.map(async ({ id }) => {
     const text = await (await app.get(`/api/office/modules/${id}`)).text();
     const found = JSON.parse(text);
     assert.equal(found.document, null, id);

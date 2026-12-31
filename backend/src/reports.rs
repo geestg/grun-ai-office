@@ -29,10 +29,12 @@ use uuid::Uuid;
 mod chart;
 mod html;
 mod pdf;
+mod question;
 mod request;
 mod spec;
 pub(crate) use html::render as html;
 pub(crate) use pdf::render as pdf;
+pub(crate) use question::asks_here;
 pub(crate) use request::{Order, Request};
 pub(crate) use spec::{ChartSpec, outliers};
 
@@ -168,7 +170,7 @@ impl Table {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Section {
-    title: String,
+    pub(crate) title: String,
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
@@ -236,7 +238,7 @@ pub(crate) struct Step {
 pub(crate) struct Document {
     id: String,
     kind: Kind,
-    title: String,
+    pub(crate) title: String,
     pub(crate) property: String,
     /// Dasar tanggal, misalnya "tanggal booking WITA".
     pub(crate) basis: String,
@@ -625,6 +627,9 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
     Ok(Gathered::Draft(Box::new(draft)))
 }
 
+/// Bagian tahapan Sales CRM di laporan B2B.
+pub(crate) const STAGES: &str = "Tahapan pipeline";
+
 pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Document {
     let mut out = Document::new(Kind::B2b, pipeline.properties(), "tindak lanjut WITA", today, today);
     out.synthetic = crate::hermes::fixture_enabled();
@@ -634,7 +639,7 @@ pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Docume
         ("Lewat tenggat", Reason::Overdue),
         ("Menunggu balasan kita", Reason::Reply),
         ("Perlu ditutup", Reason::Closing),
-        ("Tidak ada kabar 14 hari atau lebih", Reason::Quiet),
+        ("Diam 14 hari atau lebih", Reason::Quiet),
     ];
     let counts = groups.map(|(label, reason)| (label, pipeline.count(today, &[reason])));
     out.kpis = pipeline.figures(today).into_iter().map(|(label, value)| Kpi { label: label.into(), unit: Unit::Text, value: value.into() }).collect();
@@ -645,6 +650,13 @@ pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Docume
         ).with_total(Some(vec![json!("Total"), json!(found.len())])))
         .chart(ChartSpec::ranking("Kontak yang perlu ditindaklanjuti", "Alasan tindak lanjut mana yang paling banyak?", &[1])),
     );
+    let stages = pipeline.stages(today);
+    if stages.len() > 1 {
+        out.sections.push(Section::new(STAGES, Table::new(&[("Tahap CRM", Unit::Text), ("Peluang", Unit::Count), ("Nilai yang tercatat", Unit::Idr)],
+            stages.iter().map(|(name, deals, value)| vec![json!(name), json!(deals), json!(value)]).collect()))
+            .chart(ChartSpec::ranking("Peluang menurut tahap", "Di tahap mana peluang paling banyak menunggu?", &[1, 2]).ordered())
+            .note("Peluang acara dan grup yang belum lewat dan belum hilang, tanpa agen. Nilai yang kosong di CRM tidak dihitung."));
+    }
     if !found.is_empty() {
         out.sections.push(Section::new("Urutan tindak lanjut", Table::new(
             &[("Kontak", Unit::Text), ("Alasan", Unit::Text), ("Tindakan", Unit::Text), ("Pemilik", Unit::Text)],
@@ -661,7 +673,7 @@ pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Docume
     match found.first() {
         Some((deal, reason)) => {
             out.findings.push(format!("Paling dulu {}: {}.", deal.name, deal.why(*reason, today)));
-            out.recommendations.push(format!("{}: {}", deal.name, deal.action(*reason)));
+            out.recommendations.extend(found.iter().take(3).map(|(deal, reason)| format!("{}: {}", deal.name, deal.action(*reason))));
         }
         None => out.recommendations.push("Tidak ada tindak lanjut yang mendesak. Periksa lagi setelah CRM diperbarui.".into()),
     }

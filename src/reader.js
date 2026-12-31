@@ -5,17 +5,19 @@ import { createMorph, createScroller, fade, growCharts, stagger, turn } from './
 // dari kartu atau baris yang dipilih dan kembali ke sana. Isinya menggulir sendiri, jadi halaman di belakangnya tidak
 // memanjang dan tidak berpindah. Fokus masuk ke area gulirnya, jadi PageDown dan panah langsung bekerja.
 //
-// Satu tampilan: { key, draw() } dengan draw() mengembalikan { title, meta, actions, content, later }.
-// `later` adalah Promise berisi bagian yang masih dimuat.
+// Satu tampilan: { key, subject, draw() } dengan draw() mengembalikan { title, meta, filters, actions, content, later }.
+// `later` adalah Promise berisi bagian yang masih dimuat; `subject` konteks untuk Tanya Koordinator. Kepalanya sama untuk
+// semua tampilan: nama dan tindakan, lalu cakupan dan status, lalu filter atau versinya.
 const SLOW_MS = 200; // di bawah ini isi laporan langsung tampil tanpa keterangan memuat
 const $ = (id) => document.getElementById(id);
 
-export function createReader({ onChange }) {
+export function createReader({ onChange, onSubject }) {
   const root = $('reader');
   const back = $('reader-back');
   const title = $('reader-title');
   const meta = $('reader-meta');
   const actions = $('reader-actions');
+  const filters = $('reader-filters');
   const scroll = root.querySelector('.reader-scroll');
   const flow = root.querySelector('.reader-flow');
   const morph = createMorph(root, { share: true });
@@ -44,6 +46,9 @@ export function createReader({ onChange }) {
     for (const node of meta.querySelectorAll(':scope > :not(.facts, [data-share]), .facts > div')) node.dataset.part = '';
     actions.replaceChildren(...(drawn.actions || []).filter(Boolean));
     actions.hidden = !actions.childElementCount;
+    const row = (drawn.filters || []).filter(Boolean);
+    if (row.length !== filters.childElementCount || row.some((node, at) => filters.children[at] !== node)) filters.replaceChildren(...row); // filter yang sama tidak kehilangan fokus
+    filters.hidden = !row.some((node) => !node.hidden);
   }
   function paint() {
     const own = round += 1;
@@ -68,6 +73,7 @@ export function createReader({ onChange }) {
   }
   function moved(view, silent) {
     onChange({ view, silent });
+    onSubject(view?.subject || null);
   }
 
   // Blur kaca seluas panel ini dihitung GPU pada pemakaian pertamanya, sekitar 0,2 detik. Itu dikerjakan saat halaman
@@ -93,7 +99,7 @@ export function createReader({ onChange }) {
       const node = from();
       stack = [{ view }];
       origin = from;
-      if (again) { paint(); veil(node); scroller.jump(0); turn([title, meta, ...parts()], true); moved(view, silent); scroll.focus({ preventScroll: true }); return; }
+      if (again) { paint(); veil(node); scroller.jump(0); turn([title, meta, filters, ...parts()], true); moved(view, silent); scroll.focus({ preventScroll: true }); return; }
       morph.open(node, () => { paint(); scroller.jump(0); });
       veil(node);
       moved(view, silent);
@@ -105,7 +111,7 @@ export function createReader({ onChange }) {
       stack.push({ view });
       paint();
       scroller.jump(0);
-      turn([title, meta, ...parts()], true);
+      turn([title, meta, filters, ...parts()], true);
       moved(view, false);
       scroll.focus({ preventScroll: true });
     },
@@ -115,19 +121,24 @@ export function createReader({ onChange }) {
       const { view, top = 0, focus } = stack.at(-1);
       paint();
       scroller.jump(top);
-      turn([title, meta, ...parts()], false);
+      turn([title, meta, filters, ...parts()], false);
       moved(view, false);
       (focus && root.querySelector(`[data-focus="${CSS.escape(focus)}"]`) || scroll).focus({ preventScroll: true });
     },
     // Data baru untuk tampilan yang sedang terbuka. Tampilan yang tahu cara memperbarui dirinya menjaga posisi baca.
     refresh() { stack.at(-1)?.view.refresh?.(); },
     // Kepala panel untuk tampilan yang memuat isinya sendiri, misalnya analisis fungsi setelah filternya diganti.
-    head(key, drawn) { if (api.key === key) head(drawn); },
+    head(key, drawn) {
+      if (api.key !== key) return;
+      head(drawn);
+      onSubject(stack.at(-1).view.subject || null);
+    },
     renew(key) {
       if (api.key !== key) return;
       const top = scroll.scrollTop;
       paint();
       scroller.jump(top);
+      onSubject(stack.at(-1).view.subject || null);
     },
     close({ silent = false, instant = false } = {}) {
       if (!morph.shown) return;
@@ -143,7 +154,7 @@ export function createReader({ onChange }) {
       } });
       moved(null, silent); // kolomnya dapat difokus lagi sebelum fokus kembali ke asalnya
       if (!held || instant) return;
-      (node?.matches('button') ? node : node?.querySelector('.primary') || node?.querySelector('button'))?.focus({ preventScroll: true });
+      (node?.matches('button') ? node : node?.querySelector('[data-focus=baca]') || node?.querySelector('button'))?.focus({ preventScroll: true });
     },
   };
   back.addEventListener('click', () => api.back());

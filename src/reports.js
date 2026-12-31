@@ -1,13 +1,12 @@
 import { getCode } from './chat.js';
-import { chart } from './chart.js';
 import { icon } from './icons.js';
 import { tick } from './motion.js';
 
-// Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend;
-// grafiknya digambar oleh chart.js.
+// Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend; susunannya ada di
+// report-layout.js dan grafiknya digambar chart.js.
 const cache = new Map();
 // Jenis dokumen backend dan namanya bagi manajer; juga pilihan di formulir laporan khusus.
-export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', pricing: 'Pricing & Yielding', b2b: 'Prioritas B2B', 'social-media': 'Social Media', linkedin: 'Social Media, LinkedIn', 'repeat-guest': 'Repeat Guest', 'room-production': 'Room Production', 'morning-board': 'Morning Board' };
+export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', pricing: 'Pricing & Yielding', b2b: 'Prioritas B2B', 'social-media': 'Social Media', linkedin: 'Social Media, LinkedIn', 'repeat-guest': 'Repeat Guest', 'room-production': 'Room Production', 'morning-board': 'Morning Board', 'guest-happiness': 'Guest Happiness', hours: 'Hour by Hour', 'on-the-books': 'On the Books', ads: 'Paid Media', audience: 'GRÜN Mail' };
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -89,17 +88,13 @@ export const clock = (iso) => new Date(iso).toLocaleTimeString('id-ID', { ...WIT
 const dayOf = (iso) => new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'long', year: 'numeric' });
 export const moment = (iso, now = new Date()) => `${dayOf(iso) === dayOf(now) ? 'hari ini' : new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short' })} ${clock(iso)} WITA`;
 export const shared = (node, name) => { node.dataset.share = name; return node; };
-// Periode, waktu pemeriksaan, fungsi, dan sumber satu laporan.
-export function facts(entry, owner) {
-  const scheduled = entry.scheduled && clock(entry.checked_at) !== clock(entry.created_at);
-  return el('dl', { className: 'facts' }, ...[
-    ['Periode', entry.period || 'belum tersedia'],
-    scheduled ? ['Terakhir diperiksa', `${moment(entry.checked_at)}, terbit ${clock(entry.created_at)}`] : ['Terakhir diperiksa', moment(entry.created_at)],
-    owner && ['Fungsi', owner],
-    ['Sumber', entry.source || 'belum tersedia'],
-  ].filter(Boolean).map(([term, detail]) => el('div', {}, el('dt', { textContent: term }), el('dd', { textContent: detail, title: detail }))));
-}
-export const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { className: `kpis${[[14, ' long'], [11, ' mid']].find(([size]) => entry.kpis.some(({ value }) => value?.length > size))?.[1] || ''}` }, ...entry.kpis.map(({ label, value }) => {
+// Baris kedua setiap kepala laporan: properti, periode, dan waktu pemeriksaannya. Dasar tanggal dan sumbernya ada di Rincian.
+export const facts = (entry) => el('dl', { className: 'facts' }, ...[
+  ['Properti', entry.property, true],
+  ['Periode', dataDate(entry.period) || 'belum tersedia', true],
+  ['Diperiksa', moment(entry.scheduled ? entry.checked_at : entry.created_at)],
+].filter(([, detail]) => detail).map(([term, detail, quiet]) => el('div', {}, el('dt', { textContent: term, className: quiet ? 'sr' : '' }), el('dd', { textContent: detail, title: term === 'Periode' ? entry.period : detail }))));
+export const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { style: `--n: ${entry.kpis.length}`, className: `kpis${[[14, ' long'], [11, ' mid']].find(([size]) => entry.kpis.some(({ value }) => value?.length > size))?.[1] || ''}` }, ...entry.kpis.map(({ label, value }) => {
   const detail = el('dd', { textContent: value ?? 'belum tersedia' });
   if (from.has(label)) queueMicrotask(() => tick(detail, from.get(label), value));
   return el('div', {}, el('dt', { textContent: label, title: label }), detail);
@@ -129,75 +124,16 @@ export function meaningful(findings, kpis) {
   }).join(' ')).filter(Boolean);
 }
 
-function table({ head, numeric, rows, total }) {
+const ISO = /^\d{4}-\d{2}(-\d{2})?$/;
+const dated = (cell) => (ISO.test(cell) ? new Date(`${cell.padEnd(10, '-01')}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', day: cell.length > 7 ? 'numeric' : undefined, month: cell.length > 7 ? 'short' : 'long', year: 'numeric' }) : cell);
+export function table({ head, numeric, rows, total }) {
   const row = (cells, tag = 'td') => el('tr', {}, ...cells.map((cell, at) => {
-    const node = el(at ? tag : 'th', { textContent: cell ?? 'belum tersedia', className: [numeric[at] && 'number', cell === null && 'none'].filter(Boolean).join(' ') });
+    const node = el(at ? tag : 'th', { textContent: cell === null || cell === undefined ? 'belum tersedia' : dated(cell), className: [numeric[at] && 'number', cell === null && 'none'].filter(Boolean).join(' ') });
     if (!at || tag === 'th') node.scope = tag === 'th' ? 'col' : 'row';
     return node;
   }));
   return el('div', { className: 'md-table-scroll', tabIndex: 0 }, el('table', {}, el('thead', {}, row(head, 'th')), el('tbody', {}, ...rows.map((cells) => row(cells))),
     total && el('tfoot', {}, row(total))));
-}
-
-const chevron = () => el('i', { innerHTML: icon('chevron-down') });
-
-const more = (title, ...children) => el('details', {}, el('summary', {}, title, chevron()), ...children);
-
-// Tabel pendek langsung terlihat di bawah grafiknya; yang panjang dibuka bila perlu.
-const SHORT = 8;
-const PICK_MS = 520; // sesudah panelnya selesai tumbuh
-// Elemen grafik yang dipilih membuka tabelnya dan menandai barisnya: angka di grafik selalu dapat diperiksa.
-function pickRow(node, row) {
-  const details = node.querySelector('details');
-  if (details) details.open = true;
-  node.querySelector('tr.picked')?.classList.remove('picked');
-  const found = node.querySelectorAll('tbody tr')[row];
-  found?.classList.add('picked');
-  found?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-}
-// `kept` berisi grafik yang sudah tampil menurut judul bagiannya. Grafik dengan bentuk yang sama dipakai lagi, jadi
-// batang dan garisnya bergerak dari nilai lama saat filternya diganti.
-const sectionOf = (section, kept) => {
-  const grid = section.chart ? more('Tabel', table(section)) : table(section);
-  if (section.chart) grid.open = section.rows.length <= SHORT;
-  const node = el('section', {}, el('h4', { textContent: section.title }));
-  const old = section.chart && kept?.get(section.title);
-  const figure = section.chart && (old?.renew(section.chart) ? old : chart(section.chart, { onPick: (row) => pickRow(figure.closest('section'), row) }));
-  if (figure) figure.dataset.section = section.title;
-  node.append(...[figure, grid, section.note && el('p', { className: 'note', textContent: section.note })].filter(Boolean));
-  return node;
-};
-const list = (title, items) => el('section', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
-
-// Isi satu laporan: grafik utama lebih dulu, dengan analisis dan rekomendasi di sampingnya; bagian lain menyusul di bawah.
-// `pick` = [judul bagian, nomor baris] yang dipilih dari grafik di kartunya.
-export function body(document, pick, kept) {
-  const analysis = meaningful(document.findings, document.kpis);
-  const lead = document.sections.find((section) => section.chart) || document.sections[0];
-  const rest = document.sections.filter((section) => section !== lead);
-  const gaps = document.gaps.length > 0 && el('section', {}, el('h4', { textContent: 'Data yang belum tersedia' }),
-    el('dl', { className: 'gaps' }, ...document.gaps.flatMap(({ title, reason }) => [el('dt', { textContent: title }), el('dd', { textContent: reason })])));
-  const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
-    el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
-    document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  // Grafik dengan skala bersama dibaca sebagai satu kelompok berdampingan.
-  const part = (sections) => {
-    const evidence = el('div', { className: 'evidence' });
-    let group = null;
-    for (const section of sections) {
-      const node = sectionOf(section, kept);
-      if (pick?.[0] === section.title) setTimeout(() => pickRow(node, pick[1]), PICK_MS);
-      if (!section.chart?.shared) { group = null; evidence.append(node); continue; }
-      if (!group) { group = el('div', { className: 'multiples', role: 'group', ariaLabel: section.chart.purpose }); evidence.append(group); }
-      const details = node.querySelector('details');
-      if (details) details.open = false;
-      group.append(node);
-    }
-    return evidence;
-  };
-  return el('div', { className: 'report-body' }, part([lead].filter(Boolean)),
-    el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations), gaps, sources),
-    rest.length > 0 && part(rest));
 }
 
 // Kartu di bawah jawaban Koordinator: laporannya sendiri dibaca di halaman.

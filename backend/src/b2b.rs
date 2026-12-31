@@ -301,11 +301,11 @@ impl Pipeline {
         let unknown = open.iter().filter(|deal| deal.value.is_none()).count();
         let late = self.deals.iter().filter(|deal| !deal.agent && matches!(deal.stage, Stage::Open | Stage::Closing) && deal.past(today)).count();
         let mut rows = vec![
-            ("Menunggu balasan kita atau jatuh tempo", self.count(today, &[Reason::Overdue, Reason::Reply]).to_string()),
+            ("Menunggu tindakan kita", self.count(today, &[Reason::Overdue, Reason::Reply]).to_string()),
             ("Perlu ditutup", self.count(today, &[Reason::Closing]).to_string()),
             ("Diam 14 hari atau lebih", self.count(today, &[Reason::Quiet]).to_string()),
             ("Peluang terbuka", open.len().to_string()),
-            ("Potensi terbuka yang tercatat", rupiah(open.iter().filter_map(|deal| deal.value).sum::<u64>() as f64)),
+            ("Potensi tercatat", rupiah(open.iter().filter_map(|deal| deal.value).sum::<u64>() as f64)),
             ("Peluang tanpa nilai", unknown.to_string()),
             ("Peluang tanpa pemilik", open.iter().filter(|deal| deal.owner.is_none()).count().to_string()),
             ("Peluang tanpa tenggat", open.iter().filter(|deal| deal.due.is_none()).count().to_string()),
@@ -314,6 +314,18 @@ impl Pipeline {
             rows.push(("Tanggalnya lewat, status belum ditutup", late.to_string()));
         }
         rows
+    }
+
+    /// Peluang yang masih hidup menurut tahapnya di CRM, dari pertanyaan masuk sampai pasti. Tahap tanpa peluang tidak dicantumkan.
+    pub fn stages(&self, today: NaiveDate) -> Vec<(String, usize, u64)> {
+        const ORDER: [&str; 9] = ["Inquiry", "Contacted", "Offer sent", "Negotiating", "Tentative", "Waiting signature", "Confirmed", "Signed", "Producing"];
+        let mut found: BTreeMap<(usize, &str), (usize, u64)> = BTreeMap::new();
+        for deal in self.live(today).filter(|deal| !deal.agent) {
+            let at = ORDER.iter().position(|known| *known == deal.stage_label).unwrap_or(ORDER.len());
+            let entry = found.entry((at, deal.stage_label.as_str())).or_default();
+            *entry = (entry.0 + 1, entry.1 + deal.value.unwrap_or(0));
+        }
+        found.into_iter().map(|((_, name), (deals, value))| (name.to_owned(), deals, value)).collect()
     }
 
     pub fn note(&self) -> Option<String> {

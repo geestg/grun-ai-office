@@ -4,6 +4,7 @@ import { displayReply } from './report.js';
 import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } from './chat.js';
 import { titleOf } from './conversations.js';
 import { el as node, KINDS as KIND_OF, reportCard } from './reports.js';
+import { icon } from './icons.js';
 import { createMorph } from './motion.js';
 
 // Tanya Koordinator: percakapan pendukung di samping laporan, hanya terbuka bila manajer memilihnya.
@@ -23,6 +24,8 @@ const LABELS = {
 };
 const STAGES = { berjalan: ['WORKING', 'Diperiksa'], selesai: ['COMPLETED', 'Selesai'], gagal: ['FAILED', 'Gagal'] };
 const TYPING = '<span class="typing" aria-label="Sedang mengetik"><i></i><i></i><i></i></span>';
+const KEY_DRAFT = 'grun-ai-office.draft';
+const drafts = { read() { try { return sessionStorage.getItem(KEY_DRAFT) || ''; } catch { return ''; } }, keep(text) { try { if (text) sessionStorage.setItem(KEY_DRAFT, text); else sessionStorage.removeItem(KEY_DRAFT); } catch { /* draf tetap ada di kolomnya */ } } };
 const $ = (id) => document.getElementById(id);
 const phase = (state) => state.replace('TASK_STATE_', '');
 const renderReply = (text) => renderMarkdown(displayReply(text));
@@ -45,6 +48,15 @@ export function adopt(archive, histories = { getHistory, clearHistory }) {
   }
 }
 
+// Yang ikut bersama satu pertanyaan. Tugas yang menunggu keterangan dilanjutkan lebih dulu; selain itu laporan aktif,
+// kecuali manajer melepasnya. Isi pesannya sendiri tidak pernah ditambah atau diubah.
+export function carried({ pending, subject, dropped }) {
+  if (pending) return { taskId: pending };
+  if (!subject || subject.key === dropped) return {};
+  const { report, module, query } = subject;
+  return { context: report ? { report } : { module, query }, about: subject.label };
+}
+
 export function createAsk({ archive, version, onOpenReport, onOpenBoard, onReport, onActivity, onPhase, onNeedCode, onToggle }) {
   const root = $('ask');
   const messages = $('messages');
@@ -55,7 +67,8 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   let pending; // tugas yang menunggu keterangan
   let tasks = new Map();
   let origin = null;
-  let subject = null; // laporan yang sedang dibahas: { id, context }, selama pesannya masih diawali konteksnya
+  let subject = null; // laporan atau analisis yang sedang dibuka: { key, label, report | module, query }
+  let dropped = ''; // konteks yang dilepas manajer, sampai laporan aktifnya berganti
 
   // ---------- pesan ----------
   const scrollDown = (force = false) => {
@@ -63,11 +76,11 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     if (force || near) messages.scrollTo({ top: messages.scrollHeight, behavior: force ? 'instant' : 'smooth' });
   };
   const showStart = (el) => { messages.scrollTop = el.offsetTop - messages.offsetTop - 12; };
-  function bubble(role, html, text) {
+  function bubble(role, html, text, about) {
     const inner = node('div', { className: 'bubble' });
     if (role === 'user') inner.textContent = text;
     else inner.innerHTML = html;
-    return node('div', { className: `msg ${role}` }, inner,
+    return node('div', { className: `msg ${role}` }, about && node('small', { className: 'msg-about', textContent: about }), inner,
       role === 'assistant' && node('div', { className: 'tools', innerHTML: '<button type="button" data-copy>Salin</button>' }));
   }
   // Siapa mengerjakan apa pada satu permintaan: delegasi antaragen dan pemeriksaan backend, berurutan.
@@ -126,7 +139,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   }
   function render() {
     const history = getHistory(AGENT);
-    messages.replaceChildren(...history.map((m) => (m.role === 'user' ? bubble('user', '', m.content) : dress(bubble('assistant', renderReply(m.content)), m))));
+    messages.replaceChildren(...history.map((m) => (m.role === 'user' ? bubble('user', '', m.content, m.about) : dress(bubble('assistant', renderReply(m.content)), m))));
     if (live) { live.el = pendingBubble(); messages.append(live.el); paint(); }
     else if (!history.length) messages.append(node('p', { className: 'none', textContent: 'Tulis pertanyaan, atau pilih Laporan khusus untuk periode dan properti lain.' }));
     renderActivity();
@@ -147,23 +160,48 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     if (input.scrollHeight) input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
     input.style.overflowY = '';
   }
-  function draft(text) { input.value = text; autosize(); sync(); }
+  function draft(text) { input.value = text; drafts.keep(text); autosize(); sync(); }
+
+  // Konteks di atas kolom pesan mengikuti laporan yang sedang dibuka. Yang ditulis manajer tidak disentuh.
+  function drawAbout() {
+    const box = $('ask-about');
+    const off = subject && subject.key === dropped;
+    box.hidden = !pending && !subject;
+    if (box.hidden) { box.replaceChildren(); return; }
+    const act = (label, text, run) => { const button = node('button', { type: 'button', className: text ? 'link' : 'icon-btn', ariaLabel: label, title: label, textContent: text }); if (!text) button.innerHTML = icon('close'); button.addEventListener('click', () => { run(); drawAbout(); input.focus({ preventScroll: true }); }); return button; };
+    if (pending) box.replaceChildren(node('span', { textContent: 'Melengkapi permintaan sebelumnya' }), act('Tinggalkan permintaan sebelumnya', '', () => { pending = undefined; tasks = new Map(); renderActivity(); }));
+    else if (off) box.replaceChildren(act(`Bahas ${subject.label}`, 'Bahas laporan yang terbuka', () => { dropped = ''; }));
+    else box.replaceChildren(node('span', { textContent: subject.label, title: subject.label }), act('Lepas konteks laporan', '', () => { dropped = subject.key; }));
+  }
+  function follow(next) {
+    if (next?.key === subject?.key && next?.label === subject?.label) return;
+    if (next?.key !== subject?.key) dropped = '';
+    subject = next;
+    drawAbout();
+    // Formulir laporan khusus dimulai dari jenis dan properti yang sama, selama belum dibuka.
+    const kind = KIND_OF[next?.kind === 'linkedin' ? 'social-media' : next?.kind];
+    if (!$('ask-report').hidden || !KINDS.some(([name]) => name === kind)) return;
+    custom.kind.value = kind;
+    const property = PROPERTIES.find((name) => next.property?.endsWith(name));
+    if (property) custom.property.value = property;
+    shape();
+  }
 
   async function submit(text, { alone = false, briefing = version() } = {}) {
     text = (text || '').trim();
     if (!text || live) return;
     const history = getHistory(AGENT);
-    const sent = [...history, { role: 'user', content: text }];
+    const { taskId, context, about } = alone ? {} : carried({ pending, subject, dropped });
+    const sent = [...history, { role: 'user', content: text, ...(about && { about }) }];
     setHistory(AGENT, sent);
     // Riwayat terkini, karena tab lain mungkin menambah pesan selama jawaban ditunggu.
     const own = (list) => list.findLastIndex((m) => m.role === 'user' && m.content === text);
     const settled = () => (own(getHistory(AGENT)) < 0 ? sent : getHistory(AGENT));
     const unsent = () => { const list = getHistory(AGENT); const at = own(list); return at < 0 ? list : list.toSpliced(at, 1); };
 
-    arrive(bubble('user', '', text));
+    arrive(bubble('user', '', text, about));
     if (!alone) draft('');
     tasks = new Map();
-    const report = !alone && subject && text.startsWith(subject.context.trim()) ? subject.id : undefined;
     const mine = live = { text: '', el: null, abort: new AbortController(), steps: new Map(), report: null, raf: 0 };
     live.el = arrive(pendingBubble());
     renderActivity();
@@ -173,9 +211,9 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     try {
       const full = await streamChat(AGENT, alone ? sent.slice(-1) : sent, {
         signal: mine.abort.signal,
-        taskId: alone || report ? undefined : pending,
+        taskId,
         briefing,
-        report,
+        context,
         onStage: (stage) => {
           const [state, label] = STAGES[stage.state] || STAGES.berjalan;
           mine.steps.set(stage.id, { id: stage.id, name: stage.label, state, label });
@@ -188,7 +226,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
           tasks.set(event.id, event);
           mine.steps.set(event.id, stepOf(event));
           if (event.parentTaskId) paint();
-          else pending = event.state === 'TASK_STATE_INPUT_REQUIRED' ? event.id : undefined;
+          else { pending = event.state === 'TASK_STATE_INPUT_REQUIRED' ? event.id : undefined; drawAbout(); }
           onActivity(event.agentId, phase(event.state), event);
           renderActivity();
         },
@@ -239,6 +277,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     if (next.length) setHistory(AGENT, next); else clearHistory(AGENT);
     pending = taskId;
     tasks = new Map();
+    drawAbout();
     render();
   }
   function talks() {
@@ -304,7 +343,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
 
   // ---------- event ----------
   form.addEventListener('submit', (e) => { e.preventDefault(); submit(input.value); });
-  input.addEventListener('input', () => { autosize(); sync(); });
+  input.addEventListener('input', () => { drafts.keep(input.value); autosize(); sync(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
@@ -334,6 +373,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     setTimeout(() => { button.textContent = before; }, 1200);
   });
   onHistoryChange(() => { if (!live) render(); });
+  input.value = drafts.read(); // draf bertahan setelah halaman dimuat ulang
 
   // Panelnya mengembang dari tombol yang membukanya dan menyusut ke tombol yang sama.
   const morph = createMorph(root);
@@ -351,7 +391,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     onToggle(false);
     // Laporannya bisa sudah digambar ulang selama percakapan; tombol yang sama di laporan itu menggantikannya.
     const seen = (node) => node?.isConnected && node.offsetWidth > 0 && node;
-    const back = seen(origin) || (origin?.dataset?.focus && seen(document.querySelector(`:is(#reader, #desk-latest) [data-focus="${origin.dataset.focus}"]`))) || seen($('ask-open'));
+    const back = seen(origin) || (origin?.dataset?.focus && seen(document.querySelector(`#reader [data-focus="${origin.dataset.focus}"]`))) || seen($('reader-ask')) || seen($('ask-open'));
     morph.close(back, { instant });
     if (back && !instant) back.focus({ preventScroll: true });
     origin = null;
@@ -364,22 +404,6 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     close: (instant = false) => toggle(false, null, instant),
     get shown() { return morph.shown; },
     get busy() { return Boolean(live); },
-    // Pertanyaan tentang satu laporan: jenisnya disiapkan di formulir, konteksnya di kolom pesan.
-    about(entry, from) {
-      toggle(true, from);
-      const kind = KIND_OF[entry.kind === 'linkedin' ? 'social-media' : entry.kind];
-      if (KINDS.some(([name]) => name === kind)) {
-        custom.kind.value = kind;
-        const property = PROPERTIES.find((name) => entry.property.endsWith(name));
-        if (property) custom.property.value = property;
-        shape();
-      }
-      const [title, period] = [entry.title.replace(/^Laporan /, ''), entry.period].map((text) => text.split(' · '));
-      const context = `Tentang laporan ${title.slice(0, 2).join(' ')}, ${period[0]}: `;
-      subject = { id: entry.id, context };
-      draft(context + input.value.replace(/^Tentang laporan [^:]*: ?/, '')); // draf manajer tetap ada setelah konteksnya
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(input.value.length, input.value.length);
-    },
+    follow,
   };
 }

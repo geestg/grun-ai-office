@@ -110,7 +110,8 @@ pub(super) fn read(sources: &Sources, kind: Kind, property: Property, range: Dat
             Some(Ok(pipeline)) => {
                 let found = reports::b2b_document(&pipeline, today);
                 out.findings.extend(found.findings.into_iter().take(1).map(|text| format!("B2B: {text}")));
-                out.sections.extend(found.sections);
+                // Tahapan pipeline punya tempatnya di fungsi B2B; di sini cukup siapa yang perlu ditindaklanjuti.
+                out.sections.extend(found.sections.into_iter().filter(|section| section.title != reports::STAGES));
                 out.missing.extend(found.missing);
                 out.origins.extend(found.origins);
                 consent::add(&mut out.sources, &found.sources);

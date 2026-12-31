@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 
 mod guests;
+mod operations;
 mod pricing;
 mod sales;
 mod social;
@@ -40,7 +41,7 @@ pub(crate) struct Module {
 pub(crate) fn reasons() -> Value {
     json!([
         {"id": "repeat-guest", "reason": guests::UNAVAILABLE},
-        {"id": "operations", "reason": crate::hermes::OPERATIONS_UNAVAILABLE},
+        {"id": "operations", "reason": format!("{} Kamar out of order dapat dibaca di fungsi ini.", crate::hermes::OPERATIONS_UNAVAILABLE)},
         {"id": "b2b-mail", "reason": "Belum ada laporan tersimpan. Buka fungsi ini untuk membaca prioritas B2B saat ini."},
     ])
 }
@@ -69,6 +70,7 @@ pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<Fix
         "social-media" => social_media(query, now)?,
         "paid-media" => paid_media(query),
         "repeat-guest" => Module { filters: Vec::new(), result: if synthetic() { Ok(guests::Guests::fixture()?.document()) } else { Err(guests::UNAVAILABLE.into()) }, version: None },
+        "operations" => operations(sources, query, now.date_naive())?,
         "b2b-mail" => b2b(sources, now.date_naive()),
         _ => return Ok(None),
     };
@@ -90,7 +92,7 @@ pub(crate) fn stored(briefing: &crate::briefing::Stored, now: DateTime<FixedOffs
 pub(crate) fn draft(sources: &Sources, kind: Kind, property: Option<Property>, range: DateRange, now: DateTime<FixedOffset>) -> Result<Result<Document, String>> {
     let today = now.with_timezone(&WITA).date_naive();
     Ok(match kind {
-        Kind::SocialMedia => social_document(None, None, range)?,
+        Kind::SocialMedia => social_document(None, None, social::METRICS[0].0, range)?,
         Kind::Pricing => pricing_document(sources, property, today, 30)?,
         Kind::RepeatGuest if synthetic() => Ok(guests::Guests::fixture()?.document()),
         Kind::RepeatGuest => Err(guests::UNAVAILABLE.into()),
@@ -112,6 +114,11 @@ impl Module {
                 }
             }
         });
+    }
+
+    /// Alasan analisisnya belum punya angka.
+    pub(crate) fn reason(&self) -> Option<&str> {
+        self.result.as_ref().err().map(String::as_str)
     }
 
     pub(crate) fn document(&self) -> Option<&Document> {
@@ -164,9 +171,9 @@ fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>
     Ok(Module { filters: vec![place, horizon], result, version: None })
 }
 
-fn social_document(platform: Option<&str>, brand: Option<&str>, range: DateRange) -> Result<Result<Document, String>> {
+fn social_document(platform: Option<&str>, brand: Option<&str>, metric: &str, range: DateRange) -> Result<Result<Document, String>> {
     if synthetic() {
-        return Ok(social::Feed::fixture(range.end)?.document(platform, brand, range));
+        return Ok(social::Feed::fixture(range.end)?.document(platform, brand, metric, range));
     }
     if grun_ai_office::linkedin::api_key().is_none() {
         return Ok(Err(social::PLATFORMS[0].2.into()));
@@ -175,7 +182,7 @@ fn social_document(platform: Option<&str>, brand: Option<&str>, range: DateRange
         return Ok(Err((*reason).into()));
     }
     Ok(match social::Feed::windsor(range) {
-        Ok(feed) => feed.document(platform, brand, range),
+        Ok(feed) => feed.document(platform, brand, metric, range),
         Err(error) => {
             eprintln!("LinkedIn: {error:#}");
             Err("Data LinkedIn belum dapat dibaca dari Windsor.ai. Coba lagi sebentar.".into())
@@ -190,18 +197,28 @@ fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
     let mut brands = vec![("semua", "Semua brand")];
     brands.extend(["grun-resorts", "stilt-studios"].map(|slug| (slug, social::brand(slug))));
     let brand = choose(query, "brand", "Brand", &brands, "semua");
+    let metric = choose(query, "metrik", "Metrik", &social::METRICS, social::METRICS[0].0);
     let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
     let end = now.to_utc().date_naive() - Days::new(1);
     let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
     let one = |filter: &Filter| Some(filter.value.clone()).filter(|value| value != "semua");
-    let result = social_document(one(&platform).as_deref(), one(&brand).as_deref(), range)?;
-    Ok(Module { filters: vec![platform, brand, period], result, version: None })
+    let result = social_document(one(&platform).as_deref(), one(&brand).as_deref(), &metric.value, range)?;
+    Ok(Module { filters: vec![platform, brand, metric, period], result, version: None })
 }
 
 fn paid_media(query: &Query) -> Module {
     let platform = choose(query, "platform", "Platform", &[("google-ads", "Google Ads"), ("meta-ads", "Meta Ads")], "google-ads");
     let reason = reports::unavailable(&platform.value).unwrap_or_default();
     Module { result: Err(format!("{reason} Iklan berbayar dihitung terpisah dari performa organik di Social Media.")), filters: vec![platform], version: None }
+}
+
+fn operations(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Module> {
+    if synthetic() {
+        return Ok(Module { filters: Vec::new(), result: Ok(operations::fixture()?), version: None });
+    }
+    let place = choose(query, "properti", "Properti", &[("uluwatu", "GRÜN Uluwatu"), ("collective", "GRÜN Canggu dan Ubud")], "uluwatu");
+    let direct = sources.sales.as_deref().and_then(|sales| sales.direct());
+    Ok(Module { result: operations::current(direct, place.value == "uluwatu", today), filters: vec![place], version: None })
 }
 
 fn b2b(sources: &Sources, today: NaiveDate) -> Module {

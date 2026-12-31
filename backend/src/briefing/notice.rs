@@ -27,6 +27,17 @@ pub(super) fn agent(topic: Topic) -> &'static str {
     }
 }
 
+/// Notifikasi menyebut fungsi bisnisnya. Platform seperti LinkedIn disebut di kalimat temuannya.
+fn function(topic: Topic) -> &'static str {
+    match topic {
+        Topic::Penjualan | Topic::Langsung => "Sales & Pick Up",
+        Topic::Yielding | Topic::Inap => "Pricing & Yielding",
+        Topic::Sosial => "Social Media",
+        Topic::Tamu => "Operations",
+        Topic::B2b => "B2B",
+    }
+}
+
 fn priority(weight: i32) -> &'static str {
     match weight {
         90.. => "tinggi",
@@ -62,7 +73,7 @@ pub(crate) fn notices(recent: &[Stored]) -> Vec<Notice> {
                 priority: priority(item.weight),
                 at: briefing.created_at,
                 agent: agent(item.topic),
-                title: format!("{}{label}", item.title),
+                title: format!("{}{label}", function(item.topic)),
                 text: item.headline.clone(),
                 // Temuan membuka fungsinya sendiri di Koordinator; yang tidak punya fungsi membuka Morning Board-nya.
                 link: match (item.link.is_empty(), item.topic) {

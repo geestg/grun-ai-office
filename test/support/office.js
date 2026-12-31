@@ -90,9 +90,9 @@ export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } =
     if (!ready) await delay(50);
   }
   if (!ready) { await stop(); throw new Error(`Backend fixture tidak siap. ${log}`); }
-  const ask = async (content, { taskId, history = [], agentId = 'coordinator', report } = {}) => {
+  const ask = async (content, { taskId, history = [], agentId = 'coordinator', report, context } = {}) => {
     const response = await fetch(`${base}/api/chat`, { method: 'POST', headers,
-      body: JSON.stringify({ agentId, taskId, report, messages: [...history, { role: 'user', content }] }) });
+      body: JSON.stringify({ agentId, taskId, report, context, messages: [...history, { role: 'user', content }] }) });
     const events = (await response.text()).split('\n').filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
     return { status: response.status, events, last: events.at(-1), text: events.map((event) => event.t ?? '').join(''),
       tasks: events.filter((event) => event.task).map((event) => event.task), report: events.find((event) => event.report)?.report };

@@ -8,13 +8,24 @@ export const FUNCTIONS = [
   { id: 'pricing-yielding', name: 'Pricing & Yielding', about: 'Kamar terisi, pace, dan harga tampil', agents: ['rate-parity', 'ota-rank'], kinds: ['prices', 'pricing', 'on-the-books'] },
   { id: 'social-media', name: 'Social Media', about: 'Performa organik setiap kanal', agents: ['social-media'], kinds: ['social-media', 'linkedin'] },
   { id: 'paid-media', name: 'Paid Media', about: 'Google Ads dan Meta Ads', agents: ['google-ads', 'meta-ads'], kinds: ['ads'] },
-  { id: 'repeat-guest', name: 'Repeat Guest', about: 'Tamu yang kembali, tanpa data pribadi', agents: [], kinds: ['repeat-guest'] },
-  { id: 'operations', name: 'Operations', about: 'Prioritas Guest Happiness', agents: ['operations-desk'], kinds: ['guest-happiness'] },
-  { id: 'b2b-mail', name: 'B2B & Mail', about: 'Tindak lanjut kontak dan email', agents: ['grun-mail'], kinds: ['b2b', 'audience'] },
+  { id: 'repeat-guest', name: 'Guest Analytics', about: 'Tamu yang kembali, tanpa data pribadi', agents: [], kinds: ['repeat-guest'] },
+  { id: 'operations', name: 'Operations', about: 'Guest Happiness dan kesiapan kamar', agents: ['operations-desk'], kinds: ['guest-happiness'] },
+  { id: 'b2b-mail', name: 'B2B', about: 'Tindak lanjut kontak dan email', agents: ['grun-mail'], kinds: ['b2b', 'audience'] },
 ];
 export const functionById = (id) => FUNCTIONS.find((item) => item.id === id);
 export const functionOfKind = (kind) => FUNCTIONS.find(({ kinds }) => kinds.includes(kind));
 export const functionOfAgent = (agent) => FUNCTIONS.find(({ agents }) => agents.includes(agent));
+// Topik briefing di fungsi bisnisnya. LinkedIn, Forecast VHP, atau harga tampil adalah asal datanya, bukan kategori.
+const TOPICS = {
+  penjualan: ['sales-pick-up', 'Pick Up'], langsung: ['sales-pick-up', 'VHP langsung'], yielding: ['pricing-yielding', 'Harga tampil'], inap: ['pricing-yielding', 'Forecast VHP'],
+  sosial: ['social-media', 'LinkedIn'], tamu: ['operations', 'Guest Happiness'], b2b: ['b2b-mail', 'Sales CRM'],
+};
+// Fungsi satu temuan, asal datanya ("LinkedIn · Stilt Studios"), dan satuan angkanya tanpa nama brand.
+export function placeOf({ topic, property, lead }) {
+  const [id, name] = TOPICS[topic] || [];
+  const brand = topic === 'sosial' && /^tayangan (.+)$/.exec(lead?.unit || '')?.[1];
+  return { fn: functionById(id), scope: [name, brand || property].filter(Boolean).join(' · '), unit: brand ? 'tayangan' : lead?.unit || '', brand: brand || '' };
+}
 // Agen dengan bagiannya sendiri di dalam satu fungsi langsung membuka bagian itu.
 const PRESET = { 'google-ads': 'platform=google-ads', 'meta-ads': 'platform=meta-ads' };
 export const presetOf = (agent) => PRESET[agent] || '';

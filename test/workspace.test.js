@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArchive } from '../src/conversations.js';
 import { createSeen, toPop } from '../src/notifications.js';
-import { adopt, requestText } from '../src/ask.js';
+import { adopt, carried, requestText } from '../src/ask.js';
+import { placeOf } from '../src/functions.js';
+import { dateLabel } from '../src/report.js';
 import { arrange, moves, news } from '../src/desk.js';
 import { filterOf, groupsOf, kindsOf, pageOf, witaDay } from '../src/archive.js';
 import { measure, reels } from '../src/motion.js';
@@ -114,14 +116,34 @@ test('Arsip: pencarian, jenis, dan rentang tanggal terbit WITA', () => {
   assert.deepEqual([ids({ kind: 'pick-up' }), ids({ from: '2026-12-31' }), ids({ to: '2026-12-30' }), ids({ from: '2026-12-30', to: '2026-12-30' }), ids({ kind: 'pick-up', to: '2026-12-30', query: 'canggu' })], ['ac', 'a', 'bc', 'b', 'c']);
 });
 
-test('Morning Board menampilkan paling banyak tiga prioritas', () => {
-  const item = (topic, weight) => ({ topic, weight });
-  const topics = (...items) => ranked(items).map(({ topic }) => topic).join();
-  assert.equal(topics(item('a', 5), item('b', 4), item('c', 3), item('d', 2)), 'a,b,c');
-  assert.equal(topics(item('a', 5), item('b', 0)), 'a', 'yang bukan prioritas tidak mengisi tempat kosong');
-  assert.equal(topics(item('a', 0), item('b', 0)), 'a,b');
-  assert.equal(topics(), '');
+test('Morning Board per fungsi bisnis: LinkedIn di dalam Social Media, briefing resmi memimpin angka terkini', () => {
+  const item = (topic, weight, more = {}) => ({ topic, weight, title: topic, source: '', ...more });
+  const topics = (items, direct = null) => ranked({ items, direct }).map(({ fn }) => fn.id).join();
+  assert.equal(topics([item('sosial', 60), item('penjualan', 90), item('b2b', 70)]), 'sales-pick-up,b2b-mail,social-media');
+  assert.equal(topics([item('penjualan', 90), item('sosial', 0)]), 'sales-pick-up', 'yang bukan prioritas tidak mengisi tempat kosong');
+  assert.equal(topics([item('sosial', 0)]), 'social-media');
+  assert.equal(topics([]), '');
+  // Yielding dan harga inap satu fungsi, jadi tidak menjadi dua baris.
+  const [pricing] = ranked({ items: [item('inap', 60), item('yielding', 80)], direct: null });
+  assert.deepEqual([pricing.fn.id, pricing.lead.topic, pricing.others.map(({ topic }) => topic)], ['pricing-yielding', 'yielding', ['inap']]);
+  // Angka VHP langsung menyusul di bawah temuan resmi dan tidak menggantikannya.
+  const [sales] = ranked({ items: [item('penjualan', 10)], direct: item('langsung', 99) });
+  assert.deepEqual([sales.lead.topic, sales.live.topic], ['penjualan', 'langsung']);
+  const place = placeOf(item('sosial', 60, { title: 'LinkedIn organik', headline: 'Stilt Studios: 75 tayangan.', lead: { value: '75', unit: 'tayangan Stilt Studios' } }));
+  assert.deepEqual([place.fn.name, place.scope, place.unit], ['Social Media', 'LinkedIn · Stilt Studios', 'tayangan']);
 });
+
+test('Konteks pertanyaan mengikuti laporan aktif, dapat dilepas, dan tidak menyela tugas yang berjalan', () => {
+  const social = { key: 'fungsi:social-media?brand=stilt-studios', module: 'social-media', query: 'platform=linkedin&brand=stilt-studios&periode=30', label: 'Social Media · LinkedIn · Stilt Studios · 30 hari' };
+  const stored = { key: 'laporan:2026-12-31.2.revenue-yield', report: '2026-12-31.2.revenue-yield', label: 'Pick Up · versi 2026-12-31.2' };
+  assert.deepEqual(carried({ subject: social }), { context: { module: 'social-media', query: social.query }, about: social.label });
+  assert.deepEqual(carried({ subject: stored, dropped: social.key }), { context: { report: stored.report }, about: stored.label }, 'melepas satu laporan tidak melepas laporan berikutnya');
+  assert.deepEqual(carried({ subject: stored, dropped: stored.key }), {});
+  assert.deepEqual(carried({ subject: stored, pending: 'tugas-1' }), { taskId: 'tugas-1' });
+  assert.deepEqual(carried({ subject: null }), {});
+});
+
+test('Tanggal bisnis ditulis lengkap', () => assert.equal(dateLabel('2026-12-21'), 'Senin, 21 Desember 2026'));
 
 test('Angka hanya bergerak bila metrik, properti, periode, dan satuannya sama', () => {
   const entry = (values, scope = {}) => ({ property: 'GRÜN Uluwatu', period: '22 Desember 2026', synthetic: false, kpis: Object.entries(values).map(([label, value]) => ({ label, value })), ...scope });

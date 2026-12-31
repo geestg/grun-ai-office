@@ -1,9 +1,10 @@
 import { agentById } from '../shared/roster.js';
 import { chart } from './chart.js';
-import { body, briefLabel, briefs, clock, coverageLabel, downloads, el, facts, figures, meaningful, moment, office, report, shared } from './reports.js';
+import { briefLabel, briefs, clock, coverageLabel, downloads, el, facts, moment, office, report, shared } from './reports.js';
+import { editionOf, points, reportBody, reportKpis, reportSubject, summaryOf } from './report-layout.js';
 import { archiveView, functionsOf, versionsView } from './archive.js';
 import { AGENT_VIEW, ARCHIVE_VIEW, FUNCTION_VIEW, FUNCTIONS, functionById, functionOfAgent, functionOfKind, pageHash, presetOf, REPORT_VIEW } from './functions.js';
-import { functionView } from './modules.js';
+import { functionView, versionsOf } from './modules.js';
 import { createReader } from './reader.js';
 import { icon } from './icons.js';
 import { appear, createScroller, fade, glow, growCharts, measure, stagger, tick } from './motion.js';
@@ -18,8 +19,6 @@ export const COORDINATOR = 'coordinator';
 const POLL_MS = 60_000;
 const LIMIT_MS = 20_000; // satu pemeriksaan yang macet tidak menahan pemeriksaan berikutnya
 const KINDS_SHOWN = 5;
-const FINDINGS = 3;
-const CHARTS = 4; // pilihan grafik di kartu; sisanya di panel
 const WARM_MS = 900; // sesudah kedatangannya selesai
 const KEY_SEEN = 'grun-ai-office.results.v1';
 const TICKING = ['Booking', 'Room nights', 'Revenue booked', 'ADR'];
@@ -65,7 +64,7 @@ function place(parent, nodes) {
   nodes.forEach((node, at) => { if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] || null); });
 }
 
-export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFeed, canLoad }) {
+export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, onFeed, canLoad }) {
   const root = $('workspace');
   const main = $('desk-main');
   const board = $('board');
@@ -94,6 +93,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFee
       fresh.hidden = true;
       if (!silent) onAddress(...(view?.address || []));
     },
+    onSubject,
   });
 
   // ---------- posisi baca (ponsel, tempat halaman ini menggulir) ----------
@@ -115,26 +115,24 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFee
   }
   const reveal = (node) => scroller.glide(Math.max(root.scrollTop + node.getBoundingClientRect().top - 88, 0));
 
-  // ---------- isi laporan ----------
-  function askAbout(entry) {
-    const ask = el('button', { type: 'button', className: 'retry', textContent: 'Tanya atau revisi' });
-    ask.dataset.focus = 'tanya';
-    ask.addEventListener('click', () => onAsk(entry, ask));
-    return ask;
-  }
-
   // ---------- tampilan di panel baca ----------
+  // Laporan tersimpan: versinya disebut di kepala, dan data terbaru fungsinya satu langkah dari sana.
   function reportView(entry, pick) {
     const fn = functionOfKind(entry.kind);
-    return { key: `laporan:${entry.id}`, name: 'Laporan', address: [REPORT_VIEW, entry.id], draw() {
+    const latest = fn && el('a', { className: 'link', href: pageHash(FUNCTION_VIEW, fn.id), textContent: `Data terbaru ${fn.name}` });
+    return { key: `laporan:${entry.id}`, name: 'Laporan', address: [REPORT_VIEW, entry.id], subject: reportSubject(entry), draw() {
       onSeen(`laporan:${entry.id}`);
-      return { title: entry.title, meta: [shared(coverageLabel(entry), 'status'), facts(entry, fn?.name)],
-        actions: [...downloads(entry, onNeedCode), askAbout(entry), fn && el('a', { className: 'link', href: pageHash(FUNCTION_VIEW, fn.id), textContent: `Buka ${fn.name}` })], content: [figures(entry)], later: contentOf(entry.id, pick) };
+      return { title: entry.title.split(' · ')[0], meta: [facts(entry), shared(coverageLabel(entry), 'status')],
+        filters: [el('p', { className: 'edition' }, `Versi tersimpan ${editionOf(entry.id)}, terbit ${moment(entry.created_at)}`, latest)],
+        actions: downloads(entry, onNeedCode), content: [reportKpis(entry)], later: contentOf(entry, pick) };
     } };
   }
-  async function contentOf(id, pick) {
+  async function contentOf(entry, pick) {
+    const { id, kind, property } = entry;
     try {
-      return [body(await report(id), pick)];
+      const fn = functionOfKind(kind);
+      const versions = versionsOf(entries().filter((item) => item.kind === kind && item.property === property && item.id !== id), { onReport: pushReport, onArchive: () => reader.push(archive(fn ? `fungsi:${fn.id}` : kind)) });
+      return [reportBody(await report(id), { pick, versions })];
     } catch (error) {
       if (error.code === 401) { onNeedCode(); return []; }
       const again = el('button', { type: 'button', className: 'retry', textContent: 'Coba lagi' });
@@ -145,7 +143,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFee
   // Analisis satu fungsi bisnis dengan filternya sendiri, di panel yang sama untuk semua fungsi.
   let analysis = null;
   const createFunction = (fn, query) => {
-    analysis = functionView({ fn, query, reader, onNeedCode, onAddress, ask: askAbout, entries, onReport: pushReport,
+    analysis = functionView({ fn, query, reader, onNeedCode, onAddress, entries, onReport: pushReport,
       onArchive: () => reader.push(archive(`fungsi:${fn.id}`)) });
     return analysis;
   };
@@ -181,60 +179,38 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFee
       latestHolder.replaceChildren(el('p', { textContent: 'Belum ada laporan tersimpan. Laporan pertama terbit pada jadwal pemeriksaan berikutnya.' }));
       return;
     }
-    const read = el('button', { type: 'button', className: 'retry primary', innerHTML: icon('arrow-right') });
+    const read = el('button', { type: 'button', className: 'retry', innerHTML: icon('arrow-right') });
     read.prepend('Baca laporan');
     read.dataset.focus = 'baca';
     read.setAttribute('aria-haspopup', 'dialog');
     read.addEventListener('click', () => openLatest());
-    const points = meaningful(entry.findings || [], entry.kpis).slice(0, FINDINGS);
-    const glance = el('div', { className: 'glance' }, points.length > 0 && el('ul', {}, ...points.map((textContent) => el('li', { textContent, title: textContent }))));
     const rest = (node) => { if (node) node.dataset.rest = ''; return node; };
     const visual = held || rest(el('div', { className: 'visual' }));
-    const article = el('article', { className: 'report' }, el('header', {}, shared(el('h3', { textContent: entry.title }), 'judul'), shared(coverageLabel(entry), 'status')), rest(facts(entry)),
-      el('div', { className: 'stage' }, visual, el('div', { className: 'aside' }, figures(entry, from), rest(glance), rest(el('div', { className: 'report-actions' }, read, ...downloads(entry, onNeedCode), askAbout(entry))))));
+    const article = el('article', { className: 'report' },
+      el('header', {}, el('div', {}, shared(el('h3', { textContent: entry.title.split(' · ')[0] }), 'judul'), rest(el('div', { className: 'reader-meta' }, facts(entry), shared(coverageLabel(entry), 'status')))), rest(el('div', { className: 'report-actions' }, ...downloads(entry, onNeedCode), read))),
+      reportKpis(entry, from), el('div', { className: 'stage' }, visual, rest(points(summaryOf({ findings: entry.findings || [], recommendations: [], kpis: entry.kpis })))));
     article.dataset.report = entry.id;
     latestHolder.replaceChildren(article);
     preview();
     if (settled) fade(article.querySelector('.data-status')); // Parsial menjadi Lengkap, atau sebaliknya
   }
-  // Grafik laporan adalah isi utama kartunya. Laporan dengan beberapa grafik punya pilihan di atasnya.
+  // Kartunya memuat susunan yang sama dengan panelnya: grafik utama, temuan, dan rekomendasi. Grafik lain ada di panel.
   async function preview() {
     const visual = latestHolder.querySelector('.visual');
     if (!visual) return;
     const { id } = latest;
     const found = await report(id).catch(() => null);
     if (latest?.id !== id || !visual.isConnected) return;
-    const charted = (found?.sections || []).filter((section) => section.chart).slice(0, CHARTS);
-    visual.closest('.stage').classList.toggle('plain', !charted.length);
-    const [advice] = found?.recommendations || [];
-    if (advice && !latestHolder.querySelector('.advice')) latestHolder.querySelector('.aside .report-actions').before(el('div', { className: 'advice' }, el('strong', { textContent: 'Rekomendasi' }), el('p', { textContent: advice })));
-    if (!charted.length) { visual.replaceChildren(); return; }
-    const tabs = el('div', { className: 'measures', role: 'group', ariaLabel: 'Grafik laporan' });
-    let shown = Math.max(charted.findIndex(({ title }) => title === visual.dataset.section), 0);
-    const draw = () => {
-      const { title, chart: spec } = charted[shown];
-      const figure = visual.querySelector('.chart');
-      if (figure && visual.dataset.section === title && visual.dataset.tall === String(tall.matches) && figure.renew(spec)) {
-        visual.querySelector('.measures[aria-label="Grafik laporan"]')?.remove();
-        if (charted.length > 1) visual.prepend(tabs);
-        return false;
-      }
-      visual.dataset.section = title;
-      visual.dataset.tall = tall.matches;
-      visual.replaceChildren(...(charted.length > 1 ? [tabs] : []), chart(spec, { limit: tall.matches ? 10 : 5, onPick: (row) => openLatest(false, [title, row]) }));
-      return true;
-    };
-    tabs.append(...(charted.length > 1 ? charted.map(({ title }, at) => {
-      const button = el('button', { type: 'button', textContent: title, ariaPressed: String(at === shown) });
-      button.addEventListener('click', () => {
-        shown = at;
-        [...tabs.children].forEach((other, index) => { other.ariaPressed = String(index === at); });
-        draw();
-        growCharts(visual, null);
-      });
-      return button;
-    }) : []));
-    if (draw() && root.clientHeight && greeted.has('laporan')) growCharts(visual, null);
+    const lead = found?.sections.find((section) => section.chart);
+    visual.closest('.stage').classList.toggle('plain', !lead);
+    if (found) latestHolder.querySelector('.summary').replaceChildren(...points(summaryOf(found)).childNodes);
+    if (!lead) { visual.replaceChildren(); return; }
+    const figure = visual.querySelector('.chart');
+    if (figure && visual.dataset.section === lead.title && visual.dataset.tall === String(tall.matches) && figure.renew(lead.chart)) return;
+    visual.dataset.section = lead.title;
+    visual.dataset.tall = tall.matches;
+    visual.replaceChildren(chart(lead.chart, { limit: tall.matches ? 10 : 5, onPick: (row) => openLatest(false, [lead.title, row]) }));
+    if (root.clientHeight && greeted.has('laporan')) growCharts(visual, null);
   }
   tall.addEventListener('change', preview);
   // Kartunya sendiri adalah tombol yang besar; tombol di dalamnya tetap bekerja sendiri.
@@ -320,7 +296,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFee
   function welcome() {
     greet('papan', [...board.querySelectorAll('#board-title, .board-date, .board-main, .board-item, .board-foot')]);
     if (!feed) return;
-    greet('laporan', [...latestHolder.querySelectorAll('header, .facts, .visual, .kpis > div, .glance, .report-actions')], 0.08);
+    greet('laporan', [...latestHolder.querySelectorAll('header, .visual, .kpis > div, .summary')], 0.08);
     if (!greeted.has('daftar') && root.clientHeight) setTimeout(() => { if (root.clientHeight && !reader.shown) reader.warm(); }, WARM_MS);
     greet('daftar', [...main.querySelectorAll('.list .item')], 0.26);
     if (!greeted.has('grafik') && latestHolder.querySelector('.plot') && root.clientHeight) { greeted.add('grafik'); growCharts(latestHolder, null); }

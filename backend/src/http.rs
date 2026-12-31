@@ -777,14 +777,20 @@ fn clean_messages(raw: &Value) -> Vec<ChatMessage> {
     messages
 }
 
-/// Permintaan lengkap untuk revisi atas laporan yang sedang dibuka pengirim.
-async fn revision(state: &App, id: &str, text: &str) -> Option<String> {
-    let (runtime, id, text) = (state.runtime.clone(), id.to_owned(), text.to_owned());
-    let found = tokio::task::spawn_blocking(move || {
-        let document = stored_document(&runtime, &id)?;
-        anyhow::Ok(document.and_then(|document| crate::reports::Request::revision(&document, &text, Utc::now().fixed_offset())))
-    });
-    found.await.ok()?.inspect_err(|error| eprintln!("Revisi laporan: {error:#}")).ok()?
+/// Laporan yang sedang dibuka pengirim: versi tersimpan menurut ID, atau analisis fungsi menurut filternya.
+/// `Err` berisi alasan fungsi itu belum punya data.
+async fn open_document(state: &App, body: &Value, ip: IpAddr) -> Option<Result<crate::reports::Document, String>> {
+    let context = &body["context"];
+    if let Some(id) = context["report"].as_str().or_else(|| body["report"].as_str()) {
+        let (runtime, id) = (state.runtime.clone(), id.to_owned());
+        let found = tokio::task::spawn_blocking(move || stored_document(&runtime, &id)).await.ok()?;
+        return found.inspect_err(|error| eprintln!("Laporan yang dibahas: {error:#}")).ok()?.map(Ok);
+    }
+    let id = context["module"].as_str()?;
+    let query = reqwest::Url::parse(&format!("http://filter/?{}", context["query"].as_str().unwrap_or_default())).ok()?;
+    let query: HashMap<String, String> = query.query_pairs().into_owned().take(6).collect();
+    let found = analysis(state, id, query, true, ip).await.ok()?;
+    found.reason().map(|reason| Err(reason.to_owned())).or_else(|| found.document().cloned().map(Ok))
 }
 
 async fn chat(
@@ -812,11 +818,29 @@ async fn chat(
         return error(StatusCode::BAD_REQUEST, "Agen tidak ditemukan.");
     };
     let mut messages = clean_messages(&body["messages"]);
-    if let Some(id) = body["report"].as_str().filter(|_| agent.id == "coordinator" && body.get("taskId").is_none())
+    // Sumber perusahaan hanya dibaca di belakang PIN kantor, juga sebagai konteks pertanyaan.
+    let subject = match agent.id == "coordinator" && body.get("taskId").is_none() && state.office_pin_error(&headers).is_none() {
+        true => open_document(&state, &body, peer.ip()).await,
+        false => None,
+    };
+    let mut known = None;
+    let subject = match subject {
+        Some(Err(reason)) => {
+            // Pertanyaan tentang fungsi yang belum punya data dijawab dengan alasannya, bukan dengan dugaan.
+            known = messages.last().filter(|m| m.role == "user" && crate::reports::asks_here(&m.content)).map(|_| (format!("Data untuk tampilan ini belum tersedia. {reason}"), Vec::new()));
+            None
+        }
+        found => found.and_then(Result::ok),
+    };
+    if let Some(document) = &subject
         && let Some(last) = messages.last_mut().filter(|m| m.role == "user")
-        && let Some(request) = revision(&state, id, &last.content).await
     {
-        last.content = request;
+        let now = Utc::now().fixed_offset();
+        match crate::reports::Request::revision(document, &last.content, now) {
+            Some(request) => last.content = request,
+            None if !document.is_briefing() => known = document.answer(&last.content, now).map(|text| (text, document.sources.clone())),
+            None => {}
+        }
     }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return error(StatusCode::BAD_REQUEST, "Pesan kosong.");
@@ -902,7 +926,9 @@ async fn chat(
         return response;
     }
     // Pertanyaan lanjutan memakai versi briefing yang terakhir tampil di percakapan pengirim.
-    let prepared = match body["briefing"].as_str() {
+    let briefing = subject.as_ref().filter(|document| document.is_briefing()).map(|document| document.id()).or(body["briefing"].as_str());
+    let prepared = match briefing {
+        _ if known.is_some() => known,
         Some(id) if agent.id == "coordinator" && message.task_id.is_none() && !document => {
             let (briefings, id, request) =
                 (state.runtime.briefings.clone(), id.to_owned(), last.content.clone());
@@ -923,6 +949,10 @@ async fn chat(
         }
         _ => None,
     };
+    // Luna hanya diberi tahu judul, periode, dan versi yang sedang dibuka, tanpa isinya.
+    if let Some(document) = subject.as_ref().filter(|_| prepared.is_none()) {
+        messages.insert(messages.len() - 1, ChatMessage::new("user", format!("Laporan yang sedang saya buka: {}.", document.subject())));
+    }
     let (tx, rx) = mpsc::channel(32);
     let events = Some(tx);
     let task = match state

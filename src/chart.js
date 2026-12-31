@@ -82,6 +82,15 @@ function bars(spec, measure, { limit, mark, kept }) {
   return { nodes, style: { '--zero': zero, '--room': `${room + 1}ch`, '--room-left': low < 0 ? `${room + 1}ch` : '0px' }, hidden: order.length - rows.length };
 }
 
+// Sisi garis acuan yang paling lengang untuk namanya: kiri atau kanan, di atas atau di bawah garis.
+function clearSide(series, level, top) {
+  const crowd = (ends, under) => series.reduce((sum, { values }) => sum + ends(values).filter((value) => value !== null && (under ? level - value : value - level) >= -top * 0.02 && Math.abs(value - level) < top * 0.16).length, 0);
+  const third = (values) => Math.ceil(values.length / 4) + 1;
+  const [start, end] = [(values) => values.slice(0, third(values)), (values) => values.slice(-third(values))];
+  return [[start, false, []], [start, true, ['under']], [end, false, ['after']], [end, true, ['under', 'after']]]
+    .map(([ends, under, names]) => ({ names, count: crowd(ends, under) })).sort((a, b) => a.count - b.count)[0].names;
+}
+
 function line(spec, measure, { mark, mini }) {
   const { series, ticks, peak, outliers } = spec.measures[measure];
   const count = spec.labels.length;
@@ -118,6 +127,7 @@ function line(spec, measure, { mark, mini }) {
   if (baseline) {
     const node = el('span', { className: 'baseline' }, !mini && el('small', { textContent: `${baseline.label} ${baseline.shown}` }));
     node.style.top = pct(y(baseline.value));
+    if (!mini) node.classList.add(...clearSide(series, baseline.value, top));
     guides.push(node);
   }
   const every = Math.ceil(count / (spec.shared ? 3 : 8));

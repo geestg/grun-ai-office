@@ -11,7 +11,7 @@ import { createNotifications } from './notifications.js';
 import { activityOf, CHARACTERS, pickCharacter } from './activity.js';
 import { createAsk } from './ask.js';
 import { clock, createDesk } from './desk.js';
-import { FUNCTION_VIEW, REPORT_VIEW, functionOfKind, pageHash, readHash } from './functions.js';
+import { FUNCTION_VIEW, REPORT_VIEW, functionOfKind, pageHash, placeOf, readHash } from './functions.js';
 import { createMorph, glide, movePill, travel } from './motion.js';
 import { forgetReports } from './reports.js';
 
@@ -99,7 +99,7 @@ const desk = createDesk({
   onFeed: () => drawTeam(),
   onNeedCode: needCode,
   onSeen: (id) => notifications.known(id),
-  onAsk: (entry, from) => ask.about(entry, from),
+  onSubject: (subject) => ask.follow(subject),
   onNews: (entries) => tell(...entries.map((entry) => ({ agent: entry.agent, text: `${functionOfKind(entry.kind)?.name || entry.title.split(' · ')[0]} diperbarui ${clock(entry.created_at)} WITA`, hash: pageHash(REPORT_VIEW, entry.id) }))),
 });
 const board = createBoard({
@@ -109,14 +109,16 @@ const board = createBoard({
   onNeedCode: needCode,
   onUpdate: (refresh) => briefing.load(refresh),
   // Rincian temuan dari briefing memakai versi briefing yang sama.
-  onLink: ({ topic }, { id }) => go({
+  onVersion: (id) => go(pageHash(REPORT_VIEW, id)),
+  onLink: (entry, { id }) => go({
     penjualan: pageHash(FUNCTION_VIEW, 'sales-pick-up', `versi=${id}`),
     langsung: pageHash(FUNCTION_VIEW, 'sales-pick-up'),
     b2b: pageHash(FUNCTION_VIEW, 'b2b-mail'),
     yielding: pageHash(FUNCTION_VIEW, 'pricing-yielding'),
-    sosial: pageHash(FUNCTION_VIEW, 'social-media'),
+    inap: pageHash(FUNCTION_VIEW, 'pricing-yielding'),
+    sosial: pageHash(FUNCTION_VIEW, 'social-media', placeOf(entry).brand && `platform=linkedin&brand=${placeOf(entry).brand.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\W+/g, '-')}`),
     tamu: pageHash(FUNCTION_VIEW, 'operations'),
-  }[topic] || pageHash()),
+  }[entry.topic] || pageHash()),
 });
 const ask = createAsk({
   archive: createArchive(),
@@ -131,11 +133,11 @@ const ask = createAsk({
   onToggle: (shown) => {
     glide([$('desk-main'), $('reader')], () => document.body.classList.toggle('asking', shown));
     desk.cover();
-    $('ask-open').setAttribute('aria-expanded', String(shown));
+    for (const id of ['ask-open', 'reader-ask']) $(id).setAttribute('aria-expanded', String(shown));
   },
 });
 const narrow = matchMedia('(max-width: 900px)');
-$('ask-open').addEventListener('click', () => (ask.shown ? ask.close() : ask.open($('ask-open'))));
+for (const id of ['ask-open', 'reader-ask']) $(id).addEventListener('click', () => (ask.shown ? ask.close() : ask.open($(id))));
 const notifications = createNotifications({
   isReady: canLoad,
   onOpen: (link) => go(`#${link}`),
