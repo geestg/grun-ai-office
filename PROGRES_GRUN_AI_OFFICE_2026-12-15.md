@@ -262,3 +262,32 @@ Konektor baca-saja untuk akun VHP Uluwatu dan Collective ada di `backend/src/vhp
 3. Pilot endpoint lain dan akun Collective, lalu perbarui kontrak dengan kolom yang benar-benar datang.
 4. Kirim pesan G di [permintaan akses](contracts/data-access-request.md) ke penyedia VHP. Jadwal menunggu jawaban tarif dan batas request.
 5. Sambungkan Revenue & Yield dan Operations setelah rekonsiliasi diterima.
+
+## Handoff: halaman Koordinator satu layar dengan panel baca · 31 Desember 2026, 12.00 WITA
+
+Halaman Koordinator di desktop kini satu layar tanpa gulir. Laporan, temuan, dan arsip dibuka di panel yang tumbuh dari kartunya, bukan di accordion. Kodenya di commit `7bf711d` dan terpasang hanya di `:43112`. Backend, konektor VHP, dan scheduler tidak berubah dari `be631e2`.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Morning Board | Kolom kiri, paling banyak tiga prioritas. Temuan lain, data yang belum ada, dan sumbernya dibuka dari baris terbawah |
+| Laporan terbaru | Kartu di kanan. Pada layar setinggi minimal 880 px, sampai dua grafiknya ikut tampil |
+| Panel baca | `src/reader.js`. Gulirnya sendiri; tombol tutup atau Escape kembali ke kartu asal beserta fokusnya |
+| Arsip | `src/archive.js`. Kelompok jenis, properti, dan periode; lima entri per halaman; pencarian, jenis, dan tanggal terbit WITA |
+| Gerak | `src/motion.js`. Dengan `prefers-reduced-motion` semuanya langsung ke keadaan akhir |
+| Huruf judul | Newsreader (lisensi OFL), disimpan di repo dan tidak diambil dari luar. Teks dan angka tetap Segoe UI |
+
+**Tes:** 142 tes Rust dengan `cargo test --all-targets` (131 tanpa contoh), 91 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. E2E dijalankan dalam bagian terpisah. Setelah putaran itu hanya satu ambang di langkah gerak yang diubah: Chrome uji tanpa GPU hanya sempat menggambar 2–3 bingkai kantor 3D. Langkah itu lalu lulus dua kali.
+
+**Diperiksa langsung di `:43112` dengan data tersimpan**
+
+- 1366×768 dan 1920×1080, zoom 100%: halaman tidak menggulir. Pada 1366×768 tingginya juga tetap saat laporan dan arsip dibuka. Ke-22 versi ada di arsip.
+- Unduhan PDF dan HTML, notifikasi, isian Tanya atau revisi, reduced motion, dan ponsel 390×844. Tidak ada galat konsol. Revisi sampai menjadi laporan baru hanya diuji di E2E dengan data sintetis.
+- Gerak di GPU Asus: median 11,1 ms per bingkai (sekitar 90 fps), bingkai terlama 44,5 ms pada pembukaan laporan pertama. Blur kaca panel dihitung sekali saat halaman sudah diam; tanpa itu pembukaan pertama macet sekitar 0,2 detik.
+- Polling selama 64 detik: satu putaran permintaan, tanpa menggambar ulang laporan dan tanpa animasi yang tertinggal.
+
+Video 40 detik dan potret layar berisi data perusahaan, jadi disimpan di luar repo: `~/.local/state/grun-ai-office/preview-workspace/tangkapan-2026-12-31-panel/`. Digit bergulir di akhir video memakai angka simulasi dan diberi label di layar.
+
+**Yang masih kurang**
+
+- Digit bergulir belum pernah terlihat pada perubahan data nyata, karena data VHP masih berhenti di 22 Desember.
+- Run terjadwal pertama yang membaca sumber nyata, 13:05 WITA, belum terjadi saat catatan ini ditulis.
