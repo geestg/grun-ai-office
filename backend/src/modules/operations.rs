@@ -243,6 +243,8 @@ mod tests {
         }
         let today = "2026-12-31".parse().unwrap();
         let found = current(Some(&direct(&folder)), None, true, today).unwrap();
+        // Lewat jalan yang sama dengan halaman, PDF, dan HTML.
+        let found = found.scheduled("uji".into(), "2026-12-31T16:00:00+08:00".parse().unwrap(), false);
         assert_eq!(found.title, "Kamar out of order · GRÜN Uluwatu");
         found.validate().unwrap();
         assert_eq!(found.kpis.iter().map(|kpi| kpi.value.as_i64().unwrap()).collect::<Vec<_>>(), [4, 27, 37, 1]);

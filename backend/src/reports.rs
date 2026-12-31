@@ -333,7 +333,10 @@ impl Document {
 
     /// Hasil terjadwal: identitas dan waktunya mengikuti versi tersimpan, bukan saat halaman dibuka.
     pub(crate) fn scheduled(mut self, id: String, at: DateTime<FixedOffset>, synthetic: bool) -> Self {
-        self.title = format!("{} · {}", self.kind.label(), self.property);
+        // Judul yang sudah ditetapkan modulnya tidak diganti dengan nama jenisnya.
+        if self.title.is_empty() {
+            self.title = format!("{} · {}", self.kind.label(), self.property);
+        }
         self.formats = vec!["pdf".into(), "html".into()];
         (self.id, self.created_at, self.synthetic) = (id, at, synthetic);
         self
