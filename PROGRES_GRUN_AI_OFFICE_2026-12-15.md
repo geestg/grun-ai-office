@@ -197,3 +197,41 @@ Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 W
 **Langkah berikutnya:** periksa jurnal run 08:05 WITA 31 Desember, cocokkan versinya di `:43102` dan `:43112`, lalu putuskan perbaikan unit timer.
 
 Tangkapan layar memuat data perusahaan, jadi disimpan di luar repo: `~/.local/state/grun-ai-office/preview-workspace/tangkapan-2026-12-31/`.
+
+## Handoff: satu sumber briefing dan jadwal yang tahan restart · 31 Desember 2026, 10.00 WITA
+
+Bagian ini menggantikan status `:43112`, unit timer, dan daftar “Yang masih kurang” pada catatan 00.45 WITA. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`. Kode ada di commit lokal `c949a54`, branch `feat/coordinator-workspace`.
+
+**Run terjadwal 08:05 WITA, 31 Desember 2026: berhasil, terlambat 27 menit**
+
+- Mulai 08:31:47 dan selesai 08:31:53 WITA. Jurnal mencatat unit selesai tanpa galat. Ini run timer, bukan run manual.
+- Jurnal seluruh sistem kosong dari 08:03 sampai 08:31 WITA, lalu mencatat perubahan jam. Itu cocok dengan laptop yang tidur, tetapi penyebabnya tidak tercatat langsung.
+- Versi `2026-12-31.1`, snapshot Pick Up 22 Desember 2026 v1, pemuatan VHP 07:57 WITA. Tidak ada sumber yang gagal dibaca. Status Pick Up parsial. Room Production, On the books, Guest Happiness, dan B2B belum tersedia karena izin atau view-nya belum ada.
+- Penyalin lama membawa versi itu ke `:43112` pukul 08:32 WITA, dan kedua berkasnya identik.
+- **Yang hilang:** `:43112` sudah menerbitkan `2026-12-31.1` sendiri sekitar 00:30 WITA, dan penyalin lama menimpanya. Isinya tersisa hanya di tangkapan layar 31 Desember.
+
+**Yang berubah**
+
+| Bagian | Sekarang |
+| --- | --- |
+| Nomor versi | Hanya `:43102` yang menerbitkan. `:43112` menyamakan salinannya setiap kali halaman meminta data, tanpa proses penyalin terpisah |
+| Versi lokal yang bentrok | Dipindahkan ke `briefings-lokal`, tidak ditimpa. Saat ini tidak ada |
+| Ganti hari atau penyimpanan resmi tidak terbaca | Briefing terakhir tetap tampil dengan keterangan |
+| Laporan khusus dan revisi | Tetap dibuat dan disimpan di `:43112` |
+| Jadwal | `scripts/briefing_job.py`: menunggu jaringan, percobaan terbatas, satu kali per jadwal, dan melanjutkan run yang terputus. Rinciannya di README |
+
+**Tes pada kode `c949a54`:** 128 tes Rust, 79 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. Bagian yang tidak saling bergantung dijalankan bersamaan. Tiga skenario gagal, pulih, dan terputus juga lulus dengan biner rilis `0d98940`. Semua kegagalan diuji dengan sumber sintetis.
+
+**Keadaan di Asus**
+
+- Unit baru terpasang tanpa menghentikan apa pun. Timer aktif. Unit dijalankan sekali: jadwal 08:05 sudah selesai, jadi job berhenti tanpa membaca sumber.
+- `:43102` dijalankan lagi pada rilis yang sama, `0d98940`, karena WSL dimulai ulang pukul 09:19 dan 09:38 WITA. `:43112` menjalankan `c949a54`. `:3101` tidak direstart.
+- `2026-12-31.1` sama di kedua preview, juga setelah `:43112` direstart. Arsip dan notifikasi tidak ganda.
+- Cadangan kedua penyimpanan dan unit lama: `~/.local/state/grun-ai-office/backup-before-briefing-sync.2026-12-31/`. Untuk mengembalikan unit, salin berkas dari folder `units`, lalu `systemctl --user daemon-reload`.
+
+**Yang masih kurang**
+
+- **Bukti job baru:** belum ada run terjadwal yang membaca sumber nyata dengan job ini. Yang pertama pukul 13:05 WITA. Periksa dengan `python3 scripts/briefing_job.py --status` dan `journalctl --user -u grun-briefing-preview`.
+- **Laptop tidur atau WSL mati:** timer tidak dapat berjalan pada jamnya. Jadwal terakhir hari itu disusulkan setelah hidup lagi.
+- **Preview setelah restart WSL:** `:43102` dan `:43112` belum hidup sendiri. Briefing terjadwal tetap berjalan tanpa keduanya.
+- **Dari handoff sebelumnya:** akses data, definisi metrik, `luna.env`, dan integrasi dengan `main` masih menunggu.
