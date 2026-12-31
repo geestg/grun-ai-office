@@ -28,7 +28,6 @@ export function createTags(stage, container, { onSelect } = {}) {
   function mark(id) {
     const { c, el } = items.get(id);
     el.classList.toggle('working', c.status === 'working');
-    el.classList.toggle('done', c.status === 'done');
   }
 
   const body = new THREE.Vector3();
@@ -88,7 +87,7 @@ export function createTags(stage, container, { onSelect } = {}) {
     hush(it);
     const bubble = make('div', 'say', '');
     bubble.dataset.from = id;
-    bubble.ariaHidden = 'true'; // isinya dibacakan lewat `heard`, atau ada di halaman Koordinator dan notifikasi
+    bubble.ariaHidden = 'true'; // isinya dibacakan lewat `heard`
     bubble.append(make('small', '', it.c.agent.name), ...parts);
     it.bubble = bubble;
     it.el.classList.add('saying');
@@ -103,36 +102,26 @@ export function createTags(stage, container, { onSelect } = {}) {
     it.standing = null;
     hush(it);
   }
-  // Kabar dari pekerjaan yang sedang berjalan. `ms` nol berarti sampai pekerjaannya selesai.
-  function say(id, text, { ms = 7000, action = '', onAction } = {}) {
+  // Pekerjaan yang sedang berjalan, sampai pekerjaannya selesai.
+  function say(id, text) {
     const it = items.get(id);
     if (!it) return;
-    it.standing = ms ? null : text;
-    const parts = [make('span', '', text)];
-    if (action) {
-      const button = make('button', '', action);
-      button.type = 'button';
-      button.tabIndex = -1; // jalan keyboard ke hasil yang sama adalah notifikasi dan halaman Koordinator
-      button.addEventListener('click', () => { quiet(id); onAction(); });
-      parts.push(button);
-    }
-    open(id, it, parts, ms);
+    it.standing = text;
+    open(id, it, [make('span', 'work', text)], 0);
   }
-  // Perkenalan saat karakternya diklik: status dan pekerjaannya, tanpa tombol. Satu perkenalan pada satu waktu.
+  // Pekerjaan agen yang diklik, sebentar dan tanpa tombol. Satu keterangan pada satu waktu.
   let told = null;
-  function tell(id, { state, status, work }, { ms = 6000, onEnd } = {}) {
+  function tell(id, work, { ms = 6000, onEnd } = {}) {
     const it = items.get(id);
     if (!it) return;
     if (told && told !== it && told.bubble?.matches('.info')) hush(told);
     told = it;
-    const line = make('span', 'state', status);
-    line.dataset.state = state;
-    open(id, it, [line, make('span', 'work', work)], ms).classList.add('info');
+    open(id, it, [make('span', 'work', work)], ms).classList.add('info');
     it.done = onEnd;
-    heard.textContent = `${it.c.agent.name}. ${status}. ${work}`;
+    heard.textContent = `${it.c.agent.name}. ${work}`;
   }
 
-  // Perkenalan hanya untuk Kantor, jadi tidak menunggu di balik halaman yang dibuka.
+  // Keterangan ini hanya untuk Kantor, jadi tidak menunggu di balik halaman yang dibuka.
   function hushTold() {
     if (told?.bubble?.matches('.info')) hush(told);
     told = null;

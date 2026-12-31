@@ -153,7 +153,7 @@ impl Document {
                 writeln!(out, "| {} |", cells.collect::<Vec<_>>().join(" | ")).unwrap();
             }
             if named.is_empty() && table.rows.len() > LISTED {
-                writeln!(out, "\n{LISTED} dari {} baris. Selebihnya ada di Detail, Tabel.", table.rows.len()).unwrap();
+                writeln!(out, "\n{LISTED} dari {} baris. Selebihnya ada di PDF dan HTML.", table.rows.len()).unwrap();
             }
             if let Some(note) = &section.note {
                 writeln!(out, "\n{note}").unwrap();

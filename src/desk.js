@@ -4,7 +4,7 @@ import { briefLabel, briefs, clock, coverageLabel, downloads, el, facts, moment,
 import { editionOf, points, reportBody, reportKpis, reportSubject, summaryOf } from './report-layout.js';
 import { archiveView, functionsOf, versionsView } from './archive.js';
 import { AGENT_VIEW, ARCHIVE_VIEW, FUNCTION_VIEW, FUNCTIONS, functionById, functionOfAgent, functionOfKind, pageHash, presetOf, REPORT_VIEW } from './functions.js';
-import { functionView, versionsOf } from './modules.js';
+import { functionView } from './modules.js';
 import { createReader } from './reader.js';
 import { icon } from './icons.js';
 import { appear, createScroller, fade, glow, growCharts, measure, stagger, tick } from './motion.js';
@@ -20,7 +20,6 @@ const POLL_MS = 60_000;
 const LIMIT_MS = 20_000; // satu pemeriksaan yang macet tidak menahan pemeriksaan berikutnya
 const KINDS_SHOWN = 5;
 const WARM_MS = 900; // sesudah kedatangannya selesai
-const KEY_SEEN = 'grun-ai-office.results.v1';
 const TICKING = ['Booking', 'Room nights', 'Revenue booked', 'ADR'];
 const $ = (id) => document.getElementById(id);
 
@@ -37,13 +36,6 @@ export function arrange({ reports, agents, functions = [] }) {
     results: all.filter(({ entry }) => entry),
     waiting: all.filter(({ entry }) => !entry).map(({ fn }) => ({ fn, reason: reasonOf(fn) })),
   };
-}
-
-// Hasil agen yang terbit setelah kunjungan terakhir, satu yang terbaru per agen.
-export function news(reports, seen) {
-  const found = new Map();
-  for (const entry of reports) if (entry.agent !== COORDINATOR && entry.created_at > seen && !found.has(entry.agent)) found.set(entry.agent, entry);
-  return [...found.values()];
 }
 
 // Nilai lama setiap KPI yang boleh bergerak ke nilai barunya: metrik, properti, periode, dan satuannya sama.
@@ -64,7 +56,7 @@ function place(parent, nodes) {
   nodes.forEach((node, at) => { if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] || null); });
 }
 
-export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, onFeed, canLoad }) {
+export function createDesk({ onSubject, onNeedCode, onSeen, onAddress, onFeed, canLoad }) {
   const root = $('workspace');
   const main = $('desk-main');
   const board = $('board');
@@ -117,22 +109,19 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
 
   // ---------- tampilan di panel baca ----------
   // Laporan tersimpan: versinya disebut di kepala, dan data terbaru fungsinya satu langkah dari sana.
-  function reportView(entry, pick) {
+  function reportView(entry) {
     const fn = functionOfKind(entry.kind);
     const latest = fn && el('a', { className: 'link', href: pageHash(FUNCTION_VIEW, fn.id), textContent: `Data terbaru ${fn.name}` });
     return { key: `laporan:${entry.id}`, name: 'Laporan', address: [REPORT_VIEW, entry.id], subject: reportSubject(entry), draw() {
       onSeen(`laporan:${entry.id}`);
       return { title: entry.title.split(' · ')[0], meta: [facts(entry), shared(coverageLabel(entry), 'status')],
         filters: [el('p', { className: 'edition' }, `Versi tersimpan ${editionOf(entry.id)}, terbit ${moment(entry.created_at)}`, latest)],
-        actions: downloads(entry, onNeedCode), content: [reportKpis(entry)], later: contentOf(entry, pick) };
+        actions: downloads(entry, onNeedCode), content: [reportKpis(entry)], later: contentOf(entry) };
     } };
   }
-  async function contentOf(entry, pick) {
-    const { id, kind, property } = entry;
+  async function contentOf({ id }) {
     try {
-      const fn = functionOfKind(kind);
-      const versions = versionsOf(entries().filter((item) => item.kind === kind && item.property === property && item.id !== id), { onReport: pushReport, onArchive: () => reader.push(archive(fn ? `fungsi:${fn.id}` : kind)) });
-      return [reportBody(await report(id), { pick, versions })];
+      return [reportBody(await report(id))];
     } catch (error) {
       if (error.code === 401) { onNeedCode(); return []; }
       const again = el('button', { type: 'button', className: 'retry', textContent: 'Coba lagi' });
@@ -143,8 +132,7 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
   // Analisis satu fungsi bisnis dengan filternya sendiri, di panel yang sama untuk semua fungsi.
   let analysis = null;
   const createFunction = (fn, query) => {
-    analysis = functionView({ fn, query, reader, onNeedCode, onAddress, entries, onReport: pushReport,
-      onArchive: () => reader.push(archive(`fungsi:${fn.id}`)) });
+    analysis = functionView({ fn, query, reader, onNeedCode, onAddress });
     return analysis;
   };
   function openFunction(fn, query = '', silent = false) {
@@ -166,7 +154,7 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
   const archive = (kind = '') => ({ ...archiveView({ entries, kind, onReport: pushReport,
     onGroup: (group) => reader.push({ ...versionsView({ entries, group, onReport: pushReport }), address: [ARCHIVE_VIEW] }) }), address: [ARCHIVE_VIEW] });
 
-  const openLatest = (silent = false, pick) => { if (latest) reader.open(reportView(latest, pick), { from: () => latestCard, silent }); };
+  const openLatest = (silent = false) => { if (latest) reader.open(reportView(latest), { from: () => latestCard, silent }); };
   // ---------- laporan terbaru ----------
   function drawLatest(entry) {
     const from = moves(latest, entry);
@@ -209,7 +197,7 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
     if (figure && visual.dataset.section === lead.title && visual.dataset.tall === String(tall.matches) && figure.renew(lead.chart)) return;
     visual.dataset.section = lead.title;
     visual.dataset.tall = tall.matches;
-    visual.replaceChildren(chart(lead.chart, { limit: tall.matches ? 10 : 5, onPick: (row) => openLatest(false, [lead.title, row]) }));
+    visual.replaceChildren(chart(lead.chart, { limit: tall.matches ? 10 : 5, onPick: () => openLatest() }));
     if (root.clientHeight && greeted.has('laporan')) growCharts(visual, null);
   }
   tall.addEventListener('change', preview);
@@ -384,13 +372,6 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
     welcome();
   }
 
-  function tell(reports) {
-    let seen = '';
-    try { seen = localStorage.getItem(KEY_SEEN) || ''; } catch { /* tanpa catatan, bubble muncul lagi pada kunjungan berikutnya */ }
-    const found = news(reports, seen);
-    if (reports[0]) try { localStorage.setItem(KEY_SEEN, reports[0].created_at); } catch { /* abaikan */ }
-    if (found.length) onNews(found);
-  }
   let running = null;
   let stamp = '';
   function load() {
@@ -400,7 +381,6 @@ export function createDesk({ onSubject, onNeedCode, onNews, onSeen, onAddress, o
       feed = found;
       trouble = '';
       onFeed();
-      tell(found.reports);
       headline();
       // Data yang sama tidak menggambar apa pun, jadi angkanya juga tidak bergerak lagi.
       const next = JSON.stringify([dayOf(new Date()), found.reports, found.agents, found.functions]);

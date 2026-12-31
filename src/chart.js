@@ -167,7 +167,7 @@ function heatmap(spec, measure, { mark }) {
 const FORMS = { line, heatmap };
 
 // ---------- grafik ----------
-// `mini` untuk Morning Board: tanpa sumbu, tanpa interaksi. `onPick(row)` membuka baris tabel yang sama.
+// `mini` untuk Morning Board: tanpa sumbu, tanpa interaksi. `onPick(row)` hanya dipakai kartu laporan terbaru.
 export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
   const plot = el('div');
   const tip = el('div', { className: 'tip', hidden: true });
@@ -204,7 +204,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     if (mini) { plot.role = 'img'; plot.ariaLabel = `${spec.title}. ${[...marks.keys()].map((row) => spoken(reading(spec, measure, row))).join(' ')}`; }
     else {
       plot.role = 'group';
-      plot.ariaLabel = `${spec.title}. Panah untuk berpindah, Enter untuk membuka barisnya di tabel.`;
+      plot.ariaLabel = `${spec.title}. Panah untuk berpindah.`;
       for (const [row, node] of marks) node.ariaLabel = spoken(reading(spec, measure, row));
       const first = form === 'line' ? marks.get(spec.labels.length - 1) : [...marks.values()][0];
       for (const node of marks.values()) node.tabIndex = node === first ? 0 : -1;
@@ -222,7 +222,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
       return node;
     }) : []));
     note.textContent = [
-      drawn.hidden > 0 && `${drawn.nodes.length} dari ${drawn.nodes.length + drawn.hidden} baris. Seluruhnya ada di tabel.`,
+      drawn.hidden > 0 && `${drawn.nodes.length} dari ${drawn.nodes.length + drawn.hidden} baris. Seluruhnya ada di PDF dan HTML.`,
       drawn.absent > 0 && `${drawn.absent} dari ${spec.labels.length} tanggal belum tersedia, garisnya terputus di sana.`,
       form === 'line' && spec.partial.length > 0 && 'Titik kosong masih parsial.',
       spec.measures[measure].outliers.length > 0 && 'Pencilan: jauh di atas hari lain.',

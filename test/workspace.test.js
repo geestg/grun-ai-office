@@ -5,7 +5,7 @@ import { createSeen, toPop } from '../src/notifications.js';
 import { adopt, carried, requestText } from '../src/ask.js';
 import { placeOf } from '../src/functions.js';
 import { dateLabel } from '../src/report.js';
-import { arrange, moves, news } from '../src/desk.js';
+import { arrange, moves } from '../src/desk.js';
 import { filterOf, groupsOf, kindsOf, pageOf, witaDay } from '../src/archive.js';
 import { measure, reels } from '../src/motion.js';
 import { briefs, dataDate, meaningful } from '../src/reports.js';
@@ -62,10 +62,6 @@ test('Halaman Koordinator: laporan terbaru, hasil terakhir setiap fungsi bisnis,
   assert.equal(reasons['repeat-guest'], 'Menunggu persetujuan.');
   assert.match(reasons['paid-media'], /Belum dibaca.*Belum dihubungkan/s);
   assert.equal(arrange({ reports: [], agents: [] }).latest, null);
-  // Bubble kantor hanya untuk hasil sesudah kunjungan terakhir, satu per agen.
-  assert.deepEqual(news(reports, '').map(({ id }) => id), ['7.rate-parity', 'khusus', '6.revenue-yield', '6.social-media']);
-  assert.deepEqual(news(reports, '2026-12-30T04:00:00Z').map(({ id }) => id), ['7.rate-parity']);
-  assert.deepEqual(news(reports, reports[0].created_at), []);
 });
 
 test('Percakapan lama setiap agen pindah ke riwayat Koordinator tanpa hilang', () => {

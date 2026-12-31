@@ -70,9 +70,11 @@ export function dataDate(period) {
   return `${from.slice(0, same).join(' ')}–${end}`;
 }
 // Satu bentuk status di semua tempat: titik, Lengkap atau Parsial, lalu tanggal datanya atau banyaknya data yang kurang.
-const dot = (status, parts) => el('span', { className: `data-status ${status === 'lengkap' ? 'complete' : 'partial'}`,
-  textContent: [status === 'lengkap' ? 'Lengkap' : 'Parsial', ...parts].filter(Boolean).join(' · ') });
+const NAMES = { lengkap: 'Lengkap', kosong: 'Data belum tersedia' };
+const dot = (status, parts = []) => el('span', { className: `data-status ${status === 'lengkap' ? 'complete' : 'partial'}`,
+  textContent: [NAMES[status] || 'Parsial', ...parts].filter(Boolean).join(' · ') });
 export const statusLabel = ({ status, period, synthetic }) => dot(status, [dataDate(period) ? `data ${dataDate(period)}` : 'tanggal data belum tersedia', synthetic && 'data contoh']);
+export const absentLabel = () => dot('kosong');
 export const coverageLabel = ({ status, missing, synthetic }) => dot(status, [missing > 0 && `${missing} bagian belum tersedia`, synthetic && 'data contoh']);
 // "22–28 Desember 2026" menjadi "22–28 Des" di daftar sempit; tahun lain tetap disebut.
 const year = () => new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Makassar', year: 'numeric' });
@@ -88,7 +90,7 @@ export const clock = (iso) => new Date(iso).toLocaleTimeString('id-ID', { ...WIT
 const dayOf = (iso) => new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'long', year: 'numeric' });
 export const moment = (iso, now = new Date()) => `${dayOf(iso) === dayOf(now) ? 'hari ini' : new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short' })} ${clock(iso)} WITA`;
 export const shared = (node, name) => { node.dataset.share = name; return node; };
-// Baris kedua setiap kepala laporan: properti, periode, dan waktu pemeriksaannya. Dasar tanggal dan sumbernya ada di Rincian.
+// Baris kedua setiap kepala laporan: properti, periode, dan waktu pemeriksaannya. Dasar tanggal dan sumbernya ada di PDF dan HTML.
 export const facts = (entry) => el('dl', { className: 'facts' }, ...[
   ['Properti', entry.property, true],
   ['Periode', dataDate(entry.period) || 'belum tersedia', true],
@@ -122,18 +124,6 @@ export function meaningful(findings, kpis) {
     const found = numbers(sentence);
     return !found.length || !found.every((number) => known.has(number));
   }).join(' ')).filter(Boolean);
-}
-
-const ISO = /^\d{4}-\d{2}(-\d{2})?$/;
-const dated = (cell) => (ISO.test(cell) ? new Date(`${cell.padEnd(10, '-01')}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', day: cell.length > 7 ? 'numeric' : undefined, month: cell.length > 7 ? 'short' : 'long', year: 'numeric' }) : cell);
-export function table({ head, numeric, rows, total }) {
-  const row = (cells, tag = 'td') => el('tr', {}, ...cells.map((cell, at) => {
-    const node = el(at ? tag : 'th', { textContent: cell === null || cell === undefined ? 'belum tersedia' : dated(cell), className: [numeric[at] && 'number', cell === null && 'none'].filter(Boolean).join(' ') });
-    if (!at || tag === 'th') node.scope = tag === 'th' ? 'col' : 'row';
-    return node;
-  }));
-  return el('div', { className: 'md-table-scroll', tabIndex: 0 }, el('table', {}, el('thead', {}, row(head, 'th')), el('tbody', {}, ...rows.map((cells) => row(cells))),
-    total && el('tfoot', {}, row(total))));
 }
 
 // Kartu di bawah jawaban Koordinator: laporannya sendiri dibaca di halaman.

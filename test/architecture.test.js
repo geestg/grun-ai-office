@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AGENTS } from '../shared/roster.js';
-import { activityOf, CHARACTERS, pickCharacter, WORKSPACE_AGENT } from '../src/activity.js';
+import { CHARACTERS, pickCharacter, workOf, WORKSPACE_AGENT } from '../src/activity.js';
 import { FUNCTIONS, functionOfAgent, functionOfKind, pageHash, presetOf, readHash } from '../src/functions.js';
 import { startOffice, wita } from './support/office.js';
 
@@ -63,32 +63,26 @@ test('Klik karakter: hanya Koordinator membuka Workspace, semua agen lain hanya 
   assert.doesNotMatch(team, /'button'|'a'|onclick|'click'|\bgo\(|ask\./);
 });
 
-test('Bubble agen: pekerjaan yang sedang berjalan, pekerjaan terakhir yang tercatat, atau alasan yang sebenarnya', () => {
+test('Agen hanya menyebut pekerjaan yang sedang berjalan: tanpa status menganggur atau pekerjaan terakhir', async () => {
   const now = new Date('2026-12-31T08:00:00Z');
-  const report = { id: 'r1', agent: 'revenue-yield', kind: 'pick-up', period: '30 Desember 2026 · tanggal booking WITA', created_at: '2026-12-31T02:00:00Z', checked_at: '2026-12-31T06:00:00Z', scheduled: true };
-  const task = (state, at) => ({ state: `TASK_STATE_${state}`, at });
-  const feed = {
-    reports: [report],
-    agents: [
-      { agent: 'revenue-yield', report: 'r1', task: task('COMPLETED', '2026-12-31T05:00:00Z') },
-      { agent: 'social-media', report: null, reason: null, task: task('FAILED', '2026-12-30T05:00:00Z') },
-      { agent: 'rate-parity', report: 'r1', task: task('CANCELED', '2026-12-31T07:00:00Z') },
-      { agent: 'meta-ads', report: null, reason: 'Akun Meta Ads belum dihubungkan. Menunggu pemilik akun.', task: null },
-      { agent: 'grun-mail', report: null, reason: null, task: task('WORKING', '2026-12-31T07:30:00Z') },
-    ],
-    functions: [{ id: 'operations', reason: 'Data Operations belum tersedia. Menunggu pemilik proses.' }],
-  };
-  const of = (id, live) => activityOf(id, { feed, live }, now);
-  assert.deepEqual(of('revenue-yield', new Map([['revenue-yield', 'Memvalidasi data']])), { state: 'working', status: 'Bekerja', work: 'Memvalidasi data' });
-  assert.deepEqual(of('revenue-yield'), { state: 'idle', status: 'Siaga', work: 'Terakhir: Sales & Pick Up, data 30 Desember 2026. Diperiksa hari ini 14.00 WITA.' });
-  assert.equal(of('social-media').work, 'Tugas terakhir gagal, 30 Des 13.00 WITA.');
-  assert.equal(of('rate-parity').work, 'Tugas terakhir dibatalkan, hari ini 15.00 WITA.', 'yang paling akhir terjadi');
-  assert.equal(of('meta-ads').work, 'Akun Meta Ads belum dihubungkan.');
-  assert.deepEqual([of('grun-mail').state, of('grun-mail').work], ['working', 'Mengerjakan tugas sejak hari ini 15.30 WITA']);
-  assert.equal(of('operations-desk').work, 'Data Operations belum tersedia.');
-  assert.equal(of('ota-rank').work, 'Belum ada pekerjaan yang tercatat.');
-  assert.equal(activityOf('ota-rank', {}, now).work, 'Riwayat pekerjaan belum dimuat.');
-  for (const { id } of CHARACTERS) assert.doesNotMatch(of(id).work, /undefined|null|NaN/, id);
+  const task = (state, at = '2026-12-31T07:30:00Z') => ({ state: `TASK_STATE_${state}`, at });
+  const feed = { reports: [{ id: 'r1', agent: 'revenue-yield', kind: 'pick-up', created_at: '2026-12-31T02:00:00Z' }], agents: [
+    { agent: 'revenue-yield', report: 'r1', task: task('COMPLETED') }, { agent: 'social-media', report: null, task: task('FAILED') },
+    { agent: 'rate-parity', report: 'r1', task: task('CANCELED') }, { agent: 'reporting-desk', task: task('INPUT_REQUIRED') },
+    { agent: 'meta-ads', report: null, reason: 'Akun Meta Ads belum dihubungkan.', task: null },
+    { agent: 'grun-mail', report: null, task: task('WORKING') }, { agent: 'ota-rank', report: null, task: task('SUBMITTED') },
+  ] };
+  const working = Object.fromEntries(CHARACTERS.map(({ id }) => [id, workOf(id, { feed }, now)]).filter(([, work]) => work));
+  const since = 'Mengerjakan tugas sejak hari ini 15.30 WITA';
+  assert.deepEqual(working, { 'grun-mail': since, 'ota-rank': since });
+  assert.equal(workOf('revenue-yield', { feed, live: new Map([['revenue-yield', 'Memvalidasi data']]) }, now), 'Memvalidasi data');
+  assert.equal(workOf('ota-rank', {}, now), '');
+  // Bubble dan menu Tim memakai fungsi yang sama, dan tidak ada kata status menganggur di antarmuka.
+  const names = (await readdir(new URL('../src/', import.meta.url))).filter((name) => name.endsWith('.js'));
+  const sources = (await Promise.all(names.map((name) => read(`src/${name}`)))).join('\n');
+  assert.doesNotMatch(sources + await read('index.html'), /['"`>]Siaga|Tugas terakhir|Lihat hasil/);
+  // Deretan rincian sudah dihapus dan tidak punya pengganti.
+  assert.doesNotMatch(sources, /detailBar|detail-bar|detail-pane|'Metodologi'|'Riwayat versi'|versionsOf/);
 });
 
 test('Setiap alamat lama dan setiap agen membuka Koordinator', () => {

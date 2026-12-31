@@ -1,6 +1,5 @@
 import './style.css';
 import { OFFICE, FLOORS, agentById } from '../shared/roster.js';
-import { dateLabel } from './report.js';
 import { createStage } from './stage.js';
 import { createTags } from './tags.js';
 import { applyIcons } from './icons.js';
@@ -8,10 +7,10 @@ import { fetchConfig, getCode, setCode } from './chat.js';
 import { createBoard, createBriefing, BRIEFING_AGENT } from './briefing.js';
 import { createArchive } from './conversations.js';
 import { createNotifications } from './notifications.js';
-import { activityOf, CHARACTERS, pickCharacter } from './activity.js';
+import { CHARACTERS, pickCharacter, workOf } from './activity.js';
 import { createAsk } from './ask.js';
-import { clock, createDesk } from './desk.js';
-import { FUNCTION_VIEW, REPORT_VIEW, functionOfKind, pageHash, placeOf, readHash } from './functions.js';
+import { createDesk } from './desk.js';
+import { FUNCTION_VIEW, REPORT_VIEW, pageHash, placeOf, readHash } from './functions.js';
 import { createMorph, glide, movePill, travel } from './motion.js';
 import { forgetReports } from './reports.js';
 
@@ -54,42 +53,22 @@ function setStatus(id, status) {
 const needCode = () => lockOffice('Masukkan PIN kantor yang benar.');
 const canLoad = () => $('gate').hidden;
 
-// ---------- aktivitas agen di kantor: bubble sementara dari pekerjaan yang benar-benar terjadi ----------
+// ---------- aktivitas agen di kantor: bubble hanya selama pekerjaannya berjalan ----------
 const live = new Map(); // agen yang sedang bekerja dan pekerjaannya
 function doing(id, text) {
-  if (text) { live.set(id, text); tags?.say(id, text, { ms: 0 }); } else live.delete(id);
+  if (text) { live.set(id, text); tags?.say(id, text); } else { live.delete(id); tags?.quiet(id); }
   drawTeam();
-}
-const RESULT_MS = 8000;
-const queue = [];
-let telling = 0;
-function tellNext() {
-  telling = 0;
-  const entry = queue.shift();
-  if (!entry) return;
-  tags?.say(entry.agent, entry.text, { ms: RESULT_MS, action: 'Lihat hasil', onAction: () => { approach = entry.agent; go(entry.hash); } });
-  telling = setTimeout(tellNext, RESULT_MS + 400); // satu per satu, supaya bubble tidak saling menutupi
-}
-function tell(...entries) {
-  queue.push(...entries);
-  if (!telling) telling = setTimeout(tellNext, 1200);
 }
 function showActivity(id, state, task) {
   setStatus(id, state === 'WORKING' ? 'working' : state === 'COMPLETED' ? 'done' : 'idle');
   const from = task?.fromAgentId ? ` untuk ${agentById(task.fromAgentId)?.name}` : '';
   doing(id, state === 'WORKING' && (id === BRIEFING_AGENT ? 'Membagi tugas' : `Mengerjakan tugas${from}`));
-  if (['COMPLETED', 'FAILED', 'CANCELED', 'INPUT_REQUIRED'].includes(state)) desk.load(); // pekerjaan terakhirnya ikut diperbarui
-  if (state === 'WORKING') return;
-  if (state === 'COMPLETED') tags?.say(id, `Tugas${from} selesai${task?.partial ? ', data parsial' : ''}`, { ms: 5000 });
-  else if (state === 'INPUT_REQUIRED') tags?.say(id, 'Menunggu keterangan manajer', { ms: 5000 });
-  else if (state === 'FAILED') tags?.say(id, 'Tugas gagal', { ms: 5000 });
-  else if (state !== 'SUBMITTED') tags?.quiet(id);
+  if (['COMPLETED', 'FAILED', 'CANCELED', 'INPUT_REQUIRED'].includes(state)) desk.load(); // hasilnya ikut diperbarui di Koordinator
 }
 // Tahap yang sedang berjalan pada satu tugas, dikirim backend saat tahap itu dimulai.
 const PHASES = { mengambil: 'Mengambil data', memvalidasi: 'Memvalidasi data', menganalisis: 'Menganalisis hasil', menyusun: 'Menyusun laporan' };
 function showPhase({ agentId, phase }) {
-  if (phase === 'gagal') { doing(agentId); tags?.say(agentId, 'Pekerjaan gagal', { ms: 5000 }); }
-  if (PHASES[phase]) doing(agentId, PHASES[phase]);
+  if (phase === 'gagal') doing(agentId); else if (PHASES[phase]) doing(agentId, PHASES[phase]);
 }
 
 const desk = createDesk({
@@ -100,7 +79,6 @@ const desk = createDesk({
   onNeedCode: needCode,
   onSeen: (id) => notifications.known(id),
   onSubject: (subject) => ask.follow(subject),
-  onNews: (entries) => tell(...entries.map((entry) => ({ agent: entry.agent, text: `${functionOfKind(entry.kind)?.name || entry.title.split(' · ')[0]} diperbarui ${clock(entry.created_at)} WITA`, hash: pageHash(REPORT_VIEW, entry.id) }))),
 });
 const board = createBoard({
   hold: desk.hold,
@@ -150,14 +128,11 @@ const briefing = createBriefing({
     desk.load();
     notifications.load();
   },
-  // Di Koordinator papannya sudah tampil; di Kantor versi barunya cukup dikabarkan sebentar.
-  onIssue: (b) => { if (open !== 'page') tell({ agent: BRIEFING_AGENT, text: `Morning Board ${b.synthetic ? 'contoh ' : ''}${dateLabel(b.date)} terbit`, hash: pageHash() }); },
   // Koordinator terlihat bekerja selama sumber dibaca.
   onPreparing: (busy) => {
     if (ask.busy) return;
     setStatus(BRIEFING_AGENT, busy ? 'working' : 'idle');
     doing(BRIEFING_AGENT, busy && 'Mengambil data');
-    if (!busy) tags?.quiet(BRIEFING_AGENT);
   },
   // Peringatan lain, misalnya 3D yang tidak tersedia, tidak ditutup oleh briefing yang berhasil.
   onTrouble: (message) => {
@@ -170,26 +145,26 @@ const briefing = createBriefing({
 });
 
 // ---------- menu Tim: pemantau, bukan navigasi ----------
-// Setiap karakter dengan status dan pekerjaannya. Barisnya tidak dapat ditekan; mengarahkan kursor menunjukkan orangnya.
+// Setiap karakter, dan pekerjaannya selama ia bekerja. Barisnya tidak dapat ditekan; mengarahkan kursor menunjukkan orangnya.
 const team = $('more-agents');
 const members = new Map(CHARACTERS.map(({ id, name }) => {
   const make = (tag, className, textContent = '') => Object.assign(document.createElement(tag), { className, textContent });
-  const [state, work] = [make('span', 'state'), make('p', 'work')];
+  const work = make('p', 'work');
+  work.hidden = true;
   const row = make('li', 'member');
   row.dataset.agent = id;
-  row.append(make('strong', '', name), state, work);
+  row.append(make('strong', '', name), work);
   row.addEventListener('pointerenter', () => tags?.setHovered(id));
   row.addEventListener('pointerleave', () => tags?.setHovered(null));
-  return [id, { row, state, work }];
+  return [id, { row, work }];
 }));
 team.append(...[...members.values()].map(({ row }) => row));
 function drawTeam() {
   if (!menu.shown) return;
-  for (const [id, { state, work }] of members) {
-    const now = activityOf(id, { live, feed: desk.feed });
-    state.dataset.state = now.state;
-    if (state.textContent !== now.status) state.textContent = now.status;
-    if (work.textContent !== now.work) work.textContent = now.work;
+  for (const [id, { work }] of members) {
+    const now = workOf(id, { live, feed: desk.feed });
+    work.hidden = !now;
+    if (work.textContent !== now) work.textContent = now;
   }
 }
 function mark() {
@@ -273,16 +248,20 @@ function showPage(view, id, query) {
   mark();
 }
 
-// Karakter dan tombol namanya. Hanya Koordinator yang membuka halaman kerjanya; agen lain menyapa dan menyebut
-// pekerjaannya sebentar, tanpa mengubah halaman, alamat, atau percakapan (activity.js).
+// Karakter dan tombol namanya. Hanya Koordinator yang membuka halaman kerjanya; agen lain menyapa, dan
+// menyebut pekerjaannya bila sedang bekerja, tanpa mengubah halaman, alamat, atau percakapan (activity.js).
 function visit(id, from) {
   const c = stage?.office.byId.get(id);
   if (!c || open) return;
   c.wave();
-  stage.setRing(c, RING);
   pickCharacter(id, {
-    openWorkspace: () => { approach = id; go(pageHash(), from); },
-    showBubble: () => tags.tell(id, activityOf(id, { live, feed: desk.feed }), { onEnd: () => { if (!open) stage.setRing(null, RING, c); } }),
+    openWorkspace: () => { stage.setRing(c, RING); approach = id; go(pageHash(), from); },
+    showBubble: () => {
+      const work = workOf(id, { live, feed: desk.feed });
+      if (!work) return;
+      stage.setRing(c, RING);
+      tags.tell(id, work, { onEnd: () => { if (!open) stage.setRing(null, RING, c); } });
+    },
   });
 }
 stage?.onClick((id) => { if (id) visit(id, $('home')); });

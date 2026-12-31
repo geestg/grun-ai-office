@@ -114,13 +114,11 @@ details[open] > summary .ico { rotate: 180deg; }
 .glass { position: absolute; z-index: -1; inset: 0; border: 1px solid #fff; border-radius: var(--r3); background: var(--glass); backdrop-filter: blur(20px) saturate(120%); box-shadow: var(--shadow); }
 #more-menu { position: absolute; top: calc(100% + 16px); left: 0; width: min(384px, calc(100vw - 2 * var(--gutter))); isolation: isolate; }
 #more-agents { max-height: 72dvh; margin: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 16px; border-radius: var(--r3); list-style: none; }
-/* pemantau aktivitas tim: nama, status, dan pekerjaannya */
-.member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; padding: 8px 0; }
+/* pemantau aktivitas tim: nama, dan pekerjaannya selama ia bekerja */
+.member { padding: 8px 0; }
 .member + .member { border-top: 1px solid var(--line); }
-.member .work { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: var(--t2); line-height: 18px; }
-.state { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); font-size: var(--t2); white-space: nowrap; }
-.state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #87938c; }
-.state[data-state='working']::before { background: var(--warn); }
+.member strong { display: block; font-weight: 500; }
+.member .work { margin: 0; color: var(--ink-soft); font-size: var(--t2); line-height: 18px; }
 
 /* ---------- kanvas kantor ---------- */
 #stage { position: fixed; top: var(--top); bottom: var(--bottom); left: 0; right: 0; z-index: 1; overflow: hidden; }
@@ -138,9 +136,8 @@ details[open] > summary .ico { rotate: 180deg; }
 }
 .tag.on:is(.hover, :focus-visible) { opacity: 1; }
 .tag.saying:not(:focus-visible) { opacity: 0; } /* bubble sudah menyebut namanya */
-.tag .s { width: 8px; height: 8px; border-radius: 50%; background: #87938c; flex: none; }
-.tag.working .s { background: var(--warn); animation: pulse 1s infinite; }
-.tag.done .s { background: var(--good); }
+.tag .s { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; animation: pulse 1s infinite; }
+.tag.working .s { display: block; }
 @keyframes pulse { 50% { opacity: .4; } }
 /* bubble aktivitas sementara di atas karakter */
 .say { --shift: 0px; position: absolute; left: 0; top: 0; z-index: 6; width: max-content; max-width: 232px; padding: 8px 12px; border-radius: var(--r2);
@@ -150,8 +147,6 @@ details[open] > summary .ico { rotate: 180deg; }
 .say small { display: block; color: var(--ink-soft); font-size: var(--t1); }
 .say.info { pointer-events: none; }
 .say .work { display: block; margin-top: 4px; }
-.say button { display: block; min-height: 32px; margin-bottom: -4px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; cursor: pointer; }
-.say button:hover { text-decoration: underline; text-underline-offset: 4px; }
 @keyframes reveal { from { opacity: 0; } }
 
 
@@ -266,7 +261,8 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
 
 /* Morning Board: satu angka besar, lalu dua prioritas berikutnya */
 .board { position: relative; grid-column: 1; grid-row: 2; min-height: 0; display: flex; flex-direction: column; padding: 16px 20px 8px; border-radius: var(--r3); background: var(--board); font-variant-numeric: tabular-nums; }
-/* bila peringatan atau temuan panjang tidak muat, isinya menggulir di dalam papan dan ringkasannya tetap terlihat */
+/* Bila isinya lebih tinggi dari papan, kalimat pendukung dilepas lebih dulu, lalu grafiknya, jadi tidak ada grafik yang
+   terpotong (fit di briefing.js). Bila tetap tidak muat, isinya menggulir di dalam papan. */
 #board-report { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-inline: -8px; padding-inline: 8px; overflow: hidden auto; scrollbar-width: none; }
 #board-report > * { flex: none; }
 .board-date { color: var(--ink-soft); font-size: var(--t2); }
@@ -330,34 +326,25 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
 :is(.reader-flow, .analysis) > .kpis { padding-top: 0; border-top: 0; }
 .reader-flow :is(.report-body, .absent) h4 { margin-bottom: 4px; font: 500 var(--t5)/24px var(--title); }
 .reader-flow h5 { margin: 0 0 4px; font-size: var(--t3); font-weight: 500; }
-/* satu susunan untuk semua modul: grafik utama, temuan dan rekomendasi, grafik pembanding, lalu rincian yang tertutup */
+/* satu susunan untuk semua modul: grafik utama di samping temuan dan rekomendasi, lalu grafik lainnya berdampingan */
 .report-body { --plot-h: clamp(176px, 46vh - 160px, 340px); display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); align-items: start; gap: 24px 32px; }
-.report-body > :is(.primary-view, .secondary-view) { grid-column: 1; min-width: 0; }
-.report-body > .summary { grid-column: 2; grid-row: 1 / span 2; gap: 20px; }
-.report-body:has(> .secondary-view) { grid-template-rows: auto 1fr; }
-.report-body.plain > .summary, .report-body:not(:has(> .summary)) > * { grid-column: 1 / -1; }
-.report-body.plain > .summary { grid-row: auto; }
-.report-body > .detail { grid-column: 1 / -1; }
-.secondary-view { padding-top: 16px; border-top: 1px solid var(--line); }
-.secondary-view > .measures { margin: -4px 0 8px -12px; }
-.secondary-view { --plot-h: clamp(152px, 30vh, 260px); }
-.detail { padding-top: 4px; border-top: 1px solid var(--line); }
-.detail-bar { display: flex; flex-wrap: wrap; gap: 0 4px; margin-inline: -12px; }
-.detail-bar button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--r1); background: none; color: var(--accent); font-weight: 500; cursor: pointer; transition: background .16s, color .16s; }
-.detail-bar button:hover, .detail-bar button[aria-expanded='true'] { background: var(--sage); }
-.detail-bar .count { margin: 0; }
-.detail-bar .ico { transition: rotate .2s var(--ease); }
-.detail-bar [aria-expanded='true'] .ico { rotate: 180deg; }
-.detail-pane { display: grid; gap: 12px; padding: 12px 0 4px; }
-.detail-pane .points + .points { margin-top: 4px; }
-.table-host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.report-body > * { min-width: 0; }
+.report-body.plain > .summary, .report-body > .charts, .report-body:not(:has(> .summary)) > * { grid-column: 1 / -1; }
+.report-body > .summary { gap: 20px; }
+.charts { --plot-h: clamp(152px, 26vh, 240px); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 32px; }
+.charts > .view { grid-column: span 3; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.charts > .view:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.charts .plot.bars .mark { grid-template-columns: minmax(80px, min(28%, 180px)) minmax(0, 1fr); }
+/* Panel lebar memuat tiga grafik per baris. Baris terakhir selalu terisi: dua atau empat grafik terakhir berbagi dua kolom. */
+@container (min-width: 1240px) {
+  .charts > .view { grid-column: span 2; }
+  .charts > .view:is(:nth-child(3n+2):last-child, :nth-child(3n+1):nth-last-child(2), :nth-child(3n+1):last-child, :nth-child(3n):nth-last-child(2), :nth-child(3n+2):nth-last-child(3), :nth-child(3n+1):nth-last-child(4)) { grid-column: span 3; }
+  .charts > .view:only-child { grid-column: 1 / -1; }
+}
 .report-body p { max-width: 72ch; }
 /* small multiples: grafik properti dengan skala yang sama, berdampingan */
 .multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 20px; }
 .multiples .plot.line { --plot-h: 148px; }
-.gaps dt { margin-top: 8px; font-weight: 500; }
-.gaps dd { max-width: 72ch; color: var(--ink-soft); }
-.report-body tbody tr.picked :is(th, td) { background: var(--sage); }
 .skeleton { display: grid; gap: 12px; }
 .skeleton i { height: 16px; border-radius: 4px; background: var(--track); animation: wait .8s ease-in-out infinite alternate; }
 .skeleton i:nth-of-type(2) { width: 82%; }
@@ -398,11 +385,6 @@ ol.points li::before { content: counter(point); top: 0; width: auto; height: aut
 .md-table-scroll tbody th { background: #fdfdfb; }
 .bubble .md-table-scroll tbody th { background: var(--sage); }
 .md-table-scroll tbody tr:hover :is(th, td) { background: #f1f5ee; }
-.report-body :is(th, td):not(.number) { text-align: left; }
-.report-body td:not(.number) { white-space: normal; min-width: 128px; }
-.report-body .none { color: var(--ink-soft); }
-.report-body tfoot :is(th, td) { border: 0; background: #fdfdfb; font-weight: 500; }
-.report-body[data-topic] tbody th { white-space: normal; min-width: 120px; vertical-align: top; }
 
 /* ---------- grafik ----------
    Satu seri memakai hijau hutan. Beberapa seri memakai urutan tetap yang sudah diperiksa untuk buta warna; selisih
@@ -678,6 +660,9 @@ body[data-panel='page'] .toast + .toast, body[data-panel='page'] .toast .notice 
   .report .kpis { margin-top: 8px; padding: 8px 0; }
   .report .kpis dd { font-size: var(--t6); line-height: 28px; }
 }
+#board-report:is([data-fit='1'], [data-fit='2'], [data-fit='3'], [data-fit='4']) .board-item .action, #board-report:is([data-fit='2'], [data-fit='3'], [data-fit='4']) .board-main .action,
+#board-report:is([data-fit='3'], [data-fit='4']) .board-main .mini, #board-report[data-fit='4'] .mini { display: none; }
+#board-report[data-fit='1'] .board-main .action { -webkit-line-clamp: 1; }
 @media (min-width: 1200px) and (min-height: 880px) {
   .report .stage { gap: 40px; margin-top: 20px; }
   .report .plot.bars .mark { min-height: 30px; }
@@ -702,8 +687,7 @@ body[data-panel='page'] .toast + .toast, body[data-panel='page'] .toast .notice 
 @container (max-width: 780px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .report-body { grid-template-columns: minmax(0, 1fr); }
-  .report-body > :is(.primary-view, .summary, .secondary-view, .detail) { grid-column: 1; grid-row: auto; }
-  .report-body:has(> .secondary-view) { grid-template-rows: none; }
+  .charts > .view:nth-child(n) { grid-column: 1 / -1; }
   .reader-bar { flex-wrap: wrap; gap: 4px 8px; }
   .reader-bar h2 { flex: 1 1 60%; }
   .reader-bar .report-actions { order: 2; gap: 4px; margin: 0; }

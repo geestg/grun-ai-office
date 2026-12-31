@@ -1,35 +1,22 @@
-import { rowOf } from './archive.js';
-import { briefLabel, coverageLabel, downloads, el, facts, office } from './reports.js';
+import { absentLabel, coverageLabel, downloads, el, facts, office } from './reports.js';
 import { FUNCTION_VIEW } from './functions.js';
-import { detailBar, moduleSubject, reportBody, reportKpis } from './report-layout.js';
+import { moduleSubject, reportBody, reportKpis } from './report-layout.js';
 import { growCharts, measure, stagger } from './motion.js';
 
 // Analisis satu fungsi bisnis di panel baca. Backend memutuskan filter yang tersedia dan menyusun dokumennya; dokumen yang
 // sama menjadi PDF dan HTML. Mengganti filter tidak membuka halaman lain.
-export const SAVED = 5;
 const SLOW_MS = 200;
 const LIMIT_MS = 90_000; // membaca sumber langsung bisa lama, tetapi tidak menunggu selamanya
 
-// Versi tersimpan sebagai rincian: lima yang terbaru, selebihnya di arsip.
-export function versionsOf(all, { onReport, onArchive }) {
-  return { count: all.length, draw() {
-    const more = el('button', { type: 'button', className: 'link', textContent: 'Cari di arsip' });
-    more.dataset.focus = 'semua-versi';
-    more.addEventListener('click', onArchive);
-    return [el('ul', { className: 'rows' }, ...all.slice(0, SAVED).map((entry) => rowOf({ focus: entry.id, title: entry.title, detail: entry.finding || '', side: briefLabel(entry), onClick: () => onReport(entry) }))), more];
-  } };
-}
-
-export function functionView({ fn, query: first = '', reader, entries, onNeedCode, onAddress, onReport, onArchive }) {
+export function functionView({ fn, query: first = '', reader, onNeedCode, onAddress }) {
   const key = `fungsi:${fn.id}`;
   const form = el('form', { className: 'filters scope', hidden: true, ariaLabel: `Filter ${fn.name}` });
   const host = el('div', { className: 'analysis' });
   const about = el('p', { className: 'note', textContent: fn.about });
   let query = first;
   let request = null;
-  let shown = null; // { meta, actions, filters } terakhir, dipakai lagi saat kembali dari rincian
+  let shown = null; // { meta, actions, filters } terakhir, dipakai lagi saat kembali dari tampilan lain
   let found = null; // jawaban backend terakhir
-  let opened = ''; // rincian yang terbuka tetap terbuka saat filternya diganti
 
   function drawFilters(filters) {
     form.hidden = !filters.length;
@@ -51,7 +38,6 @@ export function functionView({ fn, query: first = '', reader, entries, onNeedCod
     latest.addEventListener('click', () => select(''));
     return el('p', { className: 'edition' }, `Versi briefing ${version}`, latest);
   };
-  const versions = () => versionsOf(entries().filter(({ kind }) => fn.kinds.includes(kind)), { onReport, onArchive });
   // Angka dengan nama dan satuan yang sama bergulir ke nilai barunya saat filter diganti.
   const known = () => new Map([...host.querySelectorAll('.kpis > div')].map((node) => [node.firstChild.textContent, node.lastChild.textContent]));
   function put(nodes, fresh) {
@@ -60,14 +46,14 @@ export function functionView({ fn, query: first = '', reader, entries, onNeedCod
     growCharts(host, host.closest('.reader-scroll'));
     if (fresh) stagger([...host.children].flatMap((node) => (node.matches('.report-body') ? [...node.children] : [node])), { delay: 0.08, y: 18 });
   }
-  const absent = (title, text, ...more) => [el('div', { className: 'absent' }, el('h4', { textContent: title }), el('p', { textContent: text }), ...more), detailBar({ versions: versions() })];
+  const absent = (text, ...more) => [el('div', { className: 'absent' }, el('p', { textContent: text }), ...more)];
   function fill() {
     const { filters = [], document = null, reason = '', version = '' } = found;
     drawFilters(filters);
     const row = [form, version && versionBar(version)];
     if (!document) {
-      shown = { meta: [about], actions: [], filters: row };
-      put(absent('Data belum tersedia', reason), true);
+      shown = { meta: [about, absentLabel()], actions: [], filters: row };
+      put(absent(reason), true);
       return;
     }
     const card = { ...document, files: `modules/${fn.id}`, query };
@@ -76,7 +62,7 @@ export function functionView({ fn, query: first = '', reader, entries, onNeedCod
     const from = new Map(document.kpis.filter(({ label, value }) => { const [a, b] = [measure(before.get(label)), measure(value)]; return a && b && a.unit === b.unit && a.value !== b.value; }).map(({ label }) => [label, before.get(label)]));
     const kept = new Map([...host.querySelectorAll('.chart[data-section]')].map((node) => [node.dataset.section, node]));
     shown = { meta: [facts(card), coverageLabel(document)], actions: downloads(card, onNeedCode), filters: row };
-    put([reportKpis(document, from), reportBody(document, { kept, versions: versions(), opened, onOpen: (name) => { opened = name; } })], fresh);
+    put([reportKpis(document, from), reportBody(document, { kept })], fresh);
   }
   async function load() {
     request?.abort();
@@ -96,8 +82,8 @@ export function functionView({ fn, query: first = '', reader, entries, onNeedCod
       again.addEventListener('click', load);
       const missing = error.code === 503 || error.code === 404;
       found = null;
-      shown = { meta: [about], actions: [], filters: [form] };
-      put(absent(missing ? 'Data belum tersedia' : 'Analisis belum dapat dimuat', error.code ? error.message : 'Server tidak menjawab. Coba lagi sebentar.', !missing && again), true);
+      shown = { meta: [about, missing && absentLabel()], actions: [], filters: [form] };
+      put(absent(error.code ? error.message : 'Server tidak menjawab. Coba lagi sebentar.', !missing && again), true);
     } finally {
       clearTimeout(slow);
       if (own === request) { request = null; host.ariaBusy = null; }
