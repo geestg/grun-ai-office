@@ -369,14 +369,18 @@ async fn produce_briefing(
         let sales = state.config.sales_source.clone();
         let result = tokio::task::spawn_blocking(move || {
             let direct = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_item(direct, Utc::now().fixed_offset()));
-            Ok(briefings.followed(Utc::now())?.map(|(stored, official)| (stored, official, direct)))
+            let chart = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_chart(direct, Utc::now().fixed_offset()));
+            Ok(briefings.followed(Utc::now())?.map(|(stored, official)| (stored, official, direct, chart)))
         }).await;
         return match result {
-            Ok(Ok(Some((stored, official, direct)))) => stored_response(Ok(Ok(stored)), |stored| {
+            Ok(Ok(Some((stored, official, direct, chart)))) => stored_response(Ok(Ok(stored)), |stored| {
                 let mut public = stored.public();
                 public["official"] = official;
                 if let Some(direct) = &direct {
                     public["direct"] = json!(direct);
+                    if let Some(chart) = chart {
+                        public["charts"]["langsung"] = chart;
+                    }
                 }
                 Json(public).into_response()
             }),
@@ -548,6 +552,12 @@ async fn report_file(State(state): State<App>, Path((id, file)): Path<(String, S
     .await
 }
 
+/// Selisih harga tampil properti yang dipilih, dari laporan harga yang sama dengan agen Rate Parity.
+fn price_chart(prices: Option<&crate::google_hotels::PriceCheck>, property: Option<&str>) -> Option<Value> {
+    let today = Utc::now().with_timezone(&crate::sales_production::WITA).date_naive();
+    prices?.document(None, today)?.chart_named(property?.trim_start_matches("GRÜN "))
+}
+
 /// Blok Sales Production untuk panel Reporting Desk, dengan cakupan dan perhitungan yang sama dengan chat.
 async fn sales_production(
     State(state): State<App>,
@@ -564,6 +574,9 @@ async fn sales_production(
         return match stored_briefing(&state, id).await {
             Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.sales {
                 Some(mut report) => {
+                    let chart = price_chart(stored.prices.as_ref().and_then(crate::google_hotels::PriceCheck::stored).as_ref(), report["property"].as_str());
+                    report["charts"] = sales_blocks::charts::panel(&report);
+                    report["charts"]["prices"] = chart.into();
                     report["prices"] = stored.prices.into();
                     Json(report).into_response()
                 }
@@ -597,6 +610,8 @@ async fn sales_production(
                 state.runtime.remember_panel(prices.figures(), crate::consent::Source::GoogleHotels);
             }
             let mut report = json!(report);
+            report["charts"] = sales_blocks::charts::panel(&report);
+            report["charts"]["prices"] = price_chart(prices.as_ref(), Some(property.label())).into();
             report["prices"] = json!(prices);
             Json(report).into_response()
         }

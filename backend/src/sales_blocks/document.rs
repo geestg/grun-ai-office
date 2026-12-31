@@ -1,9 +1,9 @@
 //! Laporan Sales Production, Pick Up, dan Channels dari blok yang sama dengan panel dan chat.
 
-use super::{Metrics, OTHERS, PICK_UP_GROUPS, SalesReport, length};
+use super::{Metrics, OTHERS, PICK_UP_GROUPS, SalesReport, charts, length};
 use crate::{
     consent::Source,
-    reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
+    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
     sales_scope::DateRange,
 };
 use serde_json::{Value, json};
@@ -81,33 +81,24 @@ impl SalesReport {
         }
 
         self.findings(&mut out, totals, kind);
+        let sales = json!(self);
         if pick_up {
-            self.pick_up_sections(&mut out);
+            out.sections.extend([charts::days(&sales), charts::groups(&sales), charts::comparisons(&sales)].into_iter().flatten());
         }
-        if let Some(rows) = &self.channels {
-            out.sections.push(
-                Section::new("Channels", Table::new(
-                    &[("Kanal VHP", Unit::Text), ("Grup", Unit::Text), ("Booking", Unit::Count), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("ADR", Unit::Idr), ("Porsi revenue", Unit::Percent)],
-                    rows.iter().map(|row| vec![json!(row.label), json!(row.group), json!(row.metrics.bookings), json!(row.metrics.room_nights), json!(row.metrics.revenue_idr), adr(&row.metrics), json!(row.share)]).collect(),
-                ).with_total(Some(vec![json!("Total"), json!(""), json!(totals.bookings), json!(totals.room_nights), json!(totals.revenue_idr), adr(totals), json!("")])))
-                .bars("Revenue booked per kanal", 4),
-            );
-        }
+        out.sections.extend(charts::channels(&sales));
         if mix {
-            self.mix_sections(&mut out);
+            out.sections.extend(charts::matrix(&sales));
+            out.sections.extend(charts::by_channel(&sales));
         }
         if all {
-            out.sections.push(Section::new("Fill-up Target", Table::new(
-                &[("Properti", Unit::Text), ("Room nights per hari", Unit::Decimal), ("Target per hari", Unit::Decimal), ("Capaian", Unit::Percent)],
-                self.fill.iter().map(|row| vec![json!(row.property), json!(row.sold), json!(row.need), json!(row.percent)]).collect(),
-            )).note(self.capacity_note.clone()));
+            out.sections.extend(charts::fill(&sales));
         }
         if out.sections.iter().all(|section| !section.charted()) {
             // Tanpa rincian kanal, laporan satu hari masih punya empat angka utamanya.
             out.sections.insert(0, Section::new("Produksi", Table::new(
                 &[("Ukuran", Unit::Text), ("Jumlah", Unit::Count)],
                 vec![vec![json!("Booking"), json!(totals.bookings)], vec![json!("Room nights"), json!(totals.room_nights)]],
-            )).bars("Booking dan room nights", 1));
+            )).chart(ChartSpec::ranking("Booking dan room nights", "Berapa produksi periode ini?", &[1])));
         }
         out.origins.push(Origin {
             name: self.source.into(),
@@ -139,10 +130,7 @@ impl SalesReport {
         out.missing.push(Missing { title: "Room revenue".into(), reason: "VHP mengirim lodging nett. Basis revenue untuk laporan ini menunggu keputusan definisi V11.".into() });
         out.findings.push(format!("{} room nights in-house, {} di antaranya complimentary.", text(rooms, Unit::Count), text(free, Unit::Count)));
         out.recommendations.push("Cocokkan satu malam dengan laporan Room Production di VHP sebelum dipakai untuk keputusan.".into());
-        out.sections.push(Section::new("Kamar in-house per malam", Table::new(
-            &[("Tanggal inap", Unit::Text), ("Kamar in-house", Unit::Count), ("Complimentary", Unit::Count)],
-            self.nights.iter().map(|night| vec![json!(night.date.to_string()), json!(night.rooms), json!(night.complimentary)]).collect(),
-        ).with_total(Some(vec![json!("Total"), json!(rooms), json!(free)]))).days("Kamar in-house per tanggal inap", 1).note(super::NIGHTS_NOTE));
+        out.sections.extend(charts::nights(&json!(self)));
         out.origins.push(Origin {
             name: super::DIRECT.into(),
             agent: "Revenue & Yield".into(),
@@ -208,57 +196,5 @@ impl SalesReport {
             advice.push("Pertahankan rencana berjalan. Tidak ada aturan peringatan yang terpenuhi pada periode ini.".into());
         }
         (out.findings, out.recommendations) = (found, advice);
-    }
-
-    fn pick_up_sections(&self, out: &mut Document) {
-        if let Some(groups) = self.groups.as_ref().filter(|groups| groups.iter().any(|group| group.metrics.room_nights > 0)) {
-            out.sections.push(
-                Section::new("Pick Up Report", Table::new(
-                    &[("Grup", Unit::Text), ("Booking", Unit::Count), ("Room nights", Unit::Count), ("Porsi room nights", Unit::Percent), ("Revenue booked", Unit::Idr), ("ADR", Unit::Idr)],
-                    groups.iter().map(|row| vec![json!(row.label), json!(row.metrics.bookings), json!(row.metrics.room_nights), json!(row.nights_share), json!(row.metrics.revenue_idr), adr(&row.metrics)]).collect(),
-                ))
-                .bars("Room nights per grup", 2),
-            );
-        }
-        if !self.comparisons.is_empty() {
-            out.sections.push(Section::new("Pembanding", Table::new(
-                &[("Pembanding", Unit::Text), ("Tanggal booking", Unit::Text), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("Perubahan room nights", Unit::Change), ("Perubahan revenue", Unit::Change), ("Perubahan ADR", Unit::Change)],
-                self.comparisons.iter().map(|row| vec![json!(row.label), json!(format!("{} sampai {}", row.start, row.end)), json!(row.totals.room_nights), json!(row.totals.revenue_idr), json!(row.room_nights), json!(row.revenue), json!(row.adr)]).collect(),
-            )).note("Perubahan membandingkan periode laporan terhadap baris ini. Tahun lalu berarti hari yang sama 52 minggu sebelumnya."));
-        }
-        let known = self.days.iter().filter(|day| day.room_nights.is_some()).count();
-        if known > 0 {
-            let average = self.day_average.map(|average| format!("Rata-rata {} room nights per hari.", text(average, Unit::Decimal)));
-            let section = Section::new("Day by Day", Table::new(
-                &[("Tanggal booking", Unit::Text), ("Room nights", Unit::Count)],
-                self.days.iter().map(|day| vec![json!(day.date.to_string()), json!(day.room_nights)]).collect(),
-            )).days("Room nights per tanggal booking", 1);
-            out.sections.push(match average {
-                Some(average) => section.note(average),
-                None => section,
-            });
-        }
-    }
-
-    fn mix_sections(&self, out: &mut Document) {
-        let rows: Vec<_> = self.matrix.iter().flat_map(|column| {
-            column.cells.iter().flatten().map(|cell| {
-                vec![json!(column.property), json!(cell.label), json!(cell.adr_idr.as_deref().and_then(|adr| adr.parse::<f64>().ok())), json!(cell.per_day)]
-            })
-        }).collect();
-        if !rows.is_empty() {
-            let days = length(DateRange { start: self.period_start, end: self.period_end });
-            let section = Section::new("Property × Channel", Table::new(
-                &[("Properti", Unit::Text), ("Kanal VHP", Unit::Text), ("ADR", Unit::Idr), ("Room nights per hari", Unit::Decimal)], rows,
-            ));
-            out.sections.push(if days > 1 { section.note("ADR dengan kurang dari satu room night per hari belum cukup kuat untuk dibandingkan.") } else { section });
-        }
-        if let Some(report) = &self.by_channel {
-            let [last_year, last_month, month] = report.periods.map(|(start, end)| format!("{start} sampai {end}"));
-            out.sections.push(Section::new("Sales by Channels, MoM dan YoY", Table::new(
-                &[("Kanal", Unit::Text), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("MoM room nights", Unit::Change), ("MoM revenue", Unit::Change), ("YoY room nights", Unit::Change), ("YoY revenue", Unit::Change)],
-                report.rows.iter().map(|row| vec![json!(row.label), json!(row.room_nights[2]), json!(row.revenue_idr[2]), json!(row.mom_nights), json!(row.mom_revenue), json!(row.yoy_nights), json!(row.yoy_revenue)]).collect(),
-            )).note(format!("Tanggal booking {month}, dibanding {last_month} (MoM) dan {last_year} (YoY).")));
-        }
     }
 }

@@ -1,11 +1,19 @@
-//! Geometri grafik, dipakai bersama oleh HTML dan PDF. Satu seri, satu warna, nilai ditulis di ujungnya.
+//! Geometri grafik, dipakai bersama oleh HTML dan PDF. Angka, urutan, dan acuannya dari ChartSpec.
 
-use super::{Section, pdf::text_width, shown};
-use crate::{briefing::short_day, reports::Unit};
+use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot}};
+use crate::briefing::short_day;
 use chrono::NaiveDate;
 use serde_json::json;
 
 const LISTED: usize = 15;
+/// Satu seri memakai hijau hutan GRÜN. Urutan beberapa seri sudah divalidasi untuk buta warna.
+const SINGLE: &str = "#2c5a47";
+const SERIES: [&str; 3] = ["#1f7a55", "#c2851f", "#3a72c4"];
+const ABOVE: &str = "#1f7a55";
+const BELOW: &str = "#cc7a29";
+const EQUAL: &str = "#8d9992";
+/// Lima tingkat satu warna, terang ke gelap. Dua yang tergelap memakai teks putih.
+const LEVELS: [&str; 5] = ["#e7efe8", "#c5d9ca", "#9dc0aa", "#3f7d61", "#1f5c42"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Anchor {
@@ -18,21 +26,37 @@ pub(super) enum Anchor {
 pub(super) enum Tip {
     Right,
     Left,
-    Top,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Ink {
+    Muted,
+    Strong,
+    White,
 }
 
 pub(super) enum Shape {
-    Bar { x: f64, y: f64, w: f64, h: f64, tip: Tip, hint: String },
-    /// Tanggal tanpa data: pita pucat setinggi bidang, bukan batang nol.
-    Absent { x: f64, y: f64, w: f64, h: f64, hint: String },
+    Bar { x: f64, y: f64, w: f64, h: f64, tip: Tip, color: &'static str },
+    Cell { x: f64, y: f64, w: f64, h: f64, color: &'static str },
+    /// Data yang belum tersedia: bidang pucat, bukan batang atau titik nol.
+    Absent { x: f64, y: f64, w: f64, h: f64 },
     Rule { x1: f64, y1: f64, x2: f64, y2: f64, strong: bool },
-    Text { x: f64, y: f64, text: String, anchor: Anchor, strong: bool },
+    /// Titik acuan, selalu putus-putus dan bernama.
+    Mark { x1: f64, y1: f64, x2: f64, y2: f64 },
+    /// Potongan garis; `dash` menuju titik yang masih parsial.
+    Path { points: Vec<(f64, f64)>, color: &'static str, dash: bool },
+    /// Titik kosong berarti nilainya masih parsial.
+    Dot { x: f64, y: f64, r: f64, color: &'static str, hollow: bool },
+    Text { x: f64, y: f64, text: String, anchor: Anchor, ink: Ink },
+    /// Bidang sentuh untuk HTML. PDF melewatinya.
+    Hit { x: f64, y: f64, w: f64, h: f64, row: usize, hint: String },
 }
 
 pub(super) struct Drawing {
     pub(super) width: f64,
     pub(super) height: f64,
     pub(super) shapes: Vec<Shape>,
+    pub(super) legend: Vec<(&'static str, String)>,
     pub(super) note: Option<String>,
 }
 
@@ -48,53 +72,98 @@ fn fit(text: &str, room: f64) -> String {
     format!("{}…", out.trim_end())
 }
 
-pub(super) fn draw(section: &Section, width: f64) -> Option<Drawing> {
-    let chart = section.chart.as_ref()?;
-    let unit = section.table.columns[chart.column].unit;
-    let rows: Vec<_> = section
-        .table
-        .rows
-        .iter()
-        .map(|row| (row[0].as_str().unwrap_or_default().to_owned(), row[chart.column].as_f64()))
-        .collect();
-    Some(if chart.time { columns(&rows, unit, width) } else { bars(&rows, unit, width) })
-}
-
 fn label(value: Option<f64>, unit: Unit) -> String {
     value.and_then(|value| shown(&json!(value), unit)).unwrap_or_else(|| "belum tersedia".into())
 }
 
-fn bars(rows: &[(String, Option<f64>)], unit: Unit, width: f64) -> Drawing {
-    const ROW: f64 = 20.0;
-    const THICK: f64 = 12.0;
-    let known = &rows[..rows.len().min(LISTED)];
+fn color(plot: &Plot, series: usize) -> &'static str {
+    if plot.series.len() == 1 { SINGLE } else { SERIES[series % SERIES.len()] }
+}
+
+/// Tingkat warna heatmap dari nilai terhadap yang terbesar.
+pub(super) fn level(value: f64, high: f64) -> usize {
+    if high <= 0.0 { 0 } else { ((value / high * 5.0).ceil() as usize).clamp(1, 5) - 1 }
+}
+
+/// Satu ukuran dari grafik sebuah bagian. PDF memakai ukuran pertama.
+pub(super) fn draw(section: &Section, measure: usize, width: f64) -> Option<Drawing> {
+    let spec = section.chart.as_ref()?;
+    let plot = spec.plots(&section.table).into_iter().nth(measure)?;
+    Some(match spec.form {
+        Form::Line => line(section, spec, &plot, width),
+        Form::Heatmap => heatmap(section, spec, &plot, width),
+        _ => bars(section, spec, &plot, width),
+    })
+}
+
+fn text(x: f64, y: f64, text: String, anchor: Anchor, ink: Ink) -> Shape {
+    Shape::Text { x, y, text, anchor, ink }
+}
+
+fn legend(plot: &Plot) -> Vec<(&'static str, String)> {
+    if plot.series.len() < 2 { return Vec::new() }
+    plot.series.iter().enumerate().map(|(at, series)| (color(plot, at), series.label.clone())).collect()
+}
+
+/// Peringkat, perbandingan periode, selisih, dan capaian: batang mendatar yang berpangkal di nol.
+fn bars(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing {
+    let table = &section.table;
+    let bullet = spec.form == Form::Bullet;
+    let drawn = if bullet { 1 } else { plot.series.len() };
+    let (thick, gap) = if drawn > 1 { (8.0, 1.5) } else { (12.0, 0.0) };
+    let row = drawn as f64 * (thick + gap) + 8.0;
+    let order = &plot.order[..plot.order.len().min(LISTED)];
     let widest = |texts: &mut dyn Iterator<Item = String>| texts.map(|text| text_width(&text, SIZE, false)).fold(0.0, f64::max);
-    let names = widest(&mut known.iter().map(|row| row.0.clone())).min(width * 0.36) + 8.0;
-    let values = widest(&mut known.iter().map(|row| label(row.1, unit))) + 8.0;
-    let low = known.iter().filter_map(|row| row.1).fold(0.0, f64::min);
-    let high = known.iter().filter_map(|row| row.1).fold(0.0, f64::max);
+    let all = || order.iter().flat_map(|at| plot.series.iter().map(|series| series.values[*at]));
+    let names = widest(&mut order.iter().map(|at| spec.name(table, *at).to_owned())).min(width * 0.36) + 8.0;
+    let values = widest(&mut all().map(|value| label(value, plot.unit))) + 8.0;
+    let low = all().flatten().fold(0.0, f64::min);
+    let high = all().flatten().fold(0.0, f64::max);
     let left = names + if low < 0.0 { values } else { 0.0 };
-    let plot = (width - left - if high > 0.0 || low == 0.0 { values } else { 4.0 }).max(20.0);
-    let scale = if high - low > 0.0 { plot / (high - low) } else { 0.0 };
+    let space = (width - left - if high > 0.0 || low == 0.0 { values } else { 4.0 }).max(20.0);
+    let scale = if high - low > 0.0 { space / (high - low) } else { 0.0 };
     let zero = left - low * scale;
-    let height = known.len() as f64 * ROW + 6.0;
+    // Nama acuan di atas garisnya.
+    let top = if spec.form == Form::Diverging || bullet { 14.0 } else { 0.0 };
+    let height = top + order.len() as f64 * row + 4.0;
     let mut shapes = Vec::new();
-    for (index, (name, value)) in known.iter().enumerate() {
-        let y = 3.0 + index as f64 * ROW;
-        let base = y + ROW / 2.0 + SIZE * 0.35;
-        shapes.push(Shape::Text { x: 0.0, y: base, text: fit(name, names - 8.0), anchor: Anchor::Start, strong: false });
-        let text = label(*value, unit);
-        let size = value.unwrap_or(0.0) * scale;
-        if size.abs() > 0.0 {
-            let (x, tip) = if size > 0.0 { (zero, Tip::Right) } else { (zero + size, Tip::Left) };
-            shapes.push(Shape::Bar { x, y: y + (ROW - THICK) / 2.0, w: size.abs().max(1.0), h: THICK, tip, hint: format!("{name}: {text}") });
+    for (index, at) in order.iter().enumerate() {
+        let (y, name) = (top + 2.0 + index as f64 * row, spec.name(table, *at));
+        shapes.push(text(0.0, y + row / 2.0 + SIZE * 0.35 - 1.0, fit(name, names - 8.0), Anchor::Start, Ink::Strong));
+        for (series, found) in plot.series.iter().enumerate().take(drawn) {
+            let value = found.values[*at];
+            let (size, y) = (value.unwrap_or(0.0) * scale, y + 3.0 + series as f64 * (thick + gap));
+            let color = match spec.form {
+                Form::Diverging if value.unwrap_or(0.0).abs() <= spec.neutral => EQUAL,
+                Form::Diverging if size < 0.0 => BELOW,
+                Form::Diverging => ABOVE,
+                _ if bullet => SINGLE,
+                _ => color(plot, series),
+            };
+            if size.abs() > 0.0 {
+                let (x, tip) = if size > 0.0 { (zero, Tip::Right) } else { (zero + size, Tip::Left) };
+                shapes.push(Shape::Bar { x, y, w: size.abs().max(1.0), h: thick, tip, color });
+            }
+            let (x, anchor) = if size < 0.0 { (zero + size - 5.0, Anchor::End) } else { (zero + size + 5.0, Anchor::Start) };
+            shapes.push(text(x, y + thick / 2.0 + SIZE * 0.35, label(value, plot.unit), anchor, if value.is_some() { Ink::Strong } else { Ink::Muted }));
         }
-        let (x, anchor) = if size < 0.0 { (zero + size - 5.0, Anchor::End) } else { (zero + size + 5.0, Anchor::Start) };
-        shapes.push(Shape::Text { x, y: base, text, anchor, strong: value.is_some() });
+        if let Some(target) = plot.series.get(1).filter(|_| bullet).and_then(|series| series.values[*at]) {
+            let x = zero + target * scale;
+            shapes.push(Shape::Mark { x1: x, y1: y, x2: x, y2: y + row - 3.0 });
+        }
+        let detail = plot.series.iter().map(|series| format!("{} {}", series.label, label(series.values[*at], plot.unit))).collect::<Vec<_>>().join(", ");
+        shapes.push(Shape::Hit { x: 0.0, y: y - 1.0, w: width, h: row, row: *at, hint: format!("{name}: {detail}") });
     }
-    shapes.push(Shape::Rule { x1: zero, y1: 0.0, x2: zero, y2: height, strong: true });
-    let note = (rows.len() > LISTED).then(|| format!("Grafik memuat {LISTED} baris pertama. Seluruhnya ada di tabel."));
-    Drawing { width, height, shapes, note }
+    shapes.push(Shape::Rule { x1: zero, y1: top, x2: zero, y2: height, strong: true });
+    if let Some(baseline) = spec.baseline.as_ref().filter(|_| spec.form == Form::Diverging) {
+        let half = text_width(&baseline.label, SIZE, false) / 2.0;
+        shapes.push(text(zero.clamp(half, (width - half).max(half)), 9.0, baseline.label.clone(), Anchor::Middle, Ink::Muted));
+    }
+    if bullet {
+        shapes.push(text(width, 9.0, format!("Garis putus-putus: {}", plot.series[1].label.to_lowercase()), Anchor::End, Ink::Muted));
+    }
+    let note = (plot.order.len() > LISTED).then(|| format!("Grafik memuat {LISTED} dari {} baris. Seluruhnya ada di tabel.", plot.order.len()));
+    Drawing { width, height, shapes, legend: if bullet { Vec::new() } else { legend(plot) }, note }
 }
 
 /// Batas sumbu yang bulat: 1, 2, 2,5, atau 5 kali pangkat sepuluh.
@@ -104,59 +173,157 @@ fn step(high: f64) -> f64 {
     [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().map(|times| times * power).find(|step| *step >= raw && step.fract() == 0.0).unwrap_or(raw.ceil())
 }
 
-fn columns(rows: &[(String, Option<f64>)], unit: Unit, width: f64) -> Drawing {
-    const PLOT: f64 = 120.0;
-    const TOP: f64 = 16.0;
-    let high = rows.iter().filter_map(|row| row.1).fold(0.0, f64::max);
+/// Garis bantu sumbu dari nol sampai di atas nilai terbesar dan acuannya.
+pub(super) fn ticks(plot: &Plot, baseline: Option<&Baseline>) -> Vec<f64> {
+    let high = plot.series.iter().flat_map(|series| series.values.iter().flatten().copied()).chain(baseline.map(|baseline| baseline.value)).fold(0.0, f64::max);
     let step = step(high);
-    let ticks = (high / step).ceil().max(1.0);
-    let left = text_width(&label(Some(ticks * step), unit), SIZE, false) + 8.0;
-    let slot = (width - left) / rows.len().max(1) as f64;
-    let bar = (slot - 2.0).clamp(1.0, 24.0);
+    (0..=(high / step).ceil().max(1.0) as usize).map(|tick| tick as f64 * step).collect()
+}
+
+/// Potongan yang bersambung. Tanggal tanpa data memutus garisnya.
+pub(super) fn runs(values: &[Option<f64>]) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    for at in (0..values.len()).filter(|at| values[*at].is_some()) {
+        match out.last_mut() {
+            Some(run) if run.end == at => run.end = at + 1,
+            _ => out.push(at..at + 1),
+        }
+    }
+    out
+}
+
+fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing {
+    const PLOT: f64 = 130.0;
+    const TOP: f64 = 18.0;
+    let table = &section.table;
+    let count = table.rows.len().max(1);
+    let baseline = spec.baseline.as_ref();
+    let ticks = ticks(plot, baseline);
+    let high = *ticks.last().expect("sumbu punya nol dan puncak");
+    let left = text_width(&label(Some(high), plot.unit), SIZE, false) + 10.0;
+    let slot = (width - left) / count as f64;
     let floor = TOP + PLOT;
+    let (across, up) = (|at: usize| left + slot * (at as f64 + 0.5), |value: f64| floor - PLOT * value / high);
     let mut shapes = Vec::new();
-    for tick in 0..=ticks as usize {
-        let value = tick as f64 * step;
-        let y = floor - PLOT * value / (ticks * step);
-        shapes.push(Shape::Text { x: left - 6.0, y: y + SIZE * 0.35, text: label(Some(value), unit), anchor: Anchor::End, strong: false });
-        if tick > 0 {
+    for tick in ticks {
+        let y = up(tick);
+        shapes.push(text(left - 6.0, y + SIZE * 0.35, label(Some(tick), plot.unit), Anchor::End, Ink::Muted));
+        if tick > 0.0 {
             shapes.push(Shape::Rule { x1: left, y1: y, x2: width, y2: y, strong: false });
         }
     }
-    let last_date = rows.last().and_then(|row| row.0.parse::<NaiveDate>().ok());
-    let day = |text: &str| match (text.parse::<NaiveDate>(), last_date) {
+    let last = spec.name(table, count - 1).parse::<NaiveDate>().ok();
+    let day = |at: usize| match (spec.name(table, at).parse::<NaiveDate>(), last) {
         (Ok(date), Some(last)) => short_day(date, last),
-        _ => text.to_owned(),
+        _ => spec.name(table, at).to_owned(),
     };
-    let every = ((46.0 / slot).ceil() as usize).max(1);
-    let peak = rows.iter().enumerate().filter_map(|(at, row)| Some((at, row.1?))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|found| found.0);
-    let mut absent = false;
-    for (index, (name, value)) in rows.iter().enumerate() {
-        let middle = left + slot * (index as f64 + 0.5);
-        let hint = format!("{}: {}", day(name), label(*value, unit));
-        match value {
-            Some(value) if *value > 0.0 => {
-                let h = (PLOT * value / (ticks * step)).max(1.0);
-                shapes.push(Shape::Bar { x: middle - bar / 2.0, y: floor - h, w: bar, h, tip: Tip::Top, hint });
-                if peak == Some(index) {
-                    let anchor = if middle > width - 30.0 { Anchor::End } else { Anchor::Middle };
-                    let x = if anchor == Anchor::End { middle + bar / 2.0 } else { middle };
-                    shapes.push(Shape::Text { x, y: floor - h - 4.0, text: label(Some(*value), unit), anchor, strong: true });
+    let empty = |at: usize| plot.series.iter().all(|series| series.values[at].is_none());
+    let absent = (0..count).filter(|at| empty(*at)).count();
+    for at in (0..count).filter(|at| empty(*at)) {
+        shapes.push(Shape::Absent { x: across(at) - slot / 2.0 + 0.5, y: TOP, w: (slot - 1.0).max(1.0), h: PLOT });
+    }
+    if let Some(baseline) = baseline {
+        let y = up(baseline.value);
+        shapes.push(Shape::Mark { x1: left, y1: y, x2: width, y2: y });
+        shapes.push(text(left + 4.0, y - 4.0, format!("{} {}", baseline.label, label(Some(baseline.value), if baseline.value.fract() == 0.0 { plot.unit } else { Unit::Decimal })), Anchor::Start, Ink::Muted));
+    }
+    for (series, found) in plot.series.iter().enumerate() {
+        let color = color(plot, series);
+        let point = |at: usize| (across(at), up(found.values[at].unwrap_or(0.0)));
+        let runs = runs(&found.values);
+        for run in &runs {
+            let solid: Vec<_> = run.clone().filter(|at| !spec.partial(table, *at)).map(point).collect();
+            if solid.len() > 1 {
+                shapes.push(Shape::Path { points: solid, color, dash: false });
+            }
+            for at in run.clone().skip(1).filter(|at| spec.partial(table, *at)) {
+                shapes.push(Shape::Path { points: vec![point(at - 1), point(at)], color, dash: true });
+            }
+        }
+        let peak = plot.peak(series);
+        for run in &runs {
+            for at in run.clone() {
+                let (x, y) = point(at);
+                let marked = plot.outliers.contains(&at) || peak == Some(at);
+                if count <= 16 || run.len() == 1 || marked || spec.partial(table, at) {
+                    shapes.push(Shape::Dot { x, y, r: if marked { 3.5 } else { 2.5 }, color, hollow: spec.partial(table, at) });
                 }
             }
-            Some(_) => {}
-            None => {
-                absent = true;
-                shapes.push(Shape::Absent { x: middle - slot / 2.0 + 1.0, y: TOP, w: (slot - 2.0).max(1.0), h: PLOT, hint });
-            }
         }
-        // Label dihitung dari tanggal terakhir, supaya ujung periode selalu terbaca.
-        if (rows.len() - 1 - index).is_multiple_of(every) {
-            let anchor = if index + 1 == rows.len() && slot < 40.0 { Anchor::End } else { Anchor::Middle };
-            let x = if anchor == Anchor::End { width } else { middle };
-            shapes.push(Shape::Text { x, y: floor + 13.0, text: day(name), anchor, strong: false });
+        // Nilai tertinggi ditulis; sisanya ada di tabel.
+        if let Some(at) = peak.filter(|_| series == 0) {
+            let (x, y) = point(at);
+            let words = format!("{}{}", label(found.values[at], plot.unit), if plot.outliers.contains(&at) { ", pencilan" } else { "" });
+            let half = text_width(&words, SIZE, false) / 2.0;
+            shapes.push(text(x.clamp(left + half, width - half), y - 6.0, words, Anchor::Middle, Ink::Strong));
         }
     }
+    let every = ((46.0 / slot).ceil() as usize).max(1);
+    for at in 0..count {
+        // Label dihitung dari tanggal terakhir, supaya ujung periode selalu terbaca.
+        if (count - 1 - at).is_multiple_of(every) {
+            let anchor = if at + 1 == count && slot < 40.0 { Anchor::End } else { Anchor::Middle };
+            shapes.push(text(if anchor == Anchor::End { width } else { across(at) }, floor + 13.0, day(at), anchor, Ink::Muted));
+        }
+        let detail = plot.series.iter().map(|series| format!("{} {}", series.label, label(series.values[at], plot.unit))).collect::<Vec<_>>().join(", ");
+        let state = if spec.partial(table, at) { ", masih parsial" } else if plot.outliers.contains(&at) { ", pencilan" } else { "" };
+        shapes.push(Shape::Hit { x: across(at) - slot / 2.0, y: TOP, w: slot, h: PLOT, row: at, hint: format!("{}: {detail}{state}", day(at)) });
+    }
     shapes.push(Shape::Rule { x1: left, y1: floor, x2: width, y2: floor, strong: true });
-    Drawing { width, height: floor + 18.0, shapes, note: absent.then(|| "Pita pucat menandai tanggal yang datanya belum tersedia.".into()) }
+    let partial = (0..count).any(|at| spec.partial(table, at));
+    let note = [
+        (absent > 0).then(|| format!("Bidang pucat: {absent} dari {count} tanggal belum tersedia, jadi garisnya terputus.")),
+        partial.then(|| "Titik kosong: nilainya masih parsial.".to_owned()),
+        (!plot.outliers.is_empty()).then(|| "Pencilan: jauh di atas hari lain pada periode ini.".to_owned()),
+    ].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    Drawing { width, height: floor + 18.0, shapes, legend: legend(plot), note: (!note.is_empty()).then_some(note) }
+}
+
+fn heatmap(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing {
+    const ROW: f64 = 22.0;
+    const TOP: f64 = 16.0;
+    let grid = spec.grid(&section.table).unwrap_or_default();
+    let values = &plot.series[0].values;
+    let high = plot.order.iter().filter_map(|at| values[*at]).fold(0.0, f64::max);
+    let names = grid.rows.iter().map(|name| text_width(name, SIZE, false)).fold(0.0, f64::max).min(width * 0.36) + 8.0;
+    let wide = (width - names) / grid.columns.len().max(1) as f64;
+    let mut shapes: Vec<_> = grid.columns.iter().enumerate()
+        .map(|(at, name)| text(names + wide * (at as f64 + 0.5), 9.0, fit(name, wide - 4.0), Anchor::Middle, Ink::Muted)).collect();
+    for (index, row) in grid.rows.iter().enumerate() {
+        let y = TOP + index as f64 * ROW;
+        shapes.push(text(0.0, y + ROW / 2.0 + SIZE * 0.35 - 1.0, fit(row, names - 8.0), Anchor::Start, Ink::Strong));
+        for (at, column) in grid.columns.iter().enumerate() {
+            let (x, w, h) = (names + wide * at as f64, wide - 2.0, ROW - 2.0);
+            let found = grid.at(row, column);
+            let value = found.and_then(|at| values[at]);
+            let depth = value.map(|value| level(value, high));
+            shapes.push(match depth {
+                Some(depth) => Shape::Cell { x, y, w, h, color: LEVELS[depth] },
+                None => Shape::Absent { x, y, w, h },
+            });
+            shapes.push(text(x + w / 2.0, y + h / 2.0 + SIZE * 0.35, value.map_or_else(|| "—".into(), |value| label(Some(value), plot.unit)), Anchor::Middle,
+                match depth { None => Ink::Muted, Some(3..) => Ink::White, Some(_) => Ink::Strong }));
+            if let Some(found) = found {
+                shapes.push(Shape::Hit { x, y, w, h, row: found, hint: format!("{row}, {column}: {} {}", plot.series[0].label, label(value, plot.unit)) });
+            }
+        }
+    }
+    let note = "Makin gelap, makin besar. Tanda — berarti kanal itu tidak tercatat di properti tersebut.".to_owned();
+    Drawing { width, height: TOP + grid.rows.len() as f64 * ROW, shapes, legend: Vec::new(), note: Some(note) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_day_breaks_the_line() {
+        assert_eq!(runs(&[Some(1.0), Some(2.0), None, Some(0.0), None, Some(4.0), Some(5.0)]), [0..2, 3..4, 5..7]);
+        assert!(runs(&[None, None]).is_empty());
+    }
+
+    #[test]
+    fn the_largest_value_gets_the_darkest_cell() {
+        assert_eq!([level(0.0, 10.0), level(1.0, 10.0), level(6.1, 10.0), level(10.0, 10.0), level(0.0, 0.0)], [0, 0, 3, 4, 0]);
+    }
 }

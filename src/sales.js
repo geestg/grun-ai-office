@@ -1,4 +1,5 @@
 import { getCode } from './chat.js';
+import { chart } from './chart.js';
 import { versionNote } from './linkedin.js';
 
 // Laporan Sales Production di panel Reporting Desk. Backend menghitung semua angka; di sini hanya ditampilkan.
@@ -31,6 +32,8 @@ function el(tag, props = {}, ...children) {
   node.append(...children);
   return node;
 }
+// Grafik blok ini dari ChartSpec backend. Blok tanpa data yang cukup tidak punya grafik, hanya keterangan atau tabel.
+const plot = (r, key, limit = 8) => (r.charts?.[key] ? [chart(r.charts[key], { limit })] : []);
 const note = (text) => el('p', { className: 'note', textContent: text });
 const cell = (main, ...subs) => el('td', {}, main, ...subs.filter(Boolean).map((textContent) => el('small', { textContent })));
 const name = (text) => el('th', { scope: 'row', textContent: text });
@@ -53,11 +56,13 @@ function summary(r) {
       : el('p', { textContent: r.status === 'gagal dibaca' ? 'Supabase gagal dibaca. Coba muat ulang.' : `Produksi: ${EMPTY}.` }),
     ...(r.coverage ? [note(r.coverage)] : []),
     ...(r.direct ? [note('Dibaca langsung dari VHP untuk tanggal di luar cakupan Supabase. Sumber resmi tetap Supabase sampai rekonsiliasinya diterima.')] : []),
+    ...plot(r, 'groups'),
     ...(r.groups ? [table(['Grup', 'Room nights', 'Revenue booked'], r.groups.map((row) => [
       name(row.label),
       cell(number(row.room_nights), row.nights_share === null ? '—' : `${number(row.nights_share)}%`),
       cell(rupiah(row.revenue_idr), `ADR ${rupiah(row.adr_idr)} · ${number(row.bookings)} booking`),
     ]))] : []),
+    ...plot(r, 'comparisons'),
     ...(r.comparisons.length ? [table(['Dibanding', 'Room nights', 'Revenue booked'], r.comparisons.map((row) => [
       el('th', { scope: 'row' }, row.label, el('small', { textContent: span(row.start, row.end) })),
       cell(change(row.room_nights), number(row.totals.room_nights)),
@@ -80,6 +85,7 @@ function matrix(r) {
     .sort((a, b) => (a === 'Semua kanal') - (b === 'Semua kanal'));
   const missing = r.matrix.filter((column) => !column.cells).map((column) => short(column.property));
   return [
+    ...plot(r, 'matrix'),
     table(['Kanal VHP', ...known.map((column) => short(column.property))], labels.map((label) => [name(label), ...known.map((column) => {
       const found = column.cells.find((row) => row.label === label);
       if (!found) return cell('—');
@@ -95,6 +101,7 @@ function byChannel(r) {
   const [lastYear, lastMonth, month] = r.by_channel.periods;
   return [
     note(`Tanggal booking ${span(...month)}, dibanding ${span(...lastMonth)} (MoM) dan ${span(...lastYear)} (YoY).`),
+    ...plot(r, 'by_channel'), ...plot(r, 'changes'),
     table(['Kanal', 'Room nights', 'Revenue booked'], r.by_channel.rows.map((row) => {
       const cells = [name(row.label),
         cell(number(row.room_nights[2]), `MoM ${change(row.mom_nights)}`, `YoY ${change(row.yoy_nights)}`),
@@ -115,6 +122,7 @@ function prices(r) {
   const rows = check.platforms.filter((row) => row.prices[at]);
   return [
     ...(low.length ? [el('p', { textContent: `Termurah dibanding Situs Resmi: ${low.join(', ')}.` })] : []),
+    ...plot(r, 'prices', 10),
     ...(rows.length ? [table(['Platform', chosen.property, 'Rata-rata'], [
       [name('Situs Resmi'), cell(chosen.official === null ? 'belum sebanding' : rupiah(chosen.official)), cell('')],
       ...rows.map((row) => [name(row.name),
@@ -130,18 +138,12 @@ function prices(r) {
 
 function fillUp(r) {
   return [
+    ...plot(r, 'fill'),
     ...r.fill.map((row) => {
       const sold = row.sold === null ? EMPTY : `${number(row.sold)} terjual per hari${row.last_year === null ? '' : ` · tahun lalu ${number(row.last_year)}`}`;
       // Tanpa kapasitas resmi tidak ada persentase atau batang, hanya room nights aktual.
-      if (row.need === null) return el('div', { className: 'fill-row' }, el('span', { textContent: row.property }), note(`${sold} · ${UNVERIFIED}`));
-      const scale = Math.max(row.need, row.sold || 0) * 1.1;
-      return el('div', { className: 'fill-row' },
-        el('span', { textContent: row.property }),
-        el('strong', { textContent: row.percent === null ? '—' : `${row.percent}%` }),
-        el('div', { className: 'track', title: row.sold === null ? EMPTY : `${number(row.sold)} dari ${number(row.need)} room nights per hari` },
-          ...(row.sold === null ? [] : [el('i', { style: { width: `${(row.sold / scale) * 100}%` } })]),
-          el('s', { style: { left: `${(row.need / scale) * 100}%` } })),
-        note(`${sold} · target ${number(row.need)} (80% dari ${row.rooms} kamar)`));
+      return el('div', { className: 'fill-row' }, el('span', { textContent: row.property }), ...(row.percent === null ? [] : [el('strong', { textContent: `${row.percent}%` })]),
+        note(row.need === null ? `${sold} · ${UNVERIFIED}` : `${sold} · target ${number(row.need)} (80% dari ${row.rooms} kamar)`));
     }),
     note(r.capacity_note),
   ];
@@ -158,6 +160,7 @@ function channels(r) {
   return [
     el('div', { className: 'mix', role: 'img', ariaLabel: `Porsi revenue: ${[...mix].map(([group, share]) => `${group} ${number(Math.round(share * 10) / 10)}%`).join(', ')}` },
       ...[...mix].map(([group, share]) => el('i', { data: { group }, title: `${group}: ${number(Math.round(share * 10) / 10)}% revenue`, style: { flexGrow: share } }))),
+    ...plot(r, 'channels'),
     el('table', {},
       el('thead', {}, el('tr', {}, ...['Kanal VHP', 'Room nights', 'Revenue booked'].map((textContent) => el('th', { scope: 'col', textContent })))),
       el('tbody', {}, ...r.channels.map((row) => el('tr', {},
@@ -170,25 +173,16 @@ function channels(r) {
 }
 
 function dayByDay(r) {
-  const target = r.fill.find((row) => row.property === r.property).need;
-  const top = Math.max(target || 1, ...r.days.map((item) => item.room_nights || 0)) * 1.25;
   const known = r.days.filter((item) => item.room_nights !== null);
-  const every = Math.ceil(r.days.length / 14);
-  return [
-    el('div', { className: 'days', role: 'img', ariaLabel: `Room nights per tanggal booking. ${known.map((item) => `${day(item.date)}: ${item.room_nights}`).join('; ') || EMPTY}.` },
-      ...r.days.map(({ date, room_nights: nights }) => (nights === null
-        ? el('div', { className: 'empty', title: `${day(date)}: ${EMPTY}` }, el('i'))
-        : el('div', { title: `${day(date)}: ${number(nights)} room nights` }, ...(r.days.length <= 14 ? [number(nights)] : []), el('i', { style: { height: `${(nights / top) * 100}%` } })))),
-      ...(target === null ? [] : [el('s', { style: { bottom: `${(target / top) * 100}%` } })])),
-    el('div', { className: 'day-labels', ariaHidden: 'true' }, ...r.days.map(({ date }, i) => el('span', { textContent: (r.days.length - 1 - i) % every ? '' : Number(date.slice(8)) }))),
-    ...(target === null ? [] : [note(`Garis putus-putus: target ${number(target)} per hari.`)]),
-    ...(r.day_average === null ? [] : [note(`Rata-rata ${number(r.day_average)} room nights per hari.`)]),
-    ...(known.length < r.days.length ? [note(`Arsir: ${r.days.length - known.length} dari ${r.days.length} tanggal, ${EMPTY}.`)] : []),
-  ];
+  if (r.charts?.days) return plot(r, 'days');
+  return known.length
+    ? [table(['Tanggal booking', 'Room nights'], known.map((item) => [name(day(item.date)), cell(number(item.room_nights))])), note('Satu tanggal belum menunjukkan tren.')]
+    : [el('p', { textContent: `Room nights harian: ${EMPTY}.` })];
 }
 
 function roomNights(r) {
   return [
+    ...plot(r, 'nights'),
     table(['Tanggal inap', 'Kamar in-house', 'Complimentary'], r.nights.map((night) => [name(day(night.date)), cell(number(night.rooms)), cell(number(night.complimentary))])),
     note('Dari daftar tamu in-house VHP, termasuk complimentary. Revenue per malam menunggu keputusan definisi V11.'),
   ];

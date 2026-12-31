@@ -365,5 +365,8 @@
   ],
   "refresh_failed": false,
   "source_check": "Diperiksa 30 Desember 2026 08:00 WITA. Pemuatan VHP terakhir 22 Desember 2026 09:00 WITA, snapshot Pick Up 22 Desember 2026 v1. Pemuatan berikutnya terlambat.",
-  "source_alert": true
+  "source_alert": true,
+  "charts": {
+    "penjualan": {"baseline": null, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "ranking", "grid": null, "labels": ["Direct", "B2B", "OTA"], "measures": [{"label": "Room nights", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Room nights", "shown": ["2", "0", "15"], "values": [2.0, 0.0, 15.0]}], "ticks": null, "unit": "count"}, {"label": "Revenue booked", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Revenue booked", "shown": ["Rp350.455", "Rp0", "Rp2.160.000"], "values": [350455.0, 0.0, 2160000.0]}], "ticks": null, "unit": "idr"}, {"label": "Booking", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Booking", "shown": ["1", "0", "4"], "values": [1.0, 0.0, 4.0]}], "ticks": null, "unit": "count"}], "neutral": 0.0, "partial": [], "purpose": "Grup mana yang membawa produksi terbesar?", "title": "Produksi per grup"}
+  }
 }

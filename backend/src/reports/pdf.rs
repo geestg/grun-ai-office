@@ -1,6 +1,6 @@
 //! Penulis PDF kecil untuk laporan: A4, Helvetica bawaan pembaca PDF, teks tetap dapat disalin dan dicari.
 
-use super::{Document, Section, Table, chart::{self, Anchor, Shape, Tip}, shown};
+use super::{Document, Section, Table, chart::{self, Anchor, Ink, Shape, Tip}, shown};
 use std::fmt::Write as _;
 
 const WIDTH: f64 = 595.0;
@@ -16,6 +16,12 @@ const ACCENT: &str = "0.208 0.396 0.314";
 const LINE: &str = "0.9 0.92 0.9";
 const RULE: &str = "0.62 0.69 0.65";
 const PALE: &str = "0.925 0.933 0.914";
+
+/// "#2c5a47" menjadi tiga angka 0 sampai 1.
+fn rgb(hex: &str) -> String {
+    let part = |at: usize| f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap_or(0)) / 255.0;
+    format!("{:.3} {:.3} {:.3}", part(1), part(3), part(5))
+}
 
 /// Lebar huruf Helvetica untuk ASCII 32 sampai 126, per seribu.
 const REGULAR: [u16; 95] = [
@@ -146,7 +152,7 @@ impl Pages {
     }
 
     /// Batang dengan ujung nilai membulat dan pangkal rata.
-    fn bar(&mut self, x: f64, y: f64, w: f64, h: f64, tip: Tip) {
+    fn bar(&mut self, x: f64, y: f64, w: f64, h: f64, tip: Tip, color: &str) {
         let r = 3f64.min(w / 2.0).min(h / 2.0);
         let k = r * 0.4477;
         let (x2, top, low) = (x + w, HEIGHT - y, HEIGHT - y - h);
@@ -155,10 +161,8 @@ impl Pages {
                 x2 - r, x2 - k, low + k, low + r, top - r, top - k, x2 - k, x2 - r),
             Tip::Left => format!("{x2:.2} {low:.2} m {:.2} {low:.2} l {:.2} {low:.2} {x:.2} {:.2} {x:.2} {:.2} c {x:.2} {:.2} l {x:.2} {:.2} {:.2} {top:.2} {:.2} {top:.2} c {x2:.2} {top:.2} l",
                 x + r, x + k, low + k, low + r, top - r, top - k, x + k, x + r),
-            Tip::Top => format!("{x:.2} {low:.2} m {x:.2} {:.2} l {x:.2} {:.2} {:.2} {top:.2} {:.2} {top:.2} c {:.2} {top:.2} l {:.2} {top:.2} {x2:.2} {:.2} {x2:.2} {:.2} c {x2:.2} {low:.2} l",
-                top - r, top - k, x + k, x + r, x2 - r, x2 - k, top - k, top - r),
         };
-        self.op(&format!("{ACCENT} rg {path} h f\n"));
+        self.op(&format!("{color} rg {path} h f\n"));
     }
 
     fn paragraph(&mut self, text: &str, size: f64, bold: bool, color: &str, indent: f64) {
@@ -187,25 +191,64 @@ impl Pages {
         }
     }
 
+    /// Garis bersambung atau putus-putus dengan ujung membulat.
+    fn path(&mut self, points: &[(f64, f64)], width: f64, dash: &str, color: &str) {
+        let mut path = String::new();
+        for (at, (x, y)) in points.iter().enumerate() {
+            write!(path, "{x:.2} {:.2} {} ", HEIGHT - y, if at == 0 { "m" } else { "l" }).unwrap();
+        }
+        self.op(&format!("q 1 J 1 j [{dash}] 0 d {color} RG {width} w {path}S Q\n"));
+    }
+
+    fn dot(&mut self, x: f64, y: f64, r: f64, fill: &str, edge: &str) {
+        let (y, k) = (HEIGHT - y, r * 0.5523);
+        self.op(&format!("{fill} rg {edge} RG 1.2 w {:.2} {y:.2} m {:.2} {:.2} {:.2} {:.2} {x:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {y:.2} c {:.2} {:.2} {:.2} {:.2} {x:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {y:.2} c B\n",
+            x + r, x + r, y + k, x + k, y + r, y + r, x - k, y + r, x - r, y + k, x - r, x - r, y - k, x - k, y - r, y - r, x + k, y - r, x + r, y - k, x + r));
+    }
+
     fn chart(&mut self, section: &Section) {
-        let Some((chart, drawing)) = section.chart.as_ref().zip(chart::draw(section, ROOM)) else { return };
-        self.room(drawing.height + 30.0);
-        self.paragraph(&chart.title, 8.5, false, MUTED, 0.0);
+        const WHITE: &str = "1 1 1";
+        let Some((spec, drawing)) = section.chart.as_ref().zip(chart::draw(section, 0, ROOM)) else { return };
+        self.room(drawing.height + 48.0);
+        let measures = spec.plots(&section.table);
+        // Dengan beberapa ukuran, PDF memakai yang pertama dan menyebut namanya.
+        let title = if measures.len() > 1 { format!("{} · {}", spec.title, measures[0].series[0].label) } else { spec.title.clone() };
+        self.paragraph(&title, 8.5, false, MUTED, 0.0);
         self.y += 4.0;
         let top = self.y;
         for shape in &drawing.shapes {
             match shape {
-                Shape::Bar { x, y, w, h, tip, .. } => self.bar(EDGE + x, top + y, *w, *h, *tip),
-                Shape::Absent { x, y, w, h, .. } => self.fill(EDGE + x, top + y, *w, *h, PALE),
+                Shape::Bar { x, y, w, h, tip, color } => self.bar(EDGE + x, top + y, *w, *h, *tip, &rgb(color)),
+                Shape::Cell { x, y, w, h, color } => self.fill(EDGE + x, top + y, *w, *h, &rgb(color)),
+                Shape::Absent { x, y, w, h } => self.fill(EDGE + x, top + y, *w, *h, PALE),
                 Shape::Rule { x1, y1, x2, y2, strong } => self.line(EDGE + x1, top + y1, EDGE + x2, top + y2, if *strong { RULE } else { LINE }),
-                Shape::Text { x, y, text, anchor, strong } => {
+                Shape::Mark { x1, y1, x2, y2 } => self.path(&[(EDGE + x1, top + y1), (EDGE + x2, top + y2)], 1.2, "3 3", MUTED),
+                Shape::Path { points, color, dash } => {
+                    let points: Vec<_> = points.iter().map(|(x, y)| (EDGE + x, top + y)).collect();
+                    self.path(&points, 1.6, if *dash { "2 4" } else { "" }, &rgb(color));
+                }
+                Shape::Dot { x, y, r, color, hollow } => {
+                    let color = rgb(color);
+                    self.dot(EDGE + x, top + y, *r, if *hollow { WHITE } else { &color }, if *hollow { &color } else { WHITE });
+                }
+                Shape::Text { x, y, text, anchor, ink } => {
                     let wide = text_width(text, chart::SIZE, false);
                     let x = EDGE + x - match anchor { Anchor::Start => 0.0, Anchor::Middle => wide / 2.0, Anchor::End => wide };
-                    self.text(x, top + y, text, chart::SIZE, false, if *strong { INK } else { MUTED });
+                    self.text(x, top + y, text, chart::SIZE, false, match ink { Ink::Strong => INK, Ink::Muted => MUTED, Ink::White => WHITE });
                 }
+                Shape::Hit { .. } => {}
             }
         }
         self.y += drawing.height + 4.0;
+        if !drawing.legend.is_empty() {
+            let mut x = EDGE;
+            for (color, name) in &drawing.legend {
+                self.fill(x, self.y + 3.0, 7.0, 7.0, &rgb(color));
+                self.text(x + 11.0, self.y + 9.5, name, 8.5, false, MUTED);
+                x += text_width(name, 8.5, false) + 28.0;
+            }
+            self.y += 14.0;
+        }
         if let Some(note) = &drawing.note {
             self.paragraph(note, 8.0, false, MUTED, 0.0);
         }
@@ -312,7 +355,7 @@ pub(crate) fn render(document: &Document) -> Vec<u8> {
     pages.heading("Rekomendasi", 20.0);
     pages.list(document.recommendations.iter().cloned());
     for section in &document.sections {
-        let keep = chart::draw(section, ROOM).map_or(50.0, |drawing| drawing.height + 30.0);
+        let keep = chart::draw(section, 0, ROOM).map_or(50.0, |drawing| drawing.height + 48.0);
         pages.heading(&section.title, keep);
         pages.chart(section);
         pages.table(&section.table);

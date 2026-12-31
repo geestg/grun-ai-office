@@ -1,8 +1,9 @@
 import { getCode } from './chat.js';
+import { chart } from './chart.js';
 import { icon } from './icons.js';
 
 // Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend;
-// di sini hanya panjang batang grafik yang dihitung.
+// grafiknya digambar oleh chart.js.
 const cache = new Map();
 // Jenis dokumen backend dan namanya bagi manajer; juga pilihan di formulir laporan khusus.
 export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'room-production': 'Room Production', 'morning-board': 'Morning Board' };
@@ -37,7 +38,8 @@ async function download(id, format) {
 export function downloads(card, onNeedCode) {
   return card.formats.map((format) => {
     const label = `Unduh ${format.toUpperCase()}`;
-    const button = el('button', { type: 'button', className: 'retry', innerHTML: icon('download') }, label);
+    const button = el('button', { type: 'button', className: 'retry', innerHTML: icon('download') }, el('span', { className: 'verb', textContent: 'Unduh ' }), format.toUpperCase());
+    button.ariaLabel = label;
     button.dataset.format = format;
     button.dataset.focus = format;
     button.addEventListener('click', async () => {
@@ -46,11 +48,11 @@ export function downloads(card, onNeedCode) {
       let mark = 'check';
       try { await download(card.id, format); } catch (error) {
         if (error.code === 401) onNeedCode();
-        button.lastChild.textContent = 'Gagal, coba lagi';
+        button.lastChild.textContent = ' gagal, coba lagi';
         mark = 'download';
       } finally { button.disabled = false; button.ariaBusy = null; }
       button.querySelector('svg').outerHTML = icon(mark);
-      setTimeout(() => { button.lastChild.textContent = label; button.querySelector('svg').outerHTML = icon('download'); }, 2000);
+      setTimeout(() => { button.lastChild.textContent = format.toUpperCase(); button.querySelector('svg').outerHTML = icon('download'); }, 2000);
     });
     return button;
   });
@@ -103,25 +105,6 @@ export function meaningful(findings, kpis) {
   }).join(' ')).filter(Boolean);
 }
 
-export function chart(section, limit = 15) {
-  const { chart: spec, rows, values } = section;
-  const top = Math.max(...values.map((value) => value ?? 0), 0);
-  const size = (value) => (top ? Math.max(value / top, value > 0 ? 0.01 : 0) : 0);
-  const items = rows.map((cells, at) => ({ name: cells[0] ?? '', shown: cells[spec.column] ?? 'belum tersedia', value: values[at] })).slice(0, spec.time ? undefined : limit);
-  const plot = el('div', { className: spec.time ? 'plot time' : 'plot' }, ...items.map(({ name, shown, value }, at) => {
-    const bar = el('i');
-    const item = el('div', { className: value === null ? 'empty' : '' });
-    item.dataset.tip = `${name}: ${shown}`;
-    if (value !== null) { bar.style.setProperty('--pct', size(value)); bar.style.setProperty('--size', `${size(value) * 100}%`); }
-    if (!spec.time) { item.append(el('span', { textContent: name }), el('b', {}, bar), el('em', { textContent: shown })); return item; }
-    // Label tanggal jarang, supaya tidak bertumpuk pada periode panjang.
-    const every = Math.ceil(items.length / 7);
-    item.append(bar, el('small', { textContent: (items.length - 1 - at) % every ? '' : `${Number(name.slice(8, 10))}/${Number(name.slice(5, 7))}` }));
-    return item;
-  }));
-  return el('figure', {}, el('figcaption', { textContent: items.length < rows.length ? `${spec.title} · ${items.length} dari ${rows.length}` : spec.title }), plot);
-}
-
 function table({ head, numeric, rows, total }) {
   const row = (cells, tag = 'td') => el('tr', {}, ...cells.map((cell, at) => {
     const node = el(at ? tag : 'th', { textContent: cell ?? 'belum tersedia', className: [numeric[at] && 'number', cell === null && 'none'].filter(Boolean).join(' ') });
@@ -138,15 +121,28 @@ const more = (title, ...children) => el('details', {}, el('summary', {}, title, 
 
 // Tabel pendek langsung terlihat di bawah grafiknya; yang panjang dibuka bila perlu.
 const SHORT = 8;
+const PICK_MS = 520; // sesudah panelnya selesai tumbuh
+// Elemen grafik yang dipilih membuka tabelnya dan menandai barisnya: angka di grafik selalu dapat diperiksa.
+function pickRow(node, row) {
+  const details = node.querySelector('details');
+  if (details) details.open = true;
+  node.querySelector('tr.picked')?.classList.remove('picked');
+  const found = node.querySelectorAll('tbody tr')[row];
+  found?.classList.add('picked');
+  found?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 const sectionOf = (section) => {
   const grid = section.chart ? more('Tabel', table(section)) : table(section);
   if (section.chart) grid.open = section.rows.length <= SHORT;
-  return el('section', {}, el('h4', { textContent: section.title }), section.chart && chart(section), grid, section.note && el('p', { className: 'note', textContent: section.note }));
+  const node = el('section', {}, el('h4', { textContent: section.title }));
+  node.append(...[section.chart && chart(section.chart, { onPick: (row) => pickRow(node, row) }), grid, section.note && el('p', { className: 'note', textContent: section.note })].filter(Boolean));
+  return node;
 };
 const list = (title, items) => el('section', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
 
-// Isi satu laporan: grafik dan tabel di kolom utama; analisis, rekomendasi, celah data, dan sumbernya di sampingnya.
-export function body(document) {
+// Isi satu laporan: grafik utama lebih dulu, dengan analisis dan rekomendasi di sampingnya; bagian lain menyusul di bawah.
+// `pick` = [judul bagian, nomor baris] yang dipilih dari grafik di kartunya.
+export function body(document, pick) {
   const analysis = meaningful(document.findings, document.kpis);
   const lead = document.sections.find((section) => section.chart) || document.sections[0];
   const rest = document.sections.filter((section) => section !== lead);
@@ -155,9 +151,14 @@ export function body(document) {
   const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
     document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  return el('div', { className: 'report-body' },
+  const part = (sections) => el('div', { className: 'evidence' }, ...sections.map((section) => {
+    const node = sectionOf(section);
+    if (pick?.[0] === section.title) setTimeout(() => pickRow(node, pick[1]), PICK_MS);
+    return node;
+  }));
+  return el('div', { className: 'report-body' }, part([lead].filter(Boolean)),
     el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations), gaps, sources),
-    el('div', { className: 'evidence' }, ...[lead, ...rest].filter(Boolean).map(sectionOf)));
+    rest.length > 0 && part(rest));
 }
 
 // Kartu di bawah jawaban Koordinator: laporannya sendiri dibaca di halaman.

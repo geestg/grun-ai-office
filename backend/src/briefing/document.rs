@@ -1,7 +1,7 @@
 //! Morning Board sebagai laporan. Isinya versi tersimpan, jadi sama dengan yang dibaca manajer di papan.
 
 use super::{Stored, moment};
-use crate::reports::{COMPLETE, Document, Kind, Missing, Origin, PARTIAL, Section, Table, Unit};
+use crate::reports::{COMPLETE, ChartSpec, Document, Kind, Missing, Origin, PARTIAL, Section, Table, Unit};
 use serde_json::json;
 
 impl Stored {
@@ -20,7 +20,7 @@ impl Stored {
                     vec![json!("Belum tersedia"), json!(briefing.gaps.len() - failed)],
                     vec![json!("Gagal dibaca"), json!(failed)],
                 ],
-            )).bars("Jumlah topik menurut status", 1),
+            )).chart(ChartSpec::ranking("Jumlah topik menurut status", "Berapa topik yang perlu perhatian?", &[1])),
         );
         let channels = self.sales.as_ref().and_then(|sales| sales["channels"].as_array()).filter(|rows| !rows.is_empty());
         if let Some(rows) = channels {
@@ -28,7 +28,7 @@ impl Stored {
                 Section::new("Pick Up per kanal", Table::new(
                     &[("Kanal VHP", Unit::Text), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("Porsi revenue", Unit::Percent)],
                     rows.iter().map(|row| vec![row["label"].clone(), row["room_nights"].clone(), row["revenue_idr"].clone(), row["share"].clone()]).collect(),
-                )).bars("Room nights per kanal", 1),
+                )).chart(ChartSpec::ranking("Pick Up per kanal", "Kanal mana yang membawa Pick Up terbesar?", &[1, 2])),
             );
         }
         if !briefing.items.is_empty() {

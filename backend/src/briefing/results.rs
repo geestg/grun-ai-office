@@ -5,12 +5,14 @@ use super::{Item, Stored, Topic, moment, notice::agent};
 use crate::{
     google_hotels::PriceCheck,
     parity,
-    reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, linkedin_document, shown},
+    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, linkedin_document, shown},
+    sales_blocks::charts,
     sales_scope::DateRange,
 };
 use anyhow::{Result, ensure};
 use chrono::{DateTime, FixedOffset};
-use serde_json::{Value, json};
+use grun_ai_office::linkedin_report::PAGES;
+use serde_json::{Map, Value, json};
 
 pub(crate) const REVENUE: &str = "revenue-yield";
 pub(crate) const SOCIAL: &str = "social-media";
@@ -57,46 +59,24 @@ impl Stored {
         let totals = sales["totals"].as_object()?;
         let main = self.items(REVENUE).find(|item| item.topic == Topic::Penjualan)?;
         let mut out = Document::new(Kind::PickUp, main.property.clone(), "tanggal booking WITA", main.period_start, main.period_end);
-        let amount = |value: &Value| json!(value.as_f64().or_else(|| value.as_str()?.parse().ok()));
         for (label, unit, key) in [
             ("Booking", Unit::Count, "bookings"), ("Room nights", Unit::Count, "room_nights"),
             ("Revenue booked", Unit::Idr, "revenue_idr"), ("ADR", Unit::Idr, "adr_idr"),
         ] {
-            out.kpis.push(Kpi { label: label.into(), unit, value: amount(&totals[key]) });
+            out.kpis.push(Kpi { label: label.into(), unit, value: charts::amount(&totals[key]) });
         }
         let rows = |key: &str| sales[key].as_array().map(Vec::as_slice).unwrap_or_default();
-        let sold = |row: &&Value| row["room_nights"].as_u64().is_some_and(|nights| nights > 0);
-        if rows("channels").iter().any(|row| sold(&row)) {
-            out.sections.push(
-                Section::new("Channels", Table::new(
-                    &[("Kanal VHP", Unit::Text), ("Booking", Unit::Count), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("ADR", Unit::Idr), ("Porsi revenue", Unit::Percent)],
-                    rows("channels").iter().map(|row| vec![row["label"].clone(), row["bookings"].clone(), row["room_nights"].clone(), row["revenue_idr"].clone(), amount(&row["adr_idr"]), row["share"].clone()]).collect(),
-                ).with_total(Some(vec![json!("Total"), totals["bookings"].clone(), totals["room_nights"].clone(), totals["revenue_idr"].clone(), amount(&totals["adr_idr"]), json!("")])))
-                .bars("Revenue booked per kanal", 3),
-            );
-        } else {
-            out.sections.push(Section::new("Produksi", Table::new(
+        // Satu tanggal bukan tren.
+        out.sections.extend(charts::days(sales).filter(Section::charted));
+        match charts::channels(sales) {
+            Some(channels) => out.sections.push(channels),
+            None => out.sections.push(Section::new("Produksi", Table::new(
                 &[("Ukuran", Unit::Text), ("Jumlah", Unit::Count)],
                 vec![vec![json!("Booking"), totals["bookings"].clone()], vec![json!("Room nights"), totals["room_nights"].clone()]],
-            )).bars("Booking dan room nights", 1));
+            )).chart(ChartSpec::ranking("Booking dan room nights", "Berapa produksi hari itu?", &[1]))),
         }
-        if rows("groups").iter().any(|row| sold(&row)) {
-            out.sections.push(
-                Section::new("Direct, B2B, dan OTA", Table::new(
-                    &[("Grup", Unit::Text), ("Booking", Unit::Count), ("Room nights", Unit::Count), ("Porsi room nights", Unit::Percent), ("Revenue booked", Unit::Idr)],
-                    rows("groups").iter().map(|row| vec![row["label"].clone(), row["bookings"].clone(), row["room_nights"].clone(), row["nights_share"].clone(), row["revenue_idr"].clone()]).collect(),
-                )).bars("Room nights per grup", 2),
-            );
-        }
-        // Satu tanggal bukan tren.
-        if rows("days").iter().filter(|day| day["room_nights"].is_number()).count() > 1 {
-            out.sections.push(
-                Section::new("Day by Day", Table::new(
-                    &[("Tanggal booking", Unit::Text), ("Room nights", Unit::Count)],
-                    rows("days").iter().map(|day| vec![day["date"].clone(), day["room_nights"].clone()]).collect(),
-                )).days("Room nights per tanggal booking", 1),
-            );
-        }
+        out.sections.extend(charts::groups(sales));
+        out.sections.extend(charts::comparisons(sales));
         for item in self.items(REVENUE) {
             self.add(&mut out, item);
         }
@@ -162,14 +142,47 @@ impl Stored {
         let item = self.items(SOCIAL).next()?;
         let range = DateRange { start: item.period_start, end: item.period_end };
         let mut out = linkedin_document(self.linkedin.as_ref()?, range).ok()?;
-        // Perbandingan pekan lalu tidak ada di tabel harian, jadi angkanya disertakan sebagai tabel.
-        let rows = item.figures.iter().map(|figure| vec![json!(figure.label), json!(figure.value)]).collect();
-        out.sections.push(Section::new("Dibanding pekan sebelumnya", Table::new(&[("Ukuran", Unit::Text), ("Nilai", Unit::Text)], rows)).note(item.headline.clone()));
+        // Perbandingan pekan lalu tidak ada di tabel harian, jadi angkanya disertakan sebagai tabel dan grafik sendiri.
+        let weeks: Vec<_> = PAGES.iter().filter_map(|(_, name, _)| {
+            let count = |label: String| item.figures.iter().find(|figure| figure.label == label)?.value.replace('.', "").parse::<u64>().ok();
+            let (now, before) = (count(format!("Tayangan {name}, 7 hari"))?, count(format!("Tayangan {name}, 7 hari sebelumnya"))?);
+            let change = (before > 0).then(|| (now as f64 - before as f64) / before as f64 * 100.0);
+            Some(vec![json!(name), json!(now), json!(before), json!(change)])
+        }).collect();
+        out.sections.insert(0, if weeks.is_empty() {
+            let rows = item.figures.iter().map(|figure| vec![json!(figure.label), json!(figure.value)]).collect();
+            Section::new(WEEKS, Table::new(&[("Ukuran", Unit::Text), ("Nilai", Unit::Text)], rows))
+        } else {
+            Section::new(WEEKS, Table::new(&[("Akun", Unit::Text), ("7 hari ini", Unit::Count), ("7 hari sebelumnya", Unit::Count), ("Perubahan", Unit::Change)], weeks))
+                .chart(ChartSpec::grouped("Tayangan organik, 7 hari ini dan 7 hari sebelumnya", "Apakah tayangan naik atau turun dari pekan lalu?", &[1, 2]))
+        }.note(item.headline.clone()));
         out.findings.insert(0, item.finding.clone());
         if let Some(action) = &item.action {
             out.recommendations.insert(0, action.clone());
         }
         Some(out)
+    }
+}
+
+/// Bagian perbandingan LinkedIn, juga dipakai papan.
+const WEEKS: &str = "Dibanding pekan sebelumnya";
+
+impl Stored {
+    /// Grafik ringkas setiap temuan di papan, menurut topiknya. Angkanya dari versi yang tersimpan.
+    pub(super) fn charts(&self) -> Map<String, Value> {
+        let mut out = Map::new();
+        let mut put = |topic: Topic, chart: Option<Value>| {
+            if let (Some(chart), Value::String(topic)) = (chart, json!(topic)) {
+                out.insert(topic, chart);
+            }
+        };
+        put(Topic::Penjualan, self.pick_up_result().and_then(|document| ["Day by Day", "Pick Up Report"].into_iter().find_map(|title| document.chart_named(title))));
+        put(Topic::Sosial, self.linkedin_result().and_then(|document| document.chart_named(WEEKS)));
+        if let Some(item) = self.items(parity::AGENT).find(|item| item.topic == Topic::Yielding) {
+            let prices = self.prices.as_ref().and_then(PriceCheck::stored).and_then(|check| check.document(None, self.briefing.date));
+            put(Topic::Yielding, prices.and_then(|document| document.chart_named(item.property.trim_start_matches("GRÜN "))));
+        }
+        out
     }
 }
 
@@ -180,6 +193,9 @@ fn content(document: &Document) -> [Value; 5] {
     // Catatan bagian memuat waktu pemuatan sumber.
     for section in public["sections"].as_array_mut().into_iter().flatten() {
         section["note"] = Value::Null;
+        if section["chart"].is_object() {
+            section["chart"]["context"] = Value::Null;
+        }
     }
     ["kpis", "findings", "recommendations", "sections", "gaps"].map(|key| public[key].clone())
 }

@@ -37,7 +37,7 @@ test('Manager meminta laporan: delegasi, validasi Rust, Reporting Desk, riwayat,
   const listed = (await (await app.get('/api/office/reports')).json()).reports;
   assert.deepEqual(listed.map((report) => report.id), [answer.report.id]);
   const document = await (await app.get(`/api/office/reports/${answer.report.id}`)).json();
-  assert.ok(document.sections.some((section) => section.chart && section.values.some(Number.isFinite)));
+  assert.ok(document.sections.some((section) => section.chart?.measures[0].series[0].values.some(Number.isFinite)));
   assert.ok(document.origins.length && document.steps.length === 4 && document.findings.length && document.recommendations.length);
   const day = document.sections.find((section) => section.title === 'Day by Day');
   assert.equal(day.rows.length, 14);
@@ -104,7 +104,7 @@ test('Data kosong atau parsial tidak pernah menjadi laporan lengkap', async (t) 
   assert.equal(partial.tasks.at(-1).partial, true);
   const document = await (await app.get(`/api/office/reports/${partial.report.id}`)).json();
   const day = document.sections.find((section) => section.title === 'Day by Day');
-  assert.deepEqual([day.rows[11], day.values[11]], [[wita(-3), null], null]);
+  assert.deepEqual([day.rows[11], day.chart.measures[0].series[0].values[11], day.chart.labels[11]], [[wita(-3), null], null, wita(-3)], 'tanggal kosong tetap kosong di grafik');
 
   app.state.missing.add(wita(-1));
   for (const [prompt, reason] of [
@@ -193,7 +193,7 @@ test('Halaman Koordinator: hasil terjadwal terbit sendiri, tetap sama selama isi
     const document = await (await app.get(`/api/office/reports/${id}`)).json();
     if (id.endsWith('.revenue-yield')) {
       const [top] = document.sections.find(({ title }) => title === 'Channels').rows;
-      assert.ok(document.findings.includes(`Kanal terbesar ${top[0]}: revenue ${top[3]}, ${top[5]} dari total.`), document.findings.join(' | '));
+      assert.ok(document.findings.includes(`Kanal terbesar ${top[0]}: revenue ${top[4]}, ${top[6]} dari total.`), document.findings.join(' | '));
     }
     assert.ok(document.sections.some((section) => section.chart) && document.findings.length && document.recommendations.length && document.origins.length, id);
     const pdf = await app.get(`/api/office/reports/${id}/laporan.pdf`);

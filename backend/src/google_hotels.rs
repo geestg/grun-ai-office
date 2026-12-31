@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
+/// Baris acuan laporan. Selisihnya terhadap dirinya sendiri nol, jadi tidak ikut digambar.
+const OFFICIAL: &str = "Situs Resmi";
 const LABEL: &str = "Perbandingan harga tampil Google Hotels";
 pub(crate) const PROPERTIES: [&str; 3] = ["Uluwatu", "Canggu", "Ubud"];
 
@@ -566,9 +568,14 @@ impl PriceCheck {
         Some(Self { check_in, check_out: check_in + Days::new(1), properties, platforms })
     }
 
+    #[cfg(test)]
+    pub(crate) fn night(&self) -> NaiveDate {
+        self.check_in
+    }
+
     /// Laporan harga tampil untuk satu properti atau ketiganya. `None` bila tidak ada harga yang bisa ditampilkan.
     pub(crate) fn document(&self, only: Option<crate::sales_scope::Property>, today: NaiveDate) -> Option<crate::reports::Document> {
-        use crate::{briefing::day, consent::Source, reports::{COMPLETE, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
+        use crate::{briefing::day, consent::Source, reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
         use serde_json::json;
 
         let named = |scan: &Scan| only.is_none_or(|property| property.label().ends_with(scan.property));
@@ -597,7 +604,7 @@ impl PriceCheck {
                     out.findings.push(format!("Terendah di {}: {name}, {gap} terhadap Situs Resmi.", scan.property));
                     out.recommendations.push(format!("Cocokkan harga {name} untuk {} dengan booking engine, termasuk syarat pembatalannya.", scan.property));
                 }
-                let official = scan.official.map(|amount| vec![json!("Situs Resmi"), json!(amount), json!(null), json!("acuan")]);
+                let official = scan.official.map(|amount| vec![json!(OFFICIAL), json!(amount), json!(0), json!("acuan")]);
                 let table = Table::new(
                     &[("Platform", Unit::Text), ("Harga tampil", Unit::Idr), ("Selisih", Unit::Change), ("Status", Unit::Text)],
                     official.into_iter().chain(rows.iter().map(|(name, price)| {
@@ -611,7 +618,14 @@ impl PriceCheck {
                     })).collect(),
                 );
                 out.sections.push(Section::new(scan.property, table)
-                    .bars(&format!("Harga tampil per malam, inap {}", day(self.check_in)), 1)
+                    .chart(match scan.official {
+                        // Harga tampil, bukan paritas tarif: syarat pembatalan dan kamarnya belum dicocokkan.
+                        Some(official) if rows.iter().any(|(_, price)| price.difference_pct.is_some()) => ChartSpec::diverging(
+                            &format!("Selisih harga tampil terhadap Situs Resmi, inap {}", day(self.check_in)), "Penjual mana yang tampil lebih murah dari situs resmi?", &[2],
+                            &format!("Situs Resmi {}", shown(&json!(official), Unit::Idr).unwrap_or_default()),
+                        ).neutral(2.0).skip(OFFICIAL),
+                        _ => ChartSpec::ranking(&format!("Harga tampil per malam, inap {}", day(self.check_in)), "Berapa harga tampil setiap penjual?", &[1]),
+                    })
                     .note("1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Setara berarti selisihnya paling banyak 2%."));
             }
             if age > 0 {

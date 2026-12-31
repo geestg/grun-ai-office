@@ -138,7 +138,7 @@ export function createReader({ onChange }) {
       } });
       moved(null, silent); // kolomnya dapat difokus lagi sebelum fokus kembali ke asalnya
       if (!held || instant) return;
-      (node?.matches('button') ? node : node?.querySelector('button'))?.focus({ preventScroll: true });
+      (node?.matches('button') ? node : node?.querySelector('.primary') || node?.querySelector('button'))?.focus({ preventScroll: true });
     },
   };
   back.addEventListener('click', () => api.back());

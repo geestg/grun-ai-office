@@ -1,4 +1,5 @@
 import { getCode } from './chat.js';
+import { chart } from './chart.js';
 import { dateLabel } from './report.js';
 import { icon } from './icons.js';
 import { meaningful, statusLabel } from './reports.js';
@@ -99,6 +100,7 @@ export function alertOf({ date, official, refresh_failed, source_alert }) {
 
 // Tiga prioritas teratas tampil di papan. Sisanya, data yang belum ada, dan sumbernya dibuka di panel.
 const TOP = 3;
+const MINI = 3; // baris grafik ringkas di papan
 export function ranked(items) {
   const priorities = items.filter((entry) => entry.weight > 0);
   return priorities.length ? priorities.slice(0, TOP) : items.slice(0, TOP);
@@ -112,6 +114,15 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
   const update = $('board-update');
   let shown = '';
   let last = null;
+  // Grafik ringkas dipakai lagi selama temuannya sama, jadi data yang sama tidak menggambar ulang dan angka baru
+  // menggerakkan batang dari nilai lamanya.
+  const minis = new Map();
+  function mini(topic) {
+    const spec = last.charts?.[topic];
+    if (!spec) { minis.delete(topic); return null; }
+    if (!minis.get(topic)?.renew(spec)) minis.set(topic, chart(spec, { mini: true, limit: MINI }));
+    return minis.get(topic);
+  }
 
   const plain = (iso) => shortDate(iso).concat(' ', iso.slice(0, 4));
   const span = (entry) => [...new Set([entry.period_start, entry.period_end])].map(plain).join(' sampai ');
@@ -144,6 +155,8 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
       const evidence = [
         ...(entry.figures.length ? [part('Angka', el('dl', { className: 'totals' }, ...entry.figures.flatMap(({ label, value }) => [el('dt', { textContent: label }), el('dd', { textContent: value })])))] : []),
         ...(entry.table ? [part('Tabel', table(entry.table))] : [])];
+      const spec = last.charts?.[entry.topic];
+      if (spec) evidence.unshift(part('Grafik', chart(spec)));
       const detail = el('div', { className: evidence.length ? 'report-body' : 'report-body single' },
         el('div', { className: 'reading' },
           part('Temuan', el('p', { textContent: entry.finding })),
@@ -181,8 +194,9 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
     open.setAttribute('aria-haspopup', 'dialog');
     open.addEventListener('click', () => reader.open(topicView(entry.topic), { from: () => board.querySelector(`[data-topic="${entry.topic}"]`) }));
     const told = entry.finding && meaningful([entry.finding], entry.figures).join(' '); // tanpa kalimat yang hanya mengulang angkanya
+    const drawn = mini(entry.topic);
     const card = el('section', { className: main ? 'board-main' : 'board-item' }, el('h3', {}, open),
-      ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry), ...(told ? [el('p', { className: 'told', textContent: told })] : []), ...(entry.action ? [el('p', { className: 'action', textContent: entry.action, title: entry.action })] : []));
+      ...(entry.lead ? [figureOf(entry)] : []), contextOf(entry), ...(drawn ? [drawn] : []), ...(told && !drawn ? [el('p', { className: 'told', textContent: told })] : []), ...(entry.action ? [el('p', { className: 'action', textContent: entry.action, title: entry.action })] : []));
     card.insertAdjacentHTML('beforeend', icon('arrow-right'));
     card.dataset.topic = entry.topic;
     card.dataset.scope = `papan:${entry.topic}`;
@@ -196,11 +210,12 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
     all.setAttribute('aria-haspopup', 'dialog');
     all.addEventListener('click', () => reader.open(wholeView, { from: () => board.querySelector('.board-foot') }));
     board.dataset.id = briefing.id;
-    const top = [...ranked(briefing.items), briefing.direct].filter(Boolean);
+    const top = ranked(briefing.items);
     board.replaceChildren(
       ...(dated ? [el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }), ...(briefing.synthetic ? [' · data contoh'] : []))] : []),
       ...(alert ? [el('p', { className: 'stale', textContent: alert })] : []),
-      ...(top.length ? top.map((entry, at) => item(entry, at === 0)) : [el('p', { textContent: briefing.headline })]), all);
+      ...(top.length ? top.map((entry, at) => item(entry, at === 0)) : [el('p', { textContent: briefing.headline })]),
+      ...(briefing.direct ? [el('p', { className: 'board-apart', textContent: 'Terkini dari VHP, di luar briefing resmi' }), item(briefing.direct, false)] : []), all);
     board.hidden = false;
     status.textContent = '';
   }
@@ -245,7 +260,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
       welcome();
     },
     trouble(message) { if (board.hidden) status.textContent = message; },
-    reset() { shown = ''; last = null; board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },
+    reset() { shown = ''; last = null; minis.clear(); board.hidden = true; board.replaceChildren(); board.dataset.id = ''; status.textContent = ''; },
   };
 }
 

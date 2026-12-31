@@ -11,6 +11,7 @@ use chrono::{DateTime, Datelike, Days, FixedOffset, Months, NaiveDate};
 use serde::Serialize;
 use std::{collections::BTreeMap, fmt::Write};
 
+pub(crate) mod charts;
 mod document;
 
 const UNAVAILABLE: &str = "data belum tersedia";

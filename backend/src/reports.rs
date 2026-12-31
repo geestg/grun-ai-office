@@ -30,9 +30,11 @@ mod chart;
 mod html;
 mod pdf;
 mod request;
+mod spec;
 pub(crate) use html::render as html;
 pub(crate) use pdf::render as pdf;
 pub(crate) use request::{Order, Request};
+pub(crate) use spec::ChartSpec;
 
 pub(crate) const COMPLETE: &str = "lengkap";
 pub(crate) const PARTIAL: &str = "parsial";
@@ -158,22 +160,13 @@ impl Table {
     }
 }
 
-/// Grafik selalu menunjuk satu kolom tabel di bagian yang sama, jadi keduanya tidak bisa berbeda.
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct Chart {
-    title: String,
-    column: usize,
-    /// Kolom tegak berurutan waktu. Selain itu batang mendatar.
-    time: bool,
-}
-
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Section {
     title: String,
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
-    chart: Option<Chart>,
+    chart: Option<ChartSpec>,
     table: Table,
 }
 
@@ -191,13 +184,8 @@ impl Section {
         self
     }
 
-    pub(crate) fn bars(mut self, title: &str, column: usize) -> Self {
-        self.chart = Some(Chart { title: title.into(), column, time: false });
-        self
-    }
-
-    pub(crate) fn days(mut self, title: &str, column: usize) -> Self {
-        self.chart = Some(Chart { title: title.into(), column, time: true });
+    pub(crate) fn chart(mut self, chart: ChartSpec) -> Self {
+        self.chart = Some(chart);
         self
     }
 }
@@ -415,6 +403,7 @@ impl Document {
         let cells = |table: &Table, row: &Vec<Value>| -> Vec<Option<String>> {
             row.iter().zip(&table.columns).map(|(value, column)| shown(value, column.unit)).collect()
         };
+        let context = self.chart_context();
         public["created"] = json!(self.created());
         public["kpis"] = json!(self.shown_kpis());
         public["findings"] = json!(self.findings);
@@ -425,13 +414,11 @@ impl Document {
         public["sections"] = self.sections.iter().map(|section| {
             let table = &section.table;
             json!({
-                "title": section.title, "note": section.note, "chart": section.chart,
+                "title": section.title, "note": section.note, "chart": section.public_chart(&context),
                 "head": table.columns.iter().map(|column| &column.label).collect::<Vec<_>>(),
                 "numeric": (0..table.columns.len()).map(|at| table.numeric(at)).collect::<Vec<_>>(),
                 "rows": table.rows.iter().map(|row| cells(table, row)).collect::<Vec<_>>(),
                 "total": table.total.as_ref().map(|row| cells(table, row)),
-                // Nilai mentah hanya untuk panjang batang grafik.
-                "values": section.chart.as_ref().map(|chart| table.rows.iter().map(|row| row[chart.column].as_f64()).collect::<Vec<_>>()),
             })
         }).collect();
         public
@@ -488,8 +475,7 @@ impl Document {
             let table = &section.table;
             ensure!(table.lines().all(|row| row.len() == table.columns.len()), "Tabel {} tidak rata.", section.title);
             if let Some(chart) = &section.chart {
-                ensure!(table.columns.get(chart.column).is_some_and(|column| column.unit != Unit::Text), "Grafik {} tidak menunjuk kolom angka.", section.title);
-                ensure!(table.rows.iter().any(|row| row[chart.column].is_number()), "Grafik {} tidak punya angka.", section.title);
+                chart.validate(table)?;
             }
             for (at, column) in table.columns.iter().enumerate().filter(|(_, column)| matches!(column.unit, Unit::Count | Unit::Idr)) {
                 // ADR bukan jumlah, jadi hanya kolom yang ditandai dapat dijumlahkan yang dicocokkan.
@@ -629,7 +615,7 @@ fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Document {
             &[("Alasan", Unit::Text), ("Kontak", Unit::Count)],
             counts.iter().map(|(label, count)| vec![json!(label), json!(count)]).collect(),
         ).with_total(Some(vec![json!("Total"), json!(found.len())])))
-        .bars("Kontak yang perlu ditindaklanjuti", 1),
+        .chart(ChartSpec::ranking("Kontak yang perlu ditindaklanjuti", "Alasan tindak lanjut mana yang paling banyak?", &[1])),
     );
     if !found.is_empty() {
         out.sections.push(Section::new("Urutan tindak lanjut", Table::new(
@@ -691,7 +677,11 @@ pub(crate) fn linkedin_document(snapshot: &Value, range: DateRange) -> Result<Do
                     &[("Tanggal UTC", Unit::Text), ("Tayangan organik", Unit::Count)],
                     rows.iter().map(|(date, count)| vec![json!(date.to_string()), json!(count)]).collect(),
                 ).with_total(total.map(|total| vec![json!("Total"), json!(total)])))
-                .days("Tayangan organik per hari", 1),
+                .chart(if rows.len() - empty > 1 {
+                    ChartSpec::line("Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", &[1])
+                } else {
+                    ChartSpec::ranking("Tayangan organik per hari", "Berapa tayangan hari itu?", &[1])
+                }),
             );
         }
         if let Some((date, count)) = rows.iter().filter_map(|(date, count)| Some((date, (*count)?))).max_by_key(|(_, count)| *count) {
@@ -780,7 +770,7 @@ mod tests {
                 &[("Kanal", Unit::Text), ("Room nights", Unit::Count), ("Porsi", Unit::Percent)],
                 vec![vec![json!("OTA"), json!(1200), json!(67.4)], vec![json!("Website"), json!(31), Value::Null]],
             ).with_total(Some(vec![json!("Total"), json!(1231), json!("")])))
-            .bars("Room nights", 1),
+            .chart(ChartSpec::ranking("Room nights", "Kanal mana yang terbesar?", &[1])),
         );
         out.findings.push("OTA membawa 1.200 dari 1.231 room nights, 67,4%.".into());
         out.recommendations.push("Periksa lagi besok.".into());

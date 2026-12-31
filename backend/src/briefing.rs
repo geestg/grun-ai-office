@@ -36,7 +36,7 @@ mod document;
 mod notice;
 mod official;
 mod results;
-pub(crate) use direct::direct_item;
+pub(crate) use direct::{direct_chart, direct_item};
 pub(crate) use notice::{Notice, notices};
 pub(crate) use results::{outcomes, unavailable};
 
@@ -1347,6 +1347,7 @@ pub fn ensure_id(id: &str) -> Result<()> {
 impl Stored {
     pub fn public(&self) -> Value {
         let mut public = json!(self.briefing);
+        public["charts"] = Value::Object(self.charts());
         public["refresh_failed"] = json!(self.refresh_failed);
         public["source_check"] = json!(self.source_check());
         public["source_alert"] = json!(self.refresh_failed || self.pick_up.as_ref().is_some_and(|checked| checked.late));

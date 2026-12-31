@@ -1,5 +1,6 @@
 import { agentById } from '../shared/roster.js';
-import { body, briefLabel, briefs, chart, coverageLabel, downloads, el, meaningful, office, report } from './reports.js';
+import { chart } from './chart.js';
+import { body, briefLabel, briefs, coverageLabel, downloads, el, meaningful, office, report } from './reports.js';
 import { archiveView, kindName, kindsOf, versionsView } from './archive.js';
 import { createReader } from './reader.js';
 import { icon } from './icons.js';
@@ -17,6 +18,7 @@ const POLL_MS = 60_000;
 const LIMIT_MS = 20_000; // satu pemeriksaan yang macet tidak menahan pemeriksaan berikutnya
 const KINDS_SHOWN = 5;
 const FINDINGS = 3;
+const CHARTS = 4; // pilihan grafik di kartu; sisanya di panel
 const WARM_MS = 900; // sesudah kedatangannya selesai
 const KEY_SEEN = 'grun-ai-office.results.v1';
 export const TOPIC_AGENT = { penjualan: 'revenue-yield', inap: 'revenue-yield', b2b: 'revenue-yield', yielding: 'rate-parity', sosial: 'social-media', tamu: 'reporting-desk', langsung: 'revenue-yield' };
@@ -84,7 +86,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   const agentList = $('desk-agents').querySelector('.rows');
   const kindList = $('desk-past').querySelector('.rows');
   const scroller = createScroller(root, root.firstElementChild);
-  const tall = matchMedia('(min-width: 1200px) and (min-height: 880px)'); // cukup tempat untuk grafik di kartu laporan
+  const tall = matchMedia('(min-width: 1200px) and (min-height: 880px)'); // cukup tempat untuk lebih banyak baris grafik
   const narrow = matchMedia('(max-width: 900px)');
   let feed = null;
   let latest = null; // laporan yang sedang tampil sebagai laporan terbaru
@@ -134,7 +136,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
       ['Sumber', entry.source || 'belum tersedia'],
     ].filter(Boolean).map(([term, detail]) => el('div', {}, el('dt', { textContent: term }), el('dd', { textContent: detail, title: detail }))));
   };
-  const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { className: entry.kpis.some(({ value }) => value?.length > 14) ? 'kpis long' : 'kpis' }, ...entry.kpis.map(({ label, value }) => {
+  const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { className: `kpis${[[14, ' long'], [11, ' mid']].find(([size]) => entry.kpis.some(({ value }) => value?.length > size))?.[1] || ''}` }, ...entry.kpis.map(({ label, value }) => {
     const detail = el('dd', { textContent: value ?? 'belum tersedia' });
     if (from.has(label)) queueMicrotask(() => tick(detail, from.get(label), value));
     return el('div', {}, el('dt', { textContent: label }), detail);
@@ -147,17 +149,17 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   }
 
   // ---------- tampilan di panel baca ----------
-  function reportView(entry, agents = [entry.agent]) {
+  function reportView(entry, agents = [entry.agent], pick) {
     return { key: `laporan:${entry.id}`, name: 'Laporan', address: [REPORT_VIEW, entry.id], draw() {
       onSeen(`laporan:${entry.id}`);
       const links = agents.flatMap(viewsOf).map(({ label: textContent, hash }) => el('a', { className: 'link', href: hash, textContent }));
       return { title: entry.title, meta: [shared(coverageLabel(entry), 'status'), facts(entry, agents)],
-        actions: [...downloads(entry, onNeedCode), askAbout(entry), ...links], content: [figures(entry)], later: contentOf(entry.id) };
+        actions: [...downloads(entry, onNeedCode), askAbout(entry), ...links], content: [figures(entry)], later: contentOf(entry.id, pick) };
     } };
   }
-  async function contentOf(id) {
+  async function contentOf(id, pick) {
     try {
-      return [body(await report(id))];
+      return [body(await report(id), pick)];
     } catch (error) {
       if (error.code === 401) { onNeedCode(); return []; }
       const again = el('button', { type: 'button', className: 'retry', textContent: 'Coba lagi' });
@@ -181,7 +183,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   const archive = (kind = '') => ({ ...archiveView({ entries, kind, onReport: pushReport,
     onGroup: (group) => reader.push({ ...versionsView({ entries, group, onReport: pushReport }), address: [ARCHIVE_VIEW] }) }), address: [ARCHIVE_VIEW] });
 
-  const openLatest = (silent = false) => { if (latest) reader.open(reportView(latest, agentsOf(latest)), { from: () => latestCard, silent }); };
+  const openLatest = (silent = false, pick) => { if (latest) reader.open(reportView(latest, agentsOf(latest), pick), { from: () => latestCard, silent }); };
   const rowNode = (id) => agentRows.get(id)?.button;
   const openResult = (entry, agents, silent = false) => reader.open(reportView(entry, agents), { from: () => rowNode(entry.id) || latestCard, silent });
 
@@ -189,6 +191,8 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   function drawLatest(entry) {
     const from = moves(latest, entry);
     const settled = latest && entry && latest.kind === entry.kind && latest.property === entry.property && latest.period === entry.period && latest.status !== entry.status;
+    // Versi baru untuk cakupan yang sama meneruskan grafiknya, jadi batangnya bergerak dari nilai lama.
+    const held = latest && entry && latest.kind === entry.kind && latest.property === entry.property && latestHolder.querySelector('.visual');
     latest = entry;
     latestCard.classList.toggle('pick', Boolean(entry));
     if (!entry) {
@@ -203,25 +207,52 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
     const points = meaningful(entry.findings || [], entry.kpis).slice(0, FINDINGS);
     const glance = el('div', { className: 'glance' }, points.length > 0 && el('ul', {}, ...points.map((textContent) => el('li', { textContent, title: textContent }))));
     const rest = (node) => { if (node) node.dataset.rest = ''; return node; };
-    const article = el('article', { className: 'report' }, el('header', {}, shared(el('h3', { textContent: entry.title }), 'judul'), shared(coverageLabel(entry), 'status')),
-      rest(facts(entry)), figures(entry, from), rest(glance), rest(el('div', { className: 'report-actions' }, read, ...downloads(entry, onNeedCode), askAbout(entry))));
+    const visual = held || rest(el('div', { className: 'visual' }));
+    const article = el('article', { className: 'report' }, el('header', {}, shared(el('h3', { textContent: entry.title }), 'judul'), shared(coverageLabel(entry), 'status')), rest(facts(entry)),
+      el('div', { className: 'stage' }, visual, el('div', { className: 'aside' }, figures(entry, from), rest(glance), rest(el('div', { className: 'report-actions' }, read, ...downloads(entry, onNeedCode), askAbout(entry))))));
     article.dataset.report = entry.id;
     latestHolder.replaceChildren(article);
     preview();
     if (settled) fade(article.querySelector('.data-status')); // Parsial menjadi Lengkap, atau sebaliknya
   }
-  // Di layar tinggi, sampai dua grafik laporan ikut tampil di kartunya.
+  // Grafik laporan adalah isi utama kartunya. Laporan dengan beberapa grafik punya pilihan di atasnya.
   async function preview() {
-    const glance = latestHolder.querySelector('.glance');
-    if (!glance) return;
-    if (!tall.matches) { glance.querySelector('.charts')?.remove(); return; }
-    if (glance.querySelector('figure')) return;
+    const visual = latestHolder.querySelector('.visual');
+    if (!visual) return;
     const { id } = latest;
     const found = await report(id).catch(() => null);
-    const charted = (found?.sections || []).filter((section) => section.chart).slice(0, 2);
-    if (!charted.length || latest?.id !== id || !tall.matches || !glance.isConnected || glance.querySelector('figure')) return;
-    glance.append(el('div', { className: 'charts' }, ...charted.map((section) => chart(section, 5))));
-    if (root.clientHeight) growCharts(glance, null);
+    if (latest?.id !== id || !visual.isConnected) return;
+    const charted = (found?.sections || []).filter((section) => section.chart).slice(0, CHARTS);
+    visual.closest('.stage').classList.toggle('plain', !charted.length);
+    const [advice] = found?.recommendations || [];
+    if (advice && !latestHolder.querySelector('.advice')) latestHolder.querySelector('.aside .report-actions').before(el('div', { className: 'advice' }, el('strong', { textContent: 'Rekomendasi' }), el('p', { textContent: advice })));
+    if (!charted.length) { visual.replaceChildren(); return; }
+    const tabs = el('div', { className: 'measures', role: 'group', ariaLabel: 'Grafik laporan' });
+    let shown = Math.max(charted.findIndex(({ title }) => title === visual.dataset.section), 0);
+    const draw = () => {
+      const { title, chart: spec } = charted[shown];
+      const figure = visual.querySelector('.chart');
+      if (figure && visual.dataset.section === title && visual.dataset.tall === String(tall.matches) && figure.renew(spec)) {
+        visual.querySelector('.measures[aria-label="Grafik laporan"]')?.remove();
+        if (charted.length > 1) visual.prepend(tabs);
+        return false;
+      }
+      visual.dataset.section = title;
+      visual.dataset.tall = tall.matches;
+      visual.replaceChildren(...(charted.length > 1 ? [tabs] : []), chart(spec, { limit: tall.matches ? 10 : 5, onPick: (row) => openLatest(false, [title, row]) }));
+      return true;
+    };
+    tabs.append(...(charted.length > 1 ? charted.map(({ title }, at) => {
+      const button = el('button', { type: 'button', textContent: title, ariaPressed: String(at === shown) });
+      button.addEventListener('click', () => {
+        shown = at;
+        [...tabs.children].forEach((other, index) => { other.ariaPressed = String(index === at); });
+        draw();
+        growCharts(visual, null);
+      });
+      return button;
+    }) : []));
+    if (draw() && root.clientHeight && greeted.has('laporan')) growCharts(visual, null);
   }
   tall.addEventListener('change', preview);
   // Kartunya sendiri adalah tombol yang besar; tombol di dalamnya tetap bekerja sendiri.
@@ -309,7 +340,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   function welcome() {
     greet('papan', [...board.querySelectorAll('#board-title, .board-date, .board-main, .board-item, .board-foot')]);
     if (!feed) return;
-    greet('laporan', [...latestHolder.querySelectorAll('header, .facts, .kpis > div, .glance, .report-actions')], 0.08);
+    greet('laporan', [...latestHolder.querySelectorAll('header, .facts, .visual, .kpis > div, .glance, .report-actions')], 0.08);
     if (!greeted.has('daftar') && root.clientHeight) setTimeout(() => { if (root.clientHeight && !reader.shown) reader.warm(); }, WARM_MS);
     greet('daftar', [...main.querySelectorAll('.list .item')], 0.26);
     if (!greeted.has('grafik') && latestHolder.querySelector('.plot') && root.clientHeight) { greeted.add('grafik'); growCharts(latestHolder, null); }

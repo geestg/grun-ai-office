@@ -131,6 +131,8 @@ export function createMorph(panel, { share = false } = {}) {
     halt(body);
     clear(glass, 'left', 'top', 'width', 'height', 'border-radius', 'opacity');
     clear(body, 'clip-path', 'opacity');
+    // Isi yang dihentikan di tengah jalan masih ditulis Motion satu bingkai lagi.
+    frame.postRender(() => { if (!running.has(body)) clear(body, 'clip-path', 'opacity'); });
     for (const node of shared) { halt(node); clear(node, 'transform', 'transform-origin'); }
     shared = [];
     if (!shown) for (const node of body.querySelectorAll('[data-part]')) { halt(node); clear(node, 'opacity', 'transform'); }
@@ -285,25 +287,40 @@ export function tick(node, before, after) {
 }
 
 // ---------- grafik ----------
-// Batang tumbuh dari sumbunya saat grafiknya pertama terlihat, lalu nilainya tertulis.
+// Batang tumbuh dari nolnya, garis terbuka dari kiri, dan sel muncul berurutan saat grafiknya pertama terlihat.
 export function growCharts(root, scope) {
-  const plots = [...root.querySelectorAll('.plot')];
+  const plots = [...root.querySelectorAll('.plot')].filter((plot) => !plot.closest('.mini'));
   if (calm() || !plots.length) return;
+  const show = (node, delay) => play(node, { opacity: [0, 1] }, { duration: 0.24, delay, ease: 'linear' }, () => clear(node, 'opacity'));
   const grow = (plot) => {
-    const axis = plot.classList.contains('time') ? 'scaleY' : 'scaleX';
     plot.classList.remove('waiting');
-    [...plot.children].forEach((item, at) => {
+    if (plot.classList.contains('line')) {
+      const ink = plot.querySelector('svg');
+      play(ink, { clipPath: ['inset(-10% 100% -10% 0%)', 'inset(-10% 0% -10% 0%)'] }, { duration: 0.7, delay: 0.16 }, () => clear(ink, 'clip-path'));
+      plot.querySelectorAll('.ink > :not(svg)').forEach((node) => show(node, 0.2 + (parseFloat(node.style.left) / 100) * 0.5));
+      return;
+    }
+    plot.querySelectorAll('.mark').forEach((item, at) => {
       const delay = 0.16 + Math.min(at * 0.04, 0.44);
-      const bar = item.querySelector('i');
-      const value = item.querySelector('em');
-      play(bar, { transform: [`${axis}(0)`, `${axis}(1)`] }, { type: 'spring', visualDuration: 0.5, bounce: 0.1, delay }, () => clear(bar, 'transform'));
-      if (value) play(value, { opacity: [0, 1] }, { duration: 0.24, delay: delay + 0.2, ease: 'linear' }, () => clear(value, 'opacity'));
+      if (item.matches('.cell')) { show(item, delay); return; }
+      for (const bar of item.querySelectorAll('i')) play(bar, { transform: ['scaleX(0)', 'scaleX(1)'] }, { type: 'spring', visualDuration: 0.5, bounce: 0.1, delay }, () => clear(bar, 'transform'));
+      for (const value of item.querySelectorAll('em')) show(value, delay + 0.2);
     });
   };
   const watch = new IntersectionObserver((found) => {
     for (const { isIntersecting, target } of found) if (isIntersecting) { watch.unobserve(target); grow(target); }
   }, { root: scope });
   for (const plot of plots) { plot.classList.add('waiting'); watch.observe(plot); }
+}
+// Baris yang berganti urutan bergeser ke tempat barunya, misalnya saat ukuran grafik diganti.
+export function reorder(parent, nodes) {
+  const before = new Map([...parent.children].map((node) => [node, node.getBoundingClientRect().top]));
+  parent.replaceChildren(...nodes);
+  if (calm()) return;
+  for (const node of nodes) {
+    const by = before.has(node) ? Math.round(before.get(node) - node.getBoundingClientRect().top) : 0;
+    if (by) play(node, { transform: [`translateY(${by}px)`, 'translateY(0px)'] }, SPRING, () => clear(node, 'transform'));
+  }
 }
 
 // ---------- gulir ----------
