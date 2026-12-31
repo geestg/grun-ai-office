@@ -898,7 +898,12 @@ try {
     const all = [...document.querySelectorAll('#topbar button, :is(.desk, .reader) :is(button, a, summary, input, select, .plot, .kpis dd), .sheet, .reader, #ask button, #composer')].filter((el) => shown(el) && !el.closest('[hidden], #more-menu, #notice-menu'));
     const nav = [...document.querySelectorAll('#home, #room, #chips-more, #notice-button')];
     const page = document.getElementById('workspace');
-    return { wide: document.documentElement.scrollWidth - innerWidth, page: page.scrollWidth - page.clientWidth,
+    // Periode terpanjang yang mungkin, supaya laporan contoh yang pendek tidak menutupi luapan ke samping.
+    const period = document.querySelector('#desk-latest .facts dd'), written = period?.textContent;
+    if (period) period.textContent = '24 September 2026 sampai 30 Desember 2026 · tanggal booking WITA';
+    const sideways = page.scrollWidth - page.clientWidth;
+    if (period) period.textContent = written;
+    return { wide: document.documentElement.scrollWidth - innerWidth, page: sideways,
       out: all.filter((el) => { const r = el.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5 || el.scrollWidth > el.clientWidth + 1 && el.matches('dd'); }).map((el) => el.id || el.className || el.textContent),
       covered: nav.filter((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !el.contains(hit); }).map((el) => el.id || el.textContent) };
   })()`;

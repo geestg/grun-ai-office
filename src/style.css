@@ -637,6 +637,8 @@ body[data-panel='page'] .toast + .toast { display: none; }
   .desk-main > .list { order: 3; }
   .list > .rows { overflow: visible; }
   .facts { flex-wrap: wrap; }
+  .facts > div { flex: 0 1 auto; }
+  .facts dd { white-space: normal; }
   .reader, .ask { top: 84px; left: var(--gutter); right: var(--gutter); width: auto; }
   .plot:not(.time) b { padding-right: 104px; }
 }
