@@ -28,16 +28,16 @@ Pemberi keputusan: pemilik data VHP bersama Revenue.
 
 ### Tambahan dari dokumen VHP Direct API
 
-Dibaca dari [dokumen V1.0.1](vhp-api.md), belum dari respons nyata. Tidak satu pun mengubah aturan di atas.
+Dibaca dari dokumen V1.0.1 dan [respons nyata 31 Desember 2026](vhp-api.md). Tidak satu pun mengubah aturan di atas.
 
-| Kode | Yang ditemukan di dokumen | Dampak |
+| Kode | Yang ditemukan | Dampak |
 | --- | --- | --- |
 | V1 | Status berupa kode: 3 Tentative, 9 Cancel Reservation, 10 No Show, 11 dan 13 Room Sharer, 12 Add Bill, 99 Deleted. Kode 2, 4, dan 5 juga ada | Konektor memakai aturan yang sama dengan Supabase, dan menyimpan jumlah per status supaya pilihan lain dapat dihitung. Kode 99 tidak dihitung |
-| V2 | Ada `modified-date` tanpa jam. Tanggal pembatalan tidak ada | Pembatalan hanya terlihat pada tarikan ulang |
-| V3 | Zona waktu `creation-date` tidak ditulis | Masih perlu konfirmasi |
-| V4 | `total-revenue` disebut “actual total revenue”, `expected-revenue` disebut “estimated revenue”. Mata uang dan pajak tidak ditulis | Untuk booking yang belum menginap, perlu dipastikan kolom mana yang berarti revenue booked |
-| V11 | `inhouseGuestList` punya `lodging` per tanggal in-house | Dapat menggantikan pembagian rata revenue per malam bila cocok dengan laporan VHP |
-| K2 | `historyOOO` memisahkan OOO dan off-market lewat `ind`, tanpa arti kodenya | Belum dapat mengurangi kapasitas |
+| V2 | Ada `modified-date` tanpa jam. Tanggal pembatalan tidak ada | Pembatalan hanya terlihat pada tarikan ulang. Respons nyata sama dengan dokumen |
+| V3 | Zona waktu `creation-date` tidak ditulis. Pembagian per harinya sama dengan `creation_date` di Supabase | Masih perlu konfirmasi |
+| V4 | `total-revenue` disebut “actual total revenue”, `expected-revenue` disebut “estimated revenue”. Mata uang dan pajak tidak ditulis. `room_rate` memuat pajak dan service 21% pada satu malam Collective yang diperiksa | Untuk booking yang belum menginap, perlu dipastikan kolom mana yang berarti revenue booked |
+| V11 | `inhouseGuestList` mengirim kamar per malam, yang cocok dengan Supabase, dan `lodging` yang nett | Jumlah kamar sudah ditampilkan. Revenue menunggu keputusan: nett (`lodging`) atau termasuk pajak dan service |
+| K2 | `historyOOO` mengirim baris `ACTIVE` dan `HISTORY`. Kode `ind` 1, 2, dan 3 muncul tanpa arti yang tertulis | Belum dapat mengurangi kapasitas |
 
 ## Kapasitas
 

@@ -126,7 +126,7 @@ Untuk refresh sesi pilot, jalankan `python3 scripts/supabase-ro-login.py` di ter
 
 ### VHP Direct API
 
-Konektor baca-saja untuk akun VHP Uluwatu dan Collective, terpisah dari server dan briefing. Hasilnya hanya agregat harian, dan belum dipakai agen atau laporan sebelum rekonsiliasi dengan Supabase diterima. Kredensial diisi di terminal Asus dengan `python3 scripts/vhp.py --isi`. Perintah, endpoint, dan aturannya ada di [kontrak VHP Direct API](contracts/vhp-api.md).
+Konektor baca-saja untuk akun VHP Uluwatu dan Collective, terpisah dari server dan briefing. Hasilnya hanya agregat harian. Preview `:43112` membacanya untuk tanggal di luar cakupan Supabase, dengan label sumbernya sendiri; Supabase tetap sumber resmi. Kredensial diisi di terminal Asus dengan `python3 scripts/vhp.py --isi`. Perintah, endpoint, dan aturannya ada di [kontrak VHP Direct API](contracts/vhp-api.md).
 
 ### Sales Production v3 di Koordinator
 
