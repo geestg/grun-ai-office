@@ -316,6 +316,15 @@ const COMPARISONS: Gap = Gap {
     block: "Pembanding periode sebelumnya dan tahun lalu",
     needs: "Perlu produksi pada tanggal pembandingnya. Izin baca VHP hanya mencakup 22 Desember 2026.",
 };
+/// Alasan yang sama untuk simpanan VHP langsung, yang cakupannya tanggal yang pernah ditarik.
+const DIRECT_COMPARISONS: Gap = Gap {
+    block: COMPARISONS.block,
+    needs: "Tanggal pembandingnya belum ditarik dari VHP, atau periode ini memuat hari yang masih berjalan.",
+};
+const DIRECT_BY_CHANNEL: Gap = Gap {
+    block: BY_CHANNEL.block,
+    needs: "Perlu seluruh tanggal 1 sampai kemarin untuk bulan ini, bulan lalu, dan tahun lalu. Belum semuanya ditarik dari VHP.",
+};
 const BY_CHANNEL: Gap = Gap {
     block: "Sales by Channels, MoM dan YoY",
     needs: "Perlu produksi per kanal dari tanggal 1 sampai kemarin untuk bulan ini, bulan lalu, dan tahun lalu. Izin baca VHP hanya mencakup 22 Desember 2026.",
@@ -472,9 +481,12 @@ pub(crate) fn read(
             .filter(|item| *item != property)
             .filter_map(|item| Some((item, extra(item, range)?)))
             .collect();
-        context.previous = extra(property, shifted(range, length(range)));
+        let over = range.end < now.with_timezone(&WITA).date_naive();
+        if over || direct.is_none() {
+            context.previous = extra(property, shifted(range, length(range)));
+        }
         // Hari yang masih berjalan tidak dibandingkan dengan satu hari penuh tahun lalu.
-        if range.end < now.with_timezone(&WITA).date_naive() {
+        if over {
             context.last_year = extra(property, shifted(range, LAST_YEAR));
         }
     }
@@ -493,6 +505,11 @@ pub(crate) fn read(
     let mut report = build(property, range, window(range), days, now, synthetic, failed, CAPACITIES, context);
     if from_direct {
         (report.source, report.direct) = (DIRECT, true);
+        for gap in &mut report.gaps {
+            if let Some(reason) = [DIRECT_COMPARISONS, DIRECT_BY_CHANNEL].into_iter().find(|reason| reason.block == gap.block) {
+                *gap = reason;
+            }
+        }
     }
     report.nights = stored.map(|direct| direct.nights(property, range)).unwrap_or_default().into_iter()
         .map(|night| StayNight { date: night.date, rooms: night.rooms, complimentary: night.complimentary, checked_at: night.checked_at }).collect();
@@ -803,7 +820,7 @@ impl SalesReport {
             }
         }
         if blocks == Blocks::ALL {
-            for gap in self.comparisons.is_empty().then_some(&COMPARISONS).into_iter().chain(&OTHERS) {
+            for gap in self.comparisons.is_empty().then_some(if self.direct { &DIRECT_COMPARISONS } else { &COMPARISONS }).into_iter().chain(&OTHERS) {
                 writeln!(out, "\n### {}\n\n{UNAVAILABLE}. {}", gap.block, gap.needs).unwrap();
             }
         }
@@ -969,11 +986,12 @@ impl SalesReport {
         }
         writeln!(
             out,
-            "| Total | | {} | {} | {} | {} | |\n\nTotal kanal cocok dengan view harian pada pemuatan yang sama.",
+            "| Total | | {} | {} | {} | {} | |\n\nTotal kanal {}.",
             total.bookings,
             total.room_nights,
             total.revenue_idr,
             total.adr_idr.as_deref().unwrap_or("—"),
+            if self.direct { "dihitung dari bacaan VHP yang sama" } else { "cocok dengan view harian pada pemuatan yang sama" },
         )
         .unwrap();
     }
@@ -1236,6 +1254,11 @@ mod tests {
         assert!(report.markdown(Blocks::PICK_UP).contains(DIRECT_NOTE));
         // Tanggal pilot milik view. Kegagalannya tidak ditutup dengan sumber lain.
         store(folder.path(), "uluwatu", "2026-12-22", &[("GRÜN Uluwatu", [9, 9, 9])], true, serde_json::json!({}));
+        assert!(report.markdown(Blocks::ALL).contains("Total kanal dihitung dari bacaan VHP yang sama."));
+        store(folder.path(), "uluwatu", "2026-12-31", &[("GRÜN Uluwatu", [1, 1, 1_000_000])], false, serde_json::json!({}));
+        let running = read("2026-12-31");
+        assert!(running.totals.is_some() && running.comparisons.is_empty(), "hari berjalan tidak dibandingkan dengan hari yang utuh");
+        assert!(running.gaps.iter().any(|gap| gap.needs == DIRECT_COMPARISONS.needs));
         let pilot = read("2026-12-22");
         assert!(!pilot.direct && pilot.totals.is_none());
         let absent = read("2026-12-28");
@@ -1244,7 +1267,7 @@ mod tests {
         assert!(from_direct(Some(&source), Property::Canggu, DateRange::day(day("2026-12-28")), now).is_none());
 
         let item = serde_json::to_value(crate::briefing::direct_item(source.direct().unwrap(), now).unwrap()).unwrap();
-        assert_eq!((item["topic"].as_str(), item["lead"]["value"].as_str(), item["property"].as_str()), (Some("langsung"), Some("8"), Some("Uluwatu, Canggu, Ubud")));
-        assert_eq!(item["context"], "5 booking · data 30 Des · lengkap");
+        assert_eq!((item["topic"].as_str(), item["lead"]["value"].as_str(), item["property"].as_str()), (Some("langsung"), Some("1"), Some("Uluwatu")));
+        assert_eq!(item["context"], "1 booking · data 31 Des · parsial");
     }
 }

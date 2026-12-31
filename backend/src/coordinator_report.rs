@@ -70,7 +70,12 @@ impl ReportQuestion {
             // "OTB" di samping metrik produksi tetap dijawab jalur produksi.
             .filter(|blocks| blocks.answers() || blocks.room_production() || !(production || adr || pickup));
         let selection = if let Some(property) = property.filter(|_| blocks.is_some_and(|b| !b.reads())) {
-            Some(Ok(Selection::today(property)))
+            // Room Production memakai malam yang disebut, atau malam terakhir yang sudah lewat. Blok lain tidak punya sumber.
+            if blocks.is_some_and(Blocks::room_production) {
+                Selection::parse(&words, false).or(Some(Ok(Selection::yesterday(property))))
+            } else {
+                Some(Ok(Selection::today(property)))
+            }
         } else if blocks.is_some() {
             Selection::parse(&words, true)
         } else if production || adr || pick_up_report || channels {
