@@ -1,4 +1,5 @@
 import { briefLabel, dataDate, el, KINDS } from './reports.js';
+import { FUNCTIONS, functionOfKind } from './functions.js';
 import { icon } from './icons.js';
 import { stagger } from './motion.js';
 
@@ -30,14 +31,27 @@ export function kindsOf(entries) {
   }
   return [...kinds.values()].map(({ properties, ...rest }) => ({ ...rest, properties: [...properties] })).sort((a, b) => b.total - a.total);
 }
+// Banyaknya versi menurut fungsi bisnis. Jenis di luar fungsi mana pun, misalnya Morning Board, berdiri sendiri.
+export function functionsOf(entries) {
+  const found = new Map();
+  for (const { kind, property } of entries) {
+    const { id, name } = functionOfKind(kind) || { id: kind, name: kindName(kind) };
+    if (!found.has(id)) found.set(id, { id, name, properties: new Set(), total: 0 });
+    found.get(id).properties.add(property);
+    found.get(id).total += 1;
+  }
+  return [...found.values()].map(({ properties, ...rest }) => ({ ...rest, properties: [...properties] })).sort((a, b) => b.total - a.total);
+}
 const plain = (text) => text.toLocaleLowerCase('id-ID').normalize('NFD').replace(/\p{M}/gu, '');
+// `kind` berupa satu jenis, atau 'fungsi:<id>' untuk semua jenis di satu fungsi bisnis.
+const within = (entry, kind) => !kind || entry.kind === kind || (kind.startsWith('fungsi:') && functionOfKind(entry.kind)?.id === kind.slice(7));
 // Setiap kata harus ada di nama, properti, periode, sumber, atau temuannya. Tanggal adalah tanggal terbit WITA.
 export function filterOf(entries, { query = '', kind = '', from = '', to = '' } = {}) {
   const words = plain(query).split(/\s+/).filter(Boolean);
   return entries.filter((entry) => {
     const day = witaDay(entry.created_at);
-    if ((kind && entry.kind !== kind) || (from && day < from) || (to && day > to)) return false;
-    const text = words.length ? plain([kindName(entry.kind), entry.title, entry.property, entry.period, entry.source, entry.finding].filter(Boolean).join(' ')) : '';
+    if (!within(entry, kind) || (from && day < from) || (to && day > to)) return false;
+    const text = words.length ? plain([functionOfKind(entry.kind)?.name, kindName(entry.kind), entry.title, entry.property, entry.period, entry.source, entry.finding].filter(Boolean).join(' ')) : '';
     return words.every((word) => text.includes(word));
   });
 }
@@ -48,7 +62,7 @@ export function pageOf(list, page, size = ROWS) {
 }
 
 const versions = (total) => `${total} versi`;
-function rowOf({ focus, title, detail, side, count, onClick }) {
+export function rowOf({ focus, title, detail, side, count, onClick }) {
   const button = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: title }), el('span', { className: 'finding', textContent: detail })),
     el('span', { className: 'row-side' }, count && el('span', { className: 'versions', textContent: count }), side));
   button.insertAdjacentHTML('beforeend', icon('arrow-right'));
@@ -93,7 +107,7 @@ export function archiveView({ entries, kind = '', onGroup, onReport }) {
   const query = el('input', { type: 'search', name: 'query', placeholder: 'Jenis, properti, sumber, atau temuan', autocomplete: 'off' });
   const choice = el('select', { name: 'kind' });
   const reset = el('button', { type: 'button', className: 'link', textContent: 'Hapus filter' });
-  const form = el('form', { className: 'filters' }, field('Cari', query, 'wide'), field('Jenis laporan', choice), field('Terbit dari', el('input', { type: 'date', name: 'from' })), field('Sampai', el('input', { type: 'date', name: 'to' })), reset);
+  const form = el('form', { className: 'filters' }, field('Cari', query, 'wide'), field('Fungsi atau jenis', choice), field('Terbit dari', el('input', { type: 'date', name: 'from' })), field('Sampai', el('input', { type: 'date', name: 'to' })), reset);
   function apply(first) {
     Object.assign(state, Object.fromEntries(new FormData(form)));
     form.to.min = state.from;
@@ -101,7 +115,11 @@ export function archiveView({ entries, kind = '', onGroup, onReport }) {
     pager.set(groupsOf(filterOf(entries(), state)), { first });
   }
   function options() {
-    choice.replaceChildren(el('option', { value: '', textContent: 'Semua jenis' }), ...kindsOf(entries()).map((found) => el('option', { value: found.kind, textContent: `${kindName(found.kind)} (${found.total})` })));
+    const kinds = kindsOf(entries());
+    const option = (found) => el('option', { value: found.kind, textContent: `${kindName(found.kind)} (${found.total})` });
+    const groups = FUNCTIONS.map((fn) => [fn, kinds.filter(({ kind }) => fn.kinds.includes(kind))]).filter(([, found]) => found.length);
+    choice.replaceChildren(el('option', { value: '', textContent: 'Semua fungsi' }), ...groups.map(([fn, found]) => el('optgroup', { label: fn.name },
+      el('option', { value: `fungsi:${fn.id}`, textContent: `Semua ${fn.name} (${found.reduce((sum, { total }) => sum + total, 0)})` }), ...found.map(option))), ...kinds.filter(({ kind }) => !functionOfKind(kind)).map(option));
     choice.value = state.kind;
   }
   form.addEventListener('submit', (e) => e.preventDefault());

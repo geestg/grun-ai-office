@@ -174,7 +174,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     assert.ok(html.includes('<h1>' + brand + '</h1>'));
     assert.ok(html.includes('Fixture sintetis'));
     assert.ok(html.includes('(inklusif, UTC)'));
-    // Baris yang dibaca panel LinkedIn di src/linkedin.js.
+    // Baris yang dibaca penggabung laporan LinkedIn di backend.
     assert.match(html, /<p>Tayangan organik LinkedIn · \d{4}-\d{2}-\d{2} sampai \d{4}-\d{2}-\d{2} /);
     assert.match(html, /<p>Kelengkapan Lengkap · /);
     assert.match(html, /<footer><p>Sumber data .+ · Akun \d+<br>/);
@@ -185,7 +185,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
         resolve([response.statusCode, response.headers.location]);
       }).on('error', reject);
     });
-    const office = [307, '/#social-media/linkedin/' + slug];
+    const office = [307, '/#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=' + slug];
     assert.deepEqual(await open({ 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html,*/*' }), office);
     assert.deepEqual(await open({ Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }), office);
     for (const api of [{ Accept: '*/*' }, { Accept: 'text/html' }, { 'Sec-Fetch-Mode': 'cors', Accept: 'text/html,*/*' }]) {

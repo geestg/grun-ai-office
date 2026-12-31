@@ -7,7 +7,7 @@ use crate::{
     briefing::{Briefings, day},
     consent::Source,
     google_hotels::PriceCheck,
-    parity, reporting,
+    modules, parity, reporting,
     sales_blocks::{self, Blocks},
     sales_production::WITA,
     sales_scope::DateRange,
@@ -34,7 +34,7 @@ mod spec;
 pub(crate) use html::render as html;
 pub(crate) use pdf::render as pdf;
 pub(crate) use request::{Order, Request};
-pub(crate) use spec::ChartSpec;
+pub(crate) use spec::{ChartSpec, outliers};
 
 pub(crate) const COMPLETE: &str = "lengkap";
 pub(crate) const PARTIAL: &str = "parsial";
@@ -55,6 +55,9 @@ pub(crate) enum Kind {
     GuestHappiness,
     Audience,
     Ads,
+    SocialMedia,
+    Pricing,
+    RepeatGuest,
 }
 
 impl Kind {
@@ -73,6 +76,9 @@ impl Kind {
             Self::GuestHappiness => "Guest Happiness",
             Self::Audience => "WhatsApp dan Google Analytics",
             Self::Ads => "Google Ads dan Meta Ads",
+            Self::SocialMedia => "Social Media",
+            Self::Pricing => "Pricing & Yielding",
+            Self::RepeatGuest => "Repeat Guest",
         }
     }
 
@@ -80,7 +86,7 @@ impl Kind {
     pub(crate) fn reader(self) -> &'static str {
         match self {
             Self::Prices => parity::AGENT,
-            Self::Linkedin => "social-media",
+            Self::Linkedin | Self::SocialMedia => "social-media",
             Self::MorningBoard | Self::GuestHappiness => reporting::DESK,
             Self::Ads => "google-ads",
             _ => "revenue-yield",
@@ -177,6 +183,12 @@ impl Section {
 
     pub(crate) fn charted(&self) -> bool {
         self.chart.is_some()
+    }
+
+    /// Judul lain saat bagian ini dipakai di dokumen yang lebih besar.
+    pub(crate) fn titled(mut self, title: &str) -> Self {
+        self.title = title.into();
+        self
     }
 
     pub(crate) fn note(mut self, note: impl Into<String>) -> Self {
@@ -325,19 +337,31 @@ impl Document {
         self
     }
 
-    /// Baris untuk halaman Koordinator: kartu ditambah agen, sumber, dan angka utamanya.
-    pub(crate) fn entry(&self, agent: &str, checked_at: Option<DateTime<FixedOffset>>) -> Value {
+    /// Nama sumbernya, tanpa pengulangan.
+    fn source_names(&self) -> String {
         let mut names: Vec<&str> = Vec::new();
         for origin in self.origins.iter().filter(|origin| !origin.name.starts_with("Morning Board")) {
             if !names.contains(&origin.name.as_str()) {
                 names.push(&origin.name);
             }
         }
+        names.join(", ")
+    }
+
+    /// Analisis satu fungsi bisnis: dokumen lengkap beserta nama sumbernya.
+    pub(crate) fn analysis(&self) -> Value {
+        let mut public = self.public();
+        public["source"] = json!(self.source_names());
+        public
+    }
+
+    /// Baris untuk halaman Koordinator: kartu ditambah agen, sumber, dan angka utamanya.
+    pub(crate) fn entry(&self, agent: &str, checked_at: Option<DateTime<FixedOffset>>) -> Value {
         let mut entry = self.card();
         entry["agent"] = json!(agent);
         entry["scheduled"] = json!(checked_at.is_some());
         entry["checked_at"] = json!(checked_at.unwrap_or(self.created_at));
-        entry["source"] = json!(names.join(", "));
+        entry["source"] = json!(self.source_names());
         entry["kpis"] = json!(self.shown_kpis());
         entry["findings"] = json!(self.findings.iter().take(3).collect::<Vec<_>>());
         entry
@@ -571,6 +595,10 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
             }
             Some(Ok(pipeline)) => b2b_document(&pipeline, today),
         },
+        Kind::SocialMedia | Kind::Pricing | Kind::RepeatGuest => match modules::draft(sources, order.kind, order.property, order.range, now)? {
+            Ok(draft) => draft,
+            Err(reason) => return gone(reason),
+        },
         Kind::Linkedin => {
             if crate::hermes::fixture_enabled() || grun_ai_office::linkedin::api_key().is_none() {
                 return gone("Sumber LinkedIn belum terhubung.".into());
@@ -597,7 +625,7 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
     Ok(Gathered::Draft(Box::new(draft)))
 }
 
-fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Document {
+pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Document {
     let mut out = Document::new(Kind::B2b, pipeline.properties(), "tindak lanjut WITA", today, today);
     out.synthetic = crate::hermes::fixture_enabled();
     out.sources = vec![Source::SalesCrm];

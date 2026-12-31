@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AGENTS, DIVISIONS } from '../shared/roster.js';
+import { AGENTS, DIVISIONS, OFFICE } from '../shared/roster.js';
 import { box, mat, createCharacter } from './character.js';
 import * as F from './furniture.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -17,8 +17,8 @@ function tint(hex, amount) {
 const FLOOR_COLOR = '#dfe3d6';
 const rugTone = (hex, k = 0.3) => `#${new THREE.Color(FLOOR_COLOR).lerp(new THREE.Color(hex), k).getHexString()}`;
 
-// Papan laporan (layar dinding): kanvas yang digambar ulang saat laporan dimuat.
-function makeBoard(w, h, color) {
+// Papan nama di dinding. Isi laporan tidak pernah tampil di Kantor; hasilnya hanya ada di Koordinator.
+function makeBoard(w, h, color, lines) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = Math.round((1024 * h) / w);
@@ -27,28 +27,25 @@ function makeBoard(w, h, color) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-  function draw(lines) {
-    const H = canvas.height;
-    ctx.fillStyle = '#1f2a2e';
-    ctx.fillRect(0, 0, 1024, H);
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, 1024, 18);
-    ctx.textBaseline = 'top';
-    let y = 44;
-    lines.slice(0, 5).forEach((line, index) => {
-      const size = index === 0 ? 46 : 34;
-      ctx.font = `${index === 0 ? 800 : 500} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.fillStyle = index === 0 ? '#ffffff' : '#cfe0d6';
-      let out = String(line);
-      while (out.length > 4 && ctx.measureText(out).width > 950) out = out.slice(0, -2);
-      if (out !== String(line)) out = out.slice(0, -1) + '…';
-      ctx.fillText(out, 38, y);
-      y += size + 22;
-    });
-    tex.needsUpdate = true;
-  }
-  draw(['Memuat laporan…']);
-  return { mesh, draw };
+  const H = canvas.height;
+  ctx.fillStyle = '#1f2a2e';
+  ctx.fillRect(0, 0, 1024, H);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1024, 18);
+  ctx.textBaseline = 'top';
+  let y = 44;
+  lines.slice(0, 5).forEach((line, index) => {
+    const size = index === 0 ? 46 : 34;
+    ctx.font = `${index === 0 ? 800 : 500} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.fillStyle = index === 0 ? '#ffffff' : '#cfe0d6';
+    let out = String(line);
+    while (out.length > 4 && ctx.measureText(out).width > 950) out = out.slice(0, -2);
+    if (out !== String(line)) out = out.slice(0, -1) + '…';
+    ctx.fillText(out, 38, y);
+    y += size + 22;
+  });
+  tex.needsUpdate = true;
+  return mesh;
 }
 
 // Furnitur statis digabung per material: ratusan balok menjadi puluhan draw call, tampilan sama.
@@ -214,20 +211,17 @@ export function buildOffice(scene, ops) {
   place(inner, F.clock(), -4.5, 2.9, room.minZ + 0.05);
 
   // layar dinding: laporan Sales (dinding kiri) dan laporan Operations (sudut Operations)
-  const boards = new Map();
   {
     const b = amenity.salesBoard;
-    const board = makeBoard(b.w, b.h, DIVISIONS[0].color);
+    const board = makeBoard(b.w, b.h, DIVISIONS[0].color, [OFFICE.name, DIVISIONS[0].name]);
     inner.add(box(0.08, b.h + 0.3, b.w + 0.3, '#2a2f3a', room.minX + 0.04, 1.9, b.z));
-    place(inner, board.mesh, room.minX + 0.1, 1.9, b.z, Math.PI / 2);
-    boards.set('sales', board);
+    place(inner, board, room.minX + 0.1, 1.9, b.z, Math.PI / 2);
   }
   if (ops) {
     const b = amenity.opsBoard;
-    const board = makeBoard(b.w, b.h, ops.color);
+    const board = makeBoard(b.w, b.h, ops.color, [ops.name]);
     inner.add(box(b.w + 0.3, b.h + 0.3, 0.08, '#2a2f3a', b.x, 1.55, room.minZ + 0.04));
-    place(inner, board.mesh, b.x, 1.55, room.minZ + 0.1);
-    boards.set('operations', board);
+    place(inner, board, b.x, 1.55, room.minZ + 0.1);
   }
 
   mergeStatic(inner, new Set(chars.map((c) => c.root)));
@@ -240,7 +234,6 @@ export function buildOffice(scene, ops) {
     bounds: room,
     roomTop: room.wallH,
     pickables: chars.map((c) => c.hit),
-    setBoard(key, lines) { boards.get(key)?.draw(lines); },
     update(dt, t) {
       // Paling banyak dua karakter di luar meja sekaligus; yang lain tetap mengetik di kursinya.
       const away = chars.filter((c) => c.routine !== 'seated').length;

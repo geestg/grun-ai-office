@@ -66,7 +66,7 @@ async function next(reader, ms) {
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onStage, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, report, silentMs = SILENT_MS,
+  onText, onTask, onStage, onPhase, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, report, silentMs = SILENT_MS,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
   const sent = messages.map(({ role, content }) => ({ role, content }));
@@ -111,6 +111,7 @@ export async function streamChat(agentId, messages, {
       try { evt = JSON.parse(raw.slice(5).trim()); } catch { continue; }
       if (evt.task) onTask?.(evt.task);
       if (evt.stage) onStage?.(evt.stage);
+      if (evt.activity) onPhase?.(evt.activity);
       if (evt.report) onReport?.(evt.report);
       if (room && evt.roomReport?.room === room) onRoomReport?.(evt.roomReport);
       if (room && evt.reportEvidence?.room === room && evt.reportEvidence.report?.room === room) {

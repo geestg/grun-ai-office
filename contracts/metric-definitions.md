@@ -49,6 +49,32 @@ Pemberi keputusan: pemilik operasional properti.
 | K2 | Kamar rusak | Belum dikurangkan | Apakah kamar rusak jangka panjang mengurangi kapasitas? | Kurangi bila tidak dijual selama sebulan atau lebih |
 | K3 | Fill-up Target | 80% kamar jual, diukur terhadap room nights yang terjual per hari booking | Apakah 80% berlaku untuk semua properti dan musim? | Tetapkan per properti |
 
+## Pricing & Yielding
+
+Pemberi keputusan: Revenue. Aturan awalnya mengikuti Pricing Cockpit. Belum ada yang tampil dengan data nyata.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| Y1 | Okupansi on the books | Kamar terjual per malam inap dibagi kamar jual. Status sama dengan V10 | Apakah kamar rusak sementara dihitung tidak tersedia? Acuan tidak menghitungnya mulai H-30 | Ikuti K1 dan K2, satu aturan untuk semua rentang |
+| Y2 | Standard pace | Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari semua malam tahun 2025 | Apakah satu tahun acuan cukup, atau dipisah per musim dan hari? | Setuju untuk awal, lalu pisahkan musim ramai |
+| Y3 | Delta dan gap | Delta = okupansi on the books − pace. Gap room nights = jumlah delta × kamar jual. Gap revenue = gap × ADR yang sudah terjual pada pekan yang sama | Apakah ADR pekan itu dasar yang tepat? | Setuju, dan sebut sebagai perkiraan |
+| Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
+| Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
+
+Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
+
+## Repeat Guest
+
+Pemberi keputusan: pemilik data tamu. Aturannya mengikuti acuan “Tamu repeater Grün Uluwatu”, dan hanya agregat yang boleh sampai ke aplikasi.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| T1 | Inap yang dihitung | Reservasi berbayar di Uluwatu yang tamunya sudah datang sejak 1 Januari 2024 | Apakah properti lain dan complimentary ikut? | Mulai dari Uluwatu berbayar |
+| T2 | Tamu teridentifikasi | Email atau sembilan angka terakhir telepon yang sama berarti tamu yang sama. Email relay OTA tidak dipakai | Setuju? | Setuju |
+| T3 | Kunci bersama | Email atau telepon dengan lebih dari tiga nama atau lebih dari 50 tanggal datang dianggap milik agen | Apakah batasnya tepat? | Setuju, lalu periksa contohnya di database |
+| T4 | Satu kunjungan | Inap bersambung atau berjeda paling lama satu hari | Setuju? | Setuju |
+| T5 | Repeat guest | Sedikitnya dua kunjungan. Selalu disebut batas minimum selama ada inap tanpa identitas. Kelompok di bawah lima tamu digabung atau disembunyikan | Apakah batas lima cukup? | Setuju |
+
 ## Live dan per jam
 
 Pemberi keputusan: Revenue. Bagian ini juga menunggu jam booking dari VHP.
@@ -68,6 +94,17 @@ Pemberi keputusan: pemilik data WhatsApp.
 | W2 | Permintaan kamar | Percakapan bertipe `room_reservation`, hasil penandaan otomatis | Apakah ketepatan penandaan sudah cukup? | Periksa contoh sebelum dipakai |
 | W3 | Permintaan terkonfirmasi | Tahap `confirmed`, `booked`, atau `post_stay`, atau status `confirmed` | Apakah semuanya berarti booking terjadi? | Sebut “terkonfirmasi di chat” dan jangan jumlahkan dengan booking VHP |
 | W4 | Tanggal yang dikecualikan | 28 November–5 Desember 2026 tidak dipakai sebagai pembanding, karena penandaan mati | Apakah rentangnya tepat? | Setuju |
+
+## Social Media organik
+
+Pemberi keputusan: Marketing.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| M1 | Tayangan, reach, dan engagement | Definisi platformnya sendiri. Tidak dijumlahkan lintas platform, dan reach harian tidak dijumlahkan menjadi reach periode | Setuju? | Setuju |
+| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
+| M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
+| M4 | Pertumbuhan followers | Followers baru organik. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
 
 ## Google Analytics dan iklan
 

@@ -6,8 +6,7 @@ const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-ra
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // Kamera isometrik (orthographic) untuk satu ruang kantor. Saat dibuka, seluruh ruang dipaskan ke kanvas;
-// geser dan scroll tetap bisa. Ukuran kanvas hanya mengikuti jendela: saat panel dibuka atau ditutup, kamera bergeser halus
-// ke area bebas (setInsets) tanpa mengubah ukuran renderer.
+// geser dan scroll tetap bisa. Ukuran kanvas hanya mengikuti jendela.
 const CAM_DIR = new THREE.Vector3(...DIR);
 const RIGHT = new THREE.Vector3(...SCREEN_RIGHT);
 const UP = new THREE.Vector3(...SCREEN_UP);
@@ -65,8 +64,7 @@ export function createStage(canvas, { ops = null } = {}) {
   const cam = { x: center.x, y: center.y, gx: center.x, gy: center.y, scale: 1, goalScale: 1, fit: 1, ox: 0, oy: 0 }; // (ox, oy): titik tengah area bebas, px kanvas
   let W = 0;
   let H = 0;
-  const inset = { right: 0, bottom: 0 };
-  const free = () => ({ w: Math.max(W - inset.right, 1), h: Math.max(H - inset.bottom, 1) });
+  const free = () => ({ w: Math.max(W, 1), h: Math.max(H, 1) });
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   function fitRoom(instant = false) {
     const { w, h } = free();
@@ -231,12 +229,6 @@ export function createStage(canvas, { ops = null } = {}) {
     get frames() { return frames; },
     pick,
     project,
-    // Bagian kanvas (px) di kanan dan bawah yang tertutup panel atau kolom pesan.
-    setInsets(right, bottom) {
-      if (right === inset.right && bottom === inset.bottom) return;
-      Object.assign(inset, { right, bottom });
-      fitRoom(calm.matches);
-    },
     // Di balik halaman Koordinator kantor tetap berjalan, tetapi tidak digambar.
     setDrawn(on) { drawn = on; },
     reset: () => fitRoom(),

@@ -39,8 +39,13 @@ fn kind(text: &str, words: &[&str]) -> Option<Kind> {
     let says = |phrases: &[&str]| phrases.iter().any(|phrase| text.contains(phrase));
     Some(if says(&["morning board"]) || has(&["briefing"]) {
         Kind::MorningBoard
-    } else if has(&["linkedin"]) {
-        Kind::Linkedin
+    // LinkedIn adalah kanal Social Media, jadi permintaannya menghasilkan laporan Social Media.
+    } else if has(&["linkedin"]) || says(&["social media", "media sosial"]) {
+        Kind::SocialMedia
+    } else if says(&["repeat guest", "tamu berulang", "tamu repeater"]) {
+        Kind::RepeatGuest
+    } else if has(&["pricing", "yielding", "yield"]) {
+        Kind::Pricing
     } else if has(&["b2b", "crm", "pipeline"]) {
         Kind::B2b
     } else if has(&["otb"]) || says(&["on the books"]) {
@@ -215,7 +220,7 @@ impl Request {
             (Some(one), None) => Some(one),
             _ => None,
         };
-        if let Some(property) = property.filter(|_| sales(kind) || matches!(kind, Kind::Prices | Kind::RoomProduction)) {
+        if let Some(property) = property.filter(|_| sales(kind) || matches!(kind, Kind::Prices | Kind::RoomProduction | Kind::Pricing)) {
             out += &format!(" {}", property.label());
         }
         // Periode hanya diteruskan ke laporan dengan dasar tanggal yang sama. Yang tidak jelas ditanyakan.
@@ -242,7 +247,7 @@ impl Request {
             asks.push("Format yang tersedia PDF dan HTML. Mana yang dipakai?".to_owned());
         }
         let Some(kind) = self.kind else {
-            asks.insert(0, "Laporan apa yang dibutuhkan? Yang tersedia: Sales Production, Pick Up, Channels, harga tampil, Prioritas B2B, LinkedIn, atau Morning Board.".into());
+            asks.insert(0, "Laporan apa yang dibutuhkan? Yang tersedia: Sales Production, Pick Up, Channels, harga tampil, Prioritas B2B, Social Media, Pricing & Yielding, atau Morning Board.".into());
             return Err(asks.join(" "));
         };
         let sales = matches!(kind, Kind::SalesProduction | Kind::PickUp | Kind::Channels);
@@ -253,7 +258,7 @@ impl Request {
         }
         const EXAMPLE: &str = "Contohnya kemarin, 7 hari, bulan lalu, atau 1 sampai 7 Desember 2026.";
         let default = match kind {
-            Kind::Linkedin => Some(crate::sources::linkedin_week(now.to_utc())),
+            Kind::SocialMedia => Some(crate::sources::linkedin_week(now.to_utc())),
             Kind::SalesProduction | Kind::PickUp | Kind::Channels | Kind::Prices => None,
             // Malam terakhir yang sudah lewat.
             Kind::RoomProduction => Some(DateRange::day(today - Days::new(1))),
@@ -263,7 +268,7 @@ impl Request {
             Some(Ok(range)) if (range.end - range.start).num_days() >= MAX_DAYS => Err(format!("Satu laporan paling panjang {MAX_DAYS} hari.")),
             Some(Ok(range)) if kind == Kind::Prices && range.start != range.end => Err("Harga tampil memakai satu tanggal inap. Tanggal berapa?".into()),
             Some(Ok(range)) if range.end > today && sales => Err("Periode itu belum berjalan. Pilih tanggal sampai hari ini.".into()),
-            Some(Ok(range)) if range.end >= now.to_utc().date_naive() && kind == Kind::Linkedin => Err("Tayangan LinkedIn tersedia sampai kemarin. Periode mana?".into()),
+            Some(Ok(range)) if range.end >= now.to_utc().date_naive() && kind == Kind::SocialMedia => Err("Data Social Media tersedia sampai kemarin. Periode mana?".into()),
             Some(Ok(range)) => Ok(range),
             Some(Err(message)) => Err(format!("{message} {EXAMPLE}")),
             None => default.ok_or_else(|| if kind == Kind::Prices { "Untuk tanggal inap berapa?".into() } else { format!("Untuk periode apa? {EXAMPLE}") }),
@@ -356,10 +361,12 @@ mod tests {
             assert!(revise(text).is_none(), "{text}");
         }
         // Setiap nama jenis terbaca kembali sebagai jenis yang sama.
-        for kind in [Kind::SalesProduction, Kind::PickUp, Kind::Channels, Kind::Prices, Kind::B2b, Kind::Linkedin, Kind::MorningBoard, Kind::OnTheBooks,
+        for kind in [Kind::SalesProduction, Kind::PickUp, Kind::Channels, Kind::Prices, Kind::B2b, Kind::SocialMedia, Kind::Pricing, Kind::RepeatGuest, Kind::MorningBoard, Kind::OnTheBooks,
             Kind::RoomProduction, Kind::Hours, Kind::GuestHappiness, Kind::Audience, Kind::Ads] {
             assert_eq!(Request::parse(&format!("Buat laporan {}", kind.label()), now()).unwrap().kind, Some(kind));
         }
+        // Revisi laporan LinkedIn yang lama terbit sebagai Social Media.
+        assert_eq!(Request::parse(&format!("Buat laporan {}", Kind::Linkedin.label()), now()).unwrap().kind, Some(Kind::SocialMedia));
     }
 
     #[test]

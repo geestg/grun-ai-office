@@ -44,23 +44,24 @@ test('Ruang simpan penuh melepas percakapan terlama, bukan yang baru disimpan', 
   assert.deepEqual([many.list().length, many.list()[0].title], [30, 'percakapan 34']);
 });
 
-test('Halaman Koordinator: laporan terbaru, hasil terakhir setiap agen, dan agen tanpa hasil', () => {
-  const entry = (id, agent, created_at, scheduled = true) => ({ id, agent, created_at, scheduled });
+test('Halaman Koordinator: laporan terbaru, hasil terakhir setiap fungsi bisnis, dan fungsi tanpa hasil', () => {
+  const entry = (id, agent, kind, created_at, scheduled = true) => ({ id, agent, kind, created_at, scheduled });
   const reports = [
-    entry('7', 'coordinator', '2026-12-30T05:13:00Z'), entry('7.rate-parity', 'rate-parity', '2026-12-30T05:13:00Z'),
-    entry('khusus', 'reporting-desk', '2026-12-30T04:00:00Z', false), entry('6', 'coordinator', '2026-12-30T03:00:00Z'),
-    entry('6.rate-parity', 'rate-parity', '2026-12-30T03:00:00Z'), entry('6.revenue-yield', 'revenue-yield', '2026-12-30T03:00:00Z'),
+    entry('7', 'coordinator', 'morning-board', '2026-12-30T05:13:00Z'), entry('7.rate-parity', 'rate-parity', 'prices', '2026-12-30T05:13:00Z'),
+    entry('khusus', 'reporting-desk', 'sales-production', '2026-12-30T04:00:00Z', false), entry('6', 'coordinator', 'morning-board', '2026-12-30T03:00:00Z'),
+    entry('6.revenue-yield', 'revenue-yield', 'pick-up', '2026-12-30T03:00:00Z'), entry('6.social-media', 'social-media', 'linkedin', '2026-12-30T03:00:00Z'),
   ];
-  const agents = [{ agent: 'revenue-yield', report: '6.revenue-yield' }, { agent: 'rate-parity', report: '7.rate-parity' }, { agent: 'reporting-desk', report: 'khusus' }, { agent: 'meta-ads', report: null, reason: 'Belum dihubungkan.' }];
-  const found = arrange({ reports, agents });
+  const agents = [{ agent: 'google-ads', reason: 'Belum dibaca.' }, { agent: 'meta-ads', reason: 'Belum dihubungkan.' }];
+  const found = arrange({ reports, agents, functions: [{ id: 'repeat-guest', reason: 'Menunggu persetujuan.' }] });
   assert.equal(found.latest.id, '7.rate-parity', 'Morning Board punya tempat sendiri');
-  assert.deepEqual(found.results.map(({ entry: { id }, agents: names }) => [id, ...names]), [['7.rate-parity', 'rate-parity'], ['khusus', 'reporting-desk'], ['6.revenue-yield', 'revenue-yield']]);
-  // Dua agen yang mengerjakan laporan yang sama menjadi satu baris.
-  assert.deepEqual(arrange({ reports, agents: [{ agent: 'reporting-desk', report: 'khusus' }, { agent: 'revenue-yield', report: 'khusus' }] }).results.map(({ agents: names }) => names), [['reporting-desk', 'revenue-yield']]);
-  assert.deepEqual(found.waiting.map(({ agent }) => agent), ['meta-ads']);
-  assert.deepEqual(arrange({ reports: [], agents: [] }), { latest: null, results: [], waiting: [] });
+  // Pick Up dan Sales Production satu fungsi; LinkedIn berada di Social Media.
+  assert.deepEqual(found.results.map(({ fn, entry: { id } }) => [fn.id, id]), [['sales-pick-up', 'khusus'], ['pricing-yielding', '7.rate-parity'], ['social-media', '6.social-media']]);
+  const reasons = Object.fromEntries(found.waiting.map(({ fn, reason }) => [fn.id, reason]));
+  assert.equal(reasons['repeat-guest'], 'Menunggu persetujuan.');
+  assert.match(reasons['paid-media'], /Belum dibaca.*Belum dihubungkan/s);
+  assert.equal(arrange({ reports: [], agents: [] }).latest, null);
   // Bubble kantor hanya untuk hasil sesudah kunjungan terakhir, satu per agen.
-  assert.deepEqual(news(reports, '').map(({ id }) => id), ['7.rate-parity', 'khusus', '6.revenue-yield']);
+  assert.deepEqual(news(reports, '').map(({ id }) => id), ['7.rate-parity', 'khusus', '6.revenue-yield', '6.social-media']);
   assert.deepEqual(news(reports, '2026-12-30T04:00:00Z').map(({ id }) => id), ['7.rate-parity']);
   assert.deepEqual(news(reports, reports[0].created_at), []);
 });
@@ -209,7 +210,7 @@ test('Setiap pilihan formulir laporan dipahami backend tanpa pertanyaan tambahan
     if (choice.start) assert.match(answer.report.period, /^1 Desember 2026 sampai 7 Desember 2026/);
   }
   // Sumbernya kosong di fixture ini, tetapi permintaannya tetap dipahami.
-  for (const choice of [{ kind: 'Harga tampil' }, { kind: 'Harga tampil', period: 'tanggal', start: '2026-12-22' }, { kind: 'LinkedIn' }, { kind: 'Morning Board' }]) {
+  for (const choice of [{ kind: 'Harga tampil' }, { kind: 'Harga tampil', period: 'tanggal', start: '2026-12-22' }, { kind: 'Social Media' }, { kind: 'Morning Board' }]) {
     const text = requestText({ ...base, ...choice });
     const { report, text: reply } = await app.ask(text);
     assert.ok(report || /^Laporan .* belum dapat dibuat\./.test(reply), `${text}: ${reply}`);

@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 
 // Nama karakter tidak tampil permanen. Setiap karakter punya tombol di atas kepalanya yang terlihat saat
-// karakternya diarahkan kursor atau tombolnya mendapat fokus; Enter membuka hasil kerjanya (onSelect).
-// buttons: { [agentId]: HTMLElement } memakai tombol yang sudah ada di halaman (Operations).
-export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
+// karakternya diarahkan kursor atau tombolnya mendapat fokus; Enter membuka hasil kerjanya di Koordinator (onSelect).
+export function createTags(stage, container, { onSelect } = {}) {
   const items = new Map();
   const v = new THREE.Vector3();
 
   for (const c of stage.office.chars) {
-    const own = buttons[c.agent.id];
-    const el = own || document.createElement('button');
-    el.classList.add('tag');
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'tag';
     el.dataset.agent = c.agent.id;
     const dot = document.createElement('span');
     dot.className = 's';
@@ -18,11 +17,8 @@ export function createTags(stage, container, { buttons = {}, onSelect } = {}) {
     name.className = 'n';
     name.textContent = c.agent.name;
     el.replaceChildren(dot, name);
-    if (!own) {
-      el.type = 'button';
-      el.addEventListener('click', () => onSelect(c.agent.id, el));
-      container.append(el);
-    }
+    el.addEventListener('click', () => onSelect(c.agent.id, el));
+    container.append(el);
     items.set(c.agent.id, { c, el, last: '', bubble: null });
   }
 

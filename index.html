@@ -16,7 +16,7 @@
   </header>
   <div id="desk-main" class="desk-main">
    <section id="desk-latest" class="sheet" aria-labelledby="latest-title" data-scope="terbaru"><h2 id="latest-title">Laporan terbaru</h2><div></div></section>
-   <section id="desk-agents" class="sheet list" aria-labelledby="agents-title"><h2 id="agents-title">Hasil agen <span class="count"></span></h2><ul class="rows"></ul></section>
+   <section id="desk-agents" class="sheet list" aria-labelledby="agents-title"><h2 id="agents-title">Hasil per fungsi <span class="count"></span></h2><ul class="rows"></ul></section>
    <section id="desk-past" class="sheet list" aria-labelledby="past-title"><header><h2 id="past-title">Arsip laporan <span class="count"></span></h2><button id="past-open" class="link" type="button" aria-haspopup="dialog" hidden><i data-icon="search"></i>Cari arsip</button></header><ul class="rows"></ul></section>
   </div>
   <section id="board" class="board" aria-labelledby="board-title"><h2 id="board-title">Morning Board</h2><div id="board-report" hidden></div></section>
@@ -38,50 +38,8 @@
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan untuk Koordinator" rows="1" placeholder="Tulis pertanyaan atau revisi…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
  </div></aside>
  <main id="stage"><canvas id="scene" tabindex="-1" aria-label="Kantor virtual GRÜN. Pilih karakter atau buka menu Tim."></canvas><div id="tags"></div>
-  <button id="ops-tag" class="ops-tag" type="button" aria-haspopup="dialog" aria-controls="ops-panel" aria-expanded="false"></button>
   </main>
- <aside id="ops-panel" class="ops-panel side-card" role="dialog" aria-labelledby="ops-title" hidden>
-  <header class="panel-head"><strong id="ops-title" class="who">Briefing Operations</strong><button id="ops-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup briefing"></button></header>
-  <div class="ops-body">
-   <p id="ops-status" role="status"></p>
-   <div class="ops-meta"><time id="ops-date"></time><span id="ops-source" class="fixture" hidden>Fixture sintetis</span></div>
-   <section id="ops-priorities"><h2>Prioritas</h2><p id="ops-none"></p><ol id="ops-priority"></ol><p id="ops-rules"></p></section>
-   <details id="ops-more"><summary><span id="ops-more-label">Rincian</span><i data-icon="chevron-down"></i></summary><div id="ops-details"></div></details>
-  </div>
-  <footer><button id="ops-report" class="ops-note" type="button">Bahas dengan Koordinator</button></footer>
- </aside>
  <div id="banner" hidden role="status"></div>
- <div id="briefing-bubble" class="briefing-bubble" hidden><div id="briefing-card" class="briefing-card">
-  <button id="briefing-open" type="button"><small id="briefing-label"></small><span id="briefing-text" role="status"></span><b>Buka laporan</b></button>
-  <button id="briefing-close" class="icon-btn" type="button" data-icon="close" aria-label="Tutup bubble briefing"></button>
- </div></div>
- <aside id="panel" tabindex="-1" aria-labelledby="who-name" aria-hidden="true" inert hidden>
-  <div class="panel-head"><strong id="who-name" class="who"></strong><button id="btn-close" class="icon-btn" type="button" data-icon="close" title="Tutup laporan" aria-label="Tutup laporan"></button></div>
-  <section id="linkedin" class="linkedin" aria-label="Laporan LinkedIn" hidden>
-    <label>Akun<select id="linkedin-account"></select></label>
-    <p id="linkedin-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
-    <p id="linkedin-status" role="status"></p><button id="linkedin-retry" class="retry" type="button" hidden>Coba lagi</button>
-    <div id="linkedin-report" class="report" hidden>
-      <div class="ops-meta"><span id="linkedin-period"></span><span id="linkedin-fixture" class="fixture">Fixture sintetis</span></div>
-      <table>
-        <thead><tr><th scope="col">Tanggal</th><th scope="col">Tayangan organik</th></tr></thead>
-        <tbody id="linkedin-days"></tbody>
-        <tfoot><tr><th scope="row">Total</th><td id="linkedin-total"></td></tr></tfoot>
-      </table>
-      <dl id="linkedin-about"></dl>
-    </div>
-  </section>
-  <section id="sales" class="linkedin sales" aria-label="Laporan Sales Production" hidden>
-    <form id="sales-form">
-      <label>Properti<select id="sales-property" name="property"><option>Uluwatu</option><option>Canggu</option><option>Ubud</option></select></label>
-      <label>Tanggal booking (WITA)<select id="sales-period" name="period"><option value="22 Desember 2026">22 Desember 2026</option><option value="hari ini">Hari ini</option><option value="kemarin">Kemarin</option><option value="7 hari">7 hari</option><option value="minggu lalu">Minggu lalu</option><option value="bulan lalu">Bulan lalu</option><option value="30 hari">30 hari</option></select></label>
-    </form>
-    <p id="sales-version" class="version" hidden><span></span><button type="button">Tampilkan data terbaru</button></p>
-    <p id="sales-status" role="status"></p><button id="sales-retry" class="retry" type="button" hidden>Coba lagi</button>
-    <div id="sales-report" class="report" hidden></div>
-    <button id="sales-ask" class="retry" type="button">Tanya Koordinator</button>
-  </section>
- </aside>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">
   <h2><label for="gate-input">PIN kantor</label></h2>
   <p id="gate-hint">Masukkan 4 angka.</p>

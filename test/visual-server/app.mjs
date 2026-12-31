@@ -279,7 +279,7 @@ export function createBackend(o) {
     }
     // Laporan pilot LinkedIn sintetis dengan struktur HTML backend Rust (backend/src/linkedin_report.rs).
     if ((m = /^\/api\/pilot\/linkedin\/(grun-resorts|stilt-studios)$/.exec(pathname)) && get) {
-      if (req.headers['sec-fetch-mode'] === 'navigate') return void res.writeHead(307, { location: `/#social-media/linkedin/${m[1]}` }).end();
+      if (req.headers['sec-fetch-mode'] === 'navigate') return void res.writeHead(307, { location: `/#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=${m[1]}` }).end();
       const [name, id, days] = m[1] === 'grun-resorts' ? ['GRÜN Resorts', '89683553', [100, 120, 80]] : ['Stilt Studios', '14539215', [40, 0, 60]];
       const rows = days.map((n, i) => `<tr><th scope="row">2026-12-0${i + 1}</th><td>${n}</td></tr>`).join('');
       res.writeHead(200, { 'content-type': TYPES['.html'] });

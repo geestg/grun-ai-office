@@ -1,6 +1,6 @@
 import { reorder } from './motion.js';
 
-// Penyaji grafik untuk laporan, kartu, Morning Board, dan Sales Production. Urutan, teks angka, sumbu, titik acuan, dan
+// Penyaji grafik untuk laporan, kartu, analisis fungsi bisnis, dan Morning Board. Urutan, teks angka, sumbu, titik acuan, dan
 // pencilan datang dari ChartSpec di backend (contracts/visualization.md); di sini hanya posisi dan interaksinya.
 const MANY = 16; // di atas ini titik garis hanya digambar pada nilai yang penting
 const GAP = 'belum tersedia';
@@ -12,7 +12,8 @@ function el(tag, props = {}, ...children) {
 }
 const pct = (value) => `${Math.round(value * 1e4) / 1e4}%`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const date = (text, options) => (ISO.test(text) ? new Date(`${text}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', ...options }) : text);
+const MONTH = /^\d{4}-\d{2}$/;
+const date = (text, options) => (MONTH.test(text) ? new Date(`${text}-01T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', month: options.month, year: 'numeric' }) : ISO.test(text) ? new Date(`${text}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', ...options }) : text);
 const long = (text) => date(text, { day: 'numeric', month: 'long', year: 'numeric' });
 const short = (text) => date(text, { day: 'numeric', month: 'short' });
 
@@ -72,6 +73,9 @@ function bars(spec, measure, { limit, mark, kept }) {
     });
     const target = node.querySelector('s');
     if (target) { target.hidden = series[1].values[row] === null; target.style.left = at(series[1].values[row] ?? 0); }
+    // Nilai capaian ditulis di luar garis targetnya.
+    const ahead = target ? series[1].values[row] - (series[0].values[row] ?? 0) : 0;
+    if (ahead > 0 && ahead / span < 0.35) node.querySelector('em').style.left = at(series[1].values[row]);
     return node;
   });
   const zero = at(0);
@@ -81,7 +85,7 @@ function bars(spec, measure, { limit, mark, kept }) {
 function line(spec, measure, { mark, mini }) {
   const { series, ticks, peak, outliers } = spec.measures[measure];
   const count = spec.labels.length;
-  const top = mini ? Math.max(...series.flatMap(({ values }) => values.map((value) => value ?? 0)), 1) : ticks.at(-1).value;
+  const top = mini && !spec.shared ? Math.max(...series.flatMap(({ values }) => values.map((value) => value ?? 0)), 1) : ticks.at(-1).value;
   const x = (at) => ((at + 0.5) / count) * 100;
   const y = (value) => (1 - value / top) * 100;
   const partial = new Set(spec.partial);
@@ -116,7 +120,7 @@ function line(spec, measure, { mark, mini }) {
     node.style.top = pct(y(baseline.value));
     guides.push(node);
   }
-  const every = Math.ceil(count / 8);
+  const every = Math.ceil(count / (spec.shared ? 3 : 8));
   const nodes = spec.labels.map((label, at) => {
     const node = mark(at, !mini && el('small', { textContent: (count - 1 - at) % every ? '' : short(label) }));
     if (empty[at]) node.classList.add('empty');
@@ -129,10 +133,10 @@ function line(spec, measure, { mark, mini }) {
 function heatmap(spec, measure, { mark }) {
   const { shown } = spec.measures[measure].series[0];
   const { rows, columns, cells, levels } = spec.grid;
-  const short = (name) => name.replace(/^GRÜN /, '');
-  return { style: { '--cols': columns.length }, nodes: [el('span'), ...columns.map((name) => el('small', { textContent: short(name), title: name })),
-    ...rows.flatMap((name, r) => [el('span', { textContent: name, title: name }), ...cells[r].map((row) => {
-      if (row === null || shown[row] === null) return el('div', { className: 'cell none', textContent: '—', title: `${name}: tidak tercatat` });
+  const place = (name) => name.replace(/^GRÜN /, '');
+  return { style: { '--cols': columns.length, '--cell': rows.length > 12 ? '22px' : '32px' }, nodes: [el('span'), ...columns.map((name) => el('small', { textContent: place(name), title: name })),
+    ...rows.flatMap((name, r) => [el('span', { textContent: short(name), title: long(name) }), ...cells[r].map((row) => {
+      if (row === null || shown[row] === null) return el('div', { className: 'cell none', textContent: '—', title: `${long(name)}: tidak tercatat` });
       const node = mark(row, shown[row]);
       node.classList.add('cell');
       node.dataset.level = levels[row];
@@ -174,7 +178,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     for (const [name, value] of Object.entries(drawn.style)) plot.style.setProperty(name, value);
     if (kept) reorder(plot, drawn.nodes); else plot.replaceChildren(...drawn.nodes);
     for (const [row, node] of marks) if (!node.isConnected && !drawn.nodes.includes(node)) marks.delete(row);
-    if (form === 'diverging' && !mini) plot.dataset.baseline = spec.baseline.label; else delete plot.dataset.baseline;
+    if (form === 'diverging' && !mini) plot.dataset.baseline = `${spec.baseline.label} = 0${spec.measures[measure].unit === 'change' ? '%' : ''}`; else delete plot.dataset.baseline;
     const { series } = spec.measures[measure];
     if (mini) { plot.role = 'img'; plot.ariaLabel = `${spec.title}. ${[...marks.keys()].map((row) => spoken(reading(spec, measure, row))).join(' ')}`; }
     else {

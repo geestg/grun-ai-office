@@ -5,15 +5,14 @@ import { icon } from './icons.js';
 import { meaningful, statusLabel } from './reports.js';
 import { glow, tick } from './motion.js';
 
-// Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble, papan 3D, dan
-// Morning Board di Ringkasan hanya menampilkan versi itu.
+// Briefing harian Koordinator. Backend menyimpan satu versi per tanggal WITA; bubble di Kantor
+// dan Morning Board hanya menampilkan versi itu.
 export const BRIEFING_AGENT = 'coordinator';
 
 const KEY_SEEN = 'grun-ai-office.briefing.v1';
 const POLL_MS = 5 * 60_000; // versi baru dari pemuatan VHP berikutnya, tanpa membaca ulang sumber
-const BUBBLE_MS = 12_000; // bubble hanya sementara; isinya tetap ada di dashboard dan notifikasi
-// Panel yang sudah ada untuk tiap temuan. Temuan tanpa panel cukup dengan rinciannya.
-const LINKS = { penjualan: 'Buka Sales Production', yielding: 'Buka hasil Paritas Tarif', sosial: 'Buka LinkedIn', tamu: 'Buka Operations' };
+// Fungsi bisnis yang memuat rincian tiap temuan.
+const LINKS = { penjualan: 'Buka Sales & Pick Up', langsung: 'Buka Sales & Pick Up', b2b: 'Buka B2B & Mail', yielding: 'Buka Pricing & Yielding', sosial: 'Buka Social Media', tamu: 'Buka Operations' };
 const $ = (id) => document.getElementById(id);
 const store = {
   get() { try { return localStorage.getItem(KEY_SEEN) || ''; } catch { return ''; } },
@@ -34,46 +33,6 @@ async function request(path, options = {}) {
   if (response.ok) return response.json();
   const body = await response.json().catch(() => ({}));
   throw Object.assign(new Error(body.error || 'Briefing tidak dapat dimuat.'), { code: response.status });
-}
-
-// Balon ucapan yang mengikuti posisi karakter Koordinator di kanvas.
-function createBubble({ onOpen }) {
-  const root = $('briefing-bubble');
-  const text = $('briefing-text');
-  let frame = 0;
-  function place() {
-    const tag = document.querySelector(`.tag[data-agent="${BRIEFING_AGENT}"].on`)?.getBoundingClientRect();
-    const width = root.offsetWidth;
-    const anchor = tag ? tag.left + tag.width / 2 : innerWidth / 2;
-    const left = Math.min(Math.max(anchor - width * 0.3, 10), innerWidth - width - 10);
-    const floor = $('topbar').getBoundingClientRect().bottom + 8;
-    const above = tag ? tag.bottom - root.offsetHeight - 10 : 0;
-    const top = Math.max(above, floor);
-    root.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
-    root.style.setProperty('--tail', `${Math.min(Math.max(anchor - left, 22), width - 22).toFixed(1)}px`);
-    root.classList.toggle('floating', above < floor); // tanpa ruang di atas karakter, ekornya tidak menunjuk siapa pun
-    frame = requestAnimationFrame(place);
-  }
-  function hide() {
-    cancelAnimationFrame(frame);
-    root.hidden = true;
-  }
-  $('briefing-open').addEventListener('click', onOpen);
-  $('briefing-close').addEventListener('click', hide);
-  return {
-    hide,
-    get shown() { return !root.hidden; },
-    // Selesai saat animasi masuknya selesai; dengan gerak dikurangi, langsung.
-    async show(briefing) {
-      cancelAnimationFrame(frame);
-      root.dataset.id = briefing.id;
-      text.textContent = briefing.headline;
-      $('briefing-label').textContent = `Briefing ${briefing.synthetic ? 'simulasi ' : ''}${shortDate(briefing.date)}`;
-      root.hidden = false;
-      place();
-      await Promise.allSettled($('briefing-card').getAnimations().map((animation) => animation.finished));
-    },
-  };
 }
 
 // Angka utama yang boleh bergerak ke nilai barunya: temuan, properti, periode, dasar tanggal, dan satuannya sama.
@@ -264,21 +223,16 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
   };
 }
 
-// Mengantar briefing: ambil sekali, isi dashboard, dan tampilkan bubble Koordinator sekali per versi.
-export function createBriefing({ isReady, isReading, openBoard, onBoard, onPreparing, onTrouble, onNeedCode }) {
-  const bubble = createBubble({ onOpen: () => { bubble.hide(); openBoard(); } });
+// Mengantar briefing: ambil sekali, isi halaman Koordinator, dan kabarkan setiap versi baru sekali.
+export function createBriefing({ isReady, onBoard, onIssue, onPreparing, onTrouble, onNeedCode }) {
   let latest = null;
   let loadedAt = 0;
   let pending = null;
-  let timer = 0;
 
-  async function deliver(briefing) {
+  function deliver(briefing) {
     if (store.get() === briefing.id) return;
     store.set(briefing.id);
-    if (isReading()) return; // dashboard yang terbuka sudah menampilkannya
-    clearTimeout(timer);
-    await bubble.show(briefing);
-    timer = setTimeout(bubble.hide, BUBBLE_MS);
+    onIssue(briefing);
   }
 
   // Versi yang sudah ada dipakai terus, kecuali harinya berganti atau ada sumber yang gagal dibaca.
@@ -326,10 +280,7 @@ export function createBriefing({ isReady, isReading, openBoard, onBoard, onPrepa
     }
   }
   // Setelah kantor dikunci, isi briefing tidak tertinggal di layar.
-  function reset() {
-    latest = null;
-    bubble.hide();
-  }
+  function reset() { latest = null; }
   // Server hanya membaca sumber lagi bila harinya berganti atau pembacaan sebelumnya gagal.
   const check = () => {
     if (!latest || document.hidden || !isReady()) return;
@@ -339,5 +290,5 @@ export function createBriefing({ isReady, isReading, openBoard, onBoard, onPrepa
   };
   document.addEventListener('visibilitychange', check);
   setInterval(check, 60_000);
-  return { start, load, reset, hideBubble: bubble.hide, get latest() { return latest; } };
+  return { start, load, reset, get latest() { return latest; } };
 }

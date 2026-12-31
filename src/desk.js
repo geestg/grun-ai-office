@@ -1,18 +1,19 @@
 import { agentById } from '../shared/roster.js';
 import { chart } from './chart.js';
-import { body, briefLabel, briefs, coverageLabel, downloads, el, meaningful, office, report } from './reports.js';
-import { archiveView, kindName, kindsOf, versionsView } from './archive.js';
+import { body, briefLabel, briefs, clock, coverageLabel, downloads, el, facts, figures, meaningful, moment, office, report, shared } from './reports.js';
+import { archiveView, functionsOf, versionsView } from './archive.js';
+import { AGENT_VIEW, ARCHIVE_VIEW, FUNCTION_VIEW, FUNCTIONS, functionById, functionOfAgent, functionOfKind, pageHash, presetOf, REPORT_VIEW } from './functions.js';
+import { functionView } from './modules.js';
 import { createReader } from './reader.js';
 import { icon } from './icons.js';
 import { appear, createScroller, fade, glow, growCharts, measure, stagger, tick } from './motion.js';
 
-// Halaman Koordinator, satu layar: Morning Board, laporan terbaru, hasil agen, dan arsip. Rinciannya dibuka di panel
-// baca yang tumbuh dari kartunya, jadi halaman ini tidak memanjang. Semua berasal dari versi tersimpan; hasil baru
-// dari jadwal atau tugas agen muncul sendiri tanpa memindahkan posisi, fokus, atau rincian yang sedang terbuka.
-export const PAGE = 'ruang-koordinator';
-export const REPORT_VIEW = 'laporan';
-export const AGENT_VIEW = 'agen';
-export const ARCHIVE_VIEW = 'arsip';
+export { clock };
+
+// Halaman Koordinator, satu layar: Morning Board, laporan terbaru, hasil setiap fungsi bisnis, dan arsip. Rinciannya
+// dibuka di panel baca yang tumbuh dari kartunya, jadi halaman ini tidak memanjang dan tidak ada halaman per agen.
+// Semua berasal dari versi tersimpan; hasil baru dari jadwal atau tugas agen muncul sendiri tanpa memindahkan posisi,
+// fokus, atau rincian yang sedang terbuka.
 export const COORDINATOR = 'coordinator';
 const POLL_MS = 60_000;
 const LIMIT_MS = 20_000; // satu pemeriksaan yang macet tidak menahan pemeriksaan berikutnya
@@ -21,32 +22,21 @@ const FINDINGS = 3;
 const CHARTS = 4; // pilihan grafik di kartu; sisanya di panel
 const WARM_MS = 900; // sesudah kedatangannya selesai
 const KEY_SEEN = 'grun-ai-office.results.v1';
-export const TOPIC_AGENT = { penjualan: 'revenue-yield', inap: 'revenue-yield', b2b: 'revenue-yield', yielding: 'rate-parity', sosial: 'social-media', tamu: 'reporting-desk', langsung: 'revenue-yield' };
 const TICKING = ['Booking', 'Room nights', 'Revenue booked', 'ADR'];
-const TASKS = { TASK_STATE_COMPLETED: 'selesai', TASK_STATE_FAILED: 'belum berhasil', TASK_STATE_CANCELED: 'dibatalkan', TASK_STATE_INPUT_REQUIRED: 'menunggu keterangan', TASK_STATE_WORKING: 'sedang dikerjakan', TASK_STATE_SUBMITTED: 'masuk antrean' };
 const $ = (id) => document.getElementById(id);
 
 const WITA = { timeZone: 'Asia/Makassar' };
-export const clock = (iso) => new Date(iso).toLocaleTimeString('id-ID', { ...WITA, hour: '2-digit', minute: '2-digit' });
 const dayOf = (iso) => new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'long', year: 'numeric' });
-const sameDay = (a, b) => dayOf(a) === dayOf(b);
-export const moment = (iso, now = new Date()) => `${sameDay(iso, now) ? 'hari ini' : new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short' })} ${clock(iso)} WITA`;
-const nameOf = (id) => agentById(id)?.name || id;
 
-// Laporan terbaru, hasil terakhir setiap agen, dan agen yang belum punya hasil. Dua agen yang mengerjakan
-// laporan yang sama menjadi satu baris.
-export function arrange({ reports, agents }) {
-  const byId = new Map(reports.map((entry) => [entry.id, entry]));
-  const results = new Map();
-  for (const { agent, report: id } of agents) {
-    if (!byId.has(id)) continue;
-    if (!results.has(id)) results.set(id, { entry: byId.get(id), agents: [] });
-    results.get(id).agents.push(agent);
-  }
+// Laporan terbaru, hasil terakhir setiap fungsi bisnis menurut urutan tetapnya, dan fungsi yang belum punya hasil.
+export function arrange({ reports, agents, functions = [] }) {
+  const all = FUNCTIONS.map((fn) => ({ fn, entry: reports.find(({ kind }) => fn.kinds.includes(kind)) }));
+  const reasonOf = ({ id, agents: names }) => functions.find((item) => item.id === id)?.reason
+    || agents.filter(({ agent, reason }) => reason && names.includes(agent)).map(({ agent, reason }) => `${agentById(agent)?.name || agent}: ${reason}`).join(' ') || 'Belum ada hasil tersimpan.';
   return {
     latest: reports.find((entry) => entry.agent !== COORDINATOR) || null, // Morning Board punya tempat sendiri
-    results: [...results.values()].sort((a, b) => b.entry.created_at.localeCompare(a.entry.created_at)),
-    waiting: agents.filter((agent) => !agent.report),
+    results: all.filter(({ entry }) => entry),
+    waiting: all.filter(({ entry }) => !entry).map(({ fn }) => ({ fn, reason: reasonOf(fn) })),
   };
 }
 
@@ -74,16 +64,15 @@ function place(parent, nodes) {
   for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
   nodes.forEach((node, at) => { if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] || null); });
 }
-const shared = (node, name) => { node.dataset.share = name; return node; };
 
-export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLoad, viewsOf }) {
+export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLoad }) {
   const root = $('workspace');
   const main = $('desk-main');
   const board = $('board');
   const fresh = $('desk-fresh');
   const latestCard = $('desk-latest');
   const latestHolder = latestCard.lastElementChild;
-  const agentList = $('desk-agents').querySelector('.rows');
+  const functionList = $('desk-agents').querySelector('.rows');
   const kindList = $('desk-past').querySelector('.rows');
   const scroller = createScroller(root, root.firstElementChild);
   const tall = matchMedia('(min-width: 1200px) and (min-height: 880px)'); // cukup tempat untuk lebih banyak baris grafik
@@ -127,20 +116,6 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   const reveal = (node) => scroller.glide(Math.max(root.scrollTop + node.getBoundingClientRect().top - 88, 0));
 
   // ---------- isi laporan ----------
-  const facts = (entry, agents) => {
-    const scheduled = entry.scheduled && clock(entry.checked_at) !== clock(entry.created_at);
-    return el('dl', { className: 'facts' }, ...[
-      ['Periode', entry.period || 'belum tersedia'],
-      scheduled ? ['Terakhir diperiksa', `${moment(entry.checked_at)}, terbit ${clock(entry.created_at)}`] : ['Terakhir diperiksa', moment(entry.created_at)],
-      agents && ['Dikerjakan', agents.map(nameOf).join(' dan ')],
-      ['Sumber', entry.source || 'belum tersedia'],
-    ].filter(Boolean).map(([term, detail]) => el('div', {}, el('dt', { textContent: term }), el('dd', { textContent: detail, title: detail }))));
-  };
-  const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { className: `kpis${[[14, ' long'], [11, ' mid']].find(([size]) => entry.kpis.some(({ value }) => value?.length > size))?.[1] || ''}` }, ...entry.kpis.map(({ label, value }) => {
-    const detail = el('dd', { textContent: value ?? 'belum tersedia' });
-    if (from.has(label)) queueMicrotask(() => tick(detail, from.get(label), value));
-    return el('div', {}, el('dt', { textContent: label }), detail);
-  })), 'angka');
   function askAbout(entry) {
     const ask = el('button', { type: 'button', className: 'retry', textContent: 'Tanya atau revisi' });
     ask.dataset.focus = 'tanya';
@@ -149,12 +124,12 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   }
 
   // ---------- tampilan di panel baca ----------
-  function reportView(entry, agents = [entry.agent], pick) {
+  function reportView(entry, pick) {
+    const fn = functionOfKind(entry.kind);
     return { key: `laporan:${entry.id}`, name: 'Laporan', address: [REPORT_VIEW, entry.id], draw() {
       onSeen(`laporan:${entry.id}`);
-      const links = agents.flatMap(viewsOf).map(({ label: textContent, hash }) => el('a', { className: 'link', href: hash, textContent }));
-      return { title: entry.title, meta: [shared(coverageLabel(entry), 'status'), facts(entry, agents)],
-        actions: [...downloads(entry, onNeedCode), askAbout(entry), ...links], content: [figures(entry)], later: contentOf(entry.id, pick) };
+      return { title: entry.title, meta: [shared(coverageLabel(entry), 'status'), facts(entry, fn?.name)],
+        actions: [...downloads(entry, onNeedCode), askAbout(entry), fn && el('a', { className: 'link', href: pageHash(FUNCTION_VIEW, fn.id), textContent: `Buka ${fn.name}` })], content: [figures(entry)], later: contentOf(entry.id, pick) };
     } };
   }
   async function contentOf(id, pick) {
@@ -167,26 +142,33 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
       return [el('p', { className: 'note', textContent: error.message }), again];
     }
   }
+  // Analisis satu fungsi bisnis dengan filternya sendiri, di panel yang sama untuk semua fungsi.
+  let analysis = null;
+  const createFunction = (fn, query) => {
+    analysis = functionView({ fn, query, reader, onNeedCode, onAddress, ask: askAbout, entries, onReport: pushReport,
+      onArchive: () => reader.push(archive(`fungsi:${fn.id}`)) });
+    return analysis;
+  };
+  function openFunction(fn, query = '', silent = false) {
+    if (reader.shown && reader.key === `fungsi:${fn.id}`) { analysis.select(query); return; }
+    reader.open(createFunction(fn, query), { from: () => rows.get(fn.id)?.button || idleRow.firstChild, silent });
+  }
   function idleView() {
-    return { key: 'agen', name: 'Agen', address: [AGENT_VIEW], draw: () => ({ title: 'Agen tanpa hasil', meta: [el('p', { className: 'note', textContent: 'Alasannya berasal dari status sumber dan tugas setiap agen.' })],
-      content: [el('dl', { className: 'idle' }, ...arrange(feed).waiting.map((state) => {
-        const name = el('dt', { tabIndex: -1, textContent: nameOf(state.agent) });
-        name.dataset.agentRow = state.agent;
-        const links = viewsOf(state.agent).map(({ label, hash }) => el('a', { className: 'link', href: hash, textContent: label }));
-        return el('div', {}, name, el('dd', {}, [state.reason, state.task && `Tugas terakhir ${TASKS[state.task.state] || 'tercatat'}, ${moment(state.task.at)}.`].filter(Boolean).join(' ') || 'Keterangan belum tersedia.', ...links));
+    return { key: 'agen', name: 'Fungsi', address: [AGENT_VIEW], draw: () => ({ title: 'Fungsi yang menunggu data', meta: [el('p', { className: 'note', textContent: 'Alasannya berasal dari status sumber dan izin yang tercatat di backend.' })],
+      content: [el('dl', { className: 'idle' }, ...arrange(feed).waiting.map(({ fn, reason }) => {
+        const open = el('button', { type: 'button', className: 'link', textContent: `Buka ${fn.name}` });
+        open.dataset.focus = fn.id;
+        open.addEventListener('click', () => reader.push(createFunction(fn, '')));
+        return el('div', {}, el('dt', { textContent: fn.name }), el('dd', {}, el('p', { textContent: reason }), open));
       }))] }) };
   }
   const entries = () => feed?.reports || [];
   const fromArchive = () => $('desk-past');
-  const agentsOf = (entry) => arrange(feed).results.find((found) => found.entry.id === entry.id)?.agents;
-  const pushReport = (entry) => reader.push(reportView(entry, agentsOf(entry)));
+  const pushReport = (entry) => reader.push(reportView(entry));
   const archive = (kind = '') => ({ ...archiveView({ entries, kind, onReport: pushReport,
     onGroup: (group) => reader.push({ ...versionsView({ entries, group, onReport: pushReport }), address: [ARCHIVE_VIEW] }) }), address: [ARCHIVE_VIEW] });
 
-  const openLatest = (silent = false, pick) => { if (latest) reader.open(reportView(latest, agentsOf(latest), pick), { from: () => latestCard, silent }); };
-  const rowNode = (id) => agentRows.get(id)?.button;
-  const openResult = (entry, agents, silent = false) => reader.open(reportView(entry, agents), { from: () => rowNode(entry.id) || latestCard, silent });
-
+  const openLatest = (silent = false, pick) => { if (latest) reader.open(reportView(latest, pick), { from: () => latestCard, silent }); };
   // ---------- laporan terbaru ----------
   function drawLatest(entry) {
     const from = moves(latest, entry);
@@ -258,61 +240,59 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   // Kartunya sendiri adalah tombol yang besar; tombol di dalamnya tetap bekerja sendiri.
   latestCard.addEventListener('click', (e) => { if (!e.target.closest('button, a') && !getSelection().toString()) openLatest(); });
 
-  // ---------- hasil agen ----------
-  const agentRows = new Map();
+  // ---------- hasil per fungsi ----------
+  const rows = new Map();
   let drawn = false;
-  function createRow(entry, agents, brief) {
-    const button = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, shared(el('span', { className: 'row-title', textContent: entry.title }), 'judul'), el('span', { className: 'finding', textContent: brief, title: brief })), el('span', { className: 'row-side' }, briefLabel(entry)));
+  function createRow(fn) {
+    const button = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, shared(el('span', { className: 'row-title', textContent: fn.name }), 'judul'), el('span', { className: 'finding' })), el('span', { className: 'row-side' }));
     button.insertAdjacentHTML('beforeend', icon('arrow-right'));
     button.dataset.focus = 'baris';
     button.setAttribute('aria-haspopup', 'dialog');
-    button.addEventListener('click', () => openResult(entry, agents));
+    button.addEventListener('click', () => openFunction(fn));
     const item = el('li', { className: 'item' }, button);
-    item.dataset.report = entry.id;
-    item.dataset.scope = `agen:${entry.id}`;
-    return { item, button, agents: agents.join() };
+    item.dataset.function = fn.id;
+    item.dataset.scope = `fungsi:${fn.id}`;
+    return { item, button };
   }
   const idleRow = el('li', { className: 'item' }, el('button', { type: 'button', className: 'row quiet', innerHTML: icon('arrow-right') }));
   idleRow.firstChild.prepend(shared(el('span', { className: 'row-text' }), 'judul'));
   idleRow.firstChild.addEventListener('click', () => reader.open(idleView(), { from: () => idleRow.firstChild }));
-  function drawAgents() {
+  function drawFunctions() {
     const { results, waiting } = arrange(feed);
     const visible = drawn && root.clientHeight > 0;
     $('desk-agents').querySelector('.count').textContent = results.length;
     const lines = briefs(results.map(({ entry }) => entry));
     const added = [];
-    const items = results.map(({ entry, agents }) => {
+    const renewed = [];
+    const items = results.map(({ fn, entry }) => {
       const brief = lines.get(entry.id);
-      const known = agentRows.get(entry.id);
-      if (known?.agents === agents.join()) {
-        const line = known.button.querySelector('.finding');
-        if (line.textContent !== brief) line.textContent = line.title = brief;
-        return known.item;
+      if (!rows.has(fn.id)) { rows.set(fn.id, createRow(fn)); added.push(rows.get(fn.id).item); }
+      const { item, button } = rows.get(fn.id);
+      if (item.dataset.report !== entry.id) {
+        if (item.dataset.report) renewed.push(item);
+        item.dataset.report = entry.id;
+        button.querySelector('.row-side').replaceChildren(briefLabel(entry));
       }
-      const made = createRow(entry, agents, brief);
-      agentRows.set(entry.id, made);
-      added.push(made.item);
-      return made.item;
+      const line = button.querySelector('.finding');
+      if (line.textContent !== brief) line.textContent = line.title = brief;
+      return item;
     });
-    idleRow.querySelector('.row-text').textContent = `${waiting.length} agen belum punya hasil`;
-    place(agentList, waiting.length ? [...items, idleRow] : items);
-    const kept = new Set(results.map(({ entry }) => entry.id));
-    for (const id of agentRows.keys()) if (!kept.has(id)) agentRows.delete(id);
-    if (visible) for (const item of added) { appear(item); glow(item); }
+    idleRow.querySelector('.row-text').textContent = `${waiting.length} fungsi menunggu data`;
+    place(functionList, waiting.length ? [...items, idleRow] : items);
+    if (visible) { for (const item of added) appear(item); for (const item of [...added, ...renewed]) glow(item); }
   }
 
-  // ---------- arsip: satu baris per jenis, selebihnya di panel ----------
+  // ---------- arsip: satu baris per fungsi, selebihnya di panel ----------
   const kindRows = new Map();
   function drawPast() {
     $('desk-past').querySelector('.count').textContent = feed.reports.length;
-    const kinds = kindsOf(feed.reports);
-    place(kindList, kinds.slice(0, KINDS_SHOWN).map(({ kind, properties, total }) => {
+    place(kindList, functionsOf(feed.reports).slice(0, KINDS_SHOWN).map(({ id: kind, name, properties, total }) => {
       if (!kindRows.has(kind)) {
-        const made = el('button', { type: 'button', className: 'row slim' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: kindName(kind) }), el('span', { className: 'finding' })), el('span', { className: 'versions' }, el('b'), ' versi'));
+        const made = el('button', { type: 'button', className: 'row slim' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: name }), el('span', { className: 'finding' })), el('span', { className: 'versions' }, el('b'), ' versi'));
         made.insertAdjacentHTML('beforeend', icon('arrow-right'));
         made.dataset.focus = kind;
         made.setAttribute('aria-haspopup', 'dialog');
-        made.addEventListener('click', () => reader.open(archive(kind), { from: () => kindRows.get(kind)?.firstChild }));
+        made.addEventListener('click', () => reader.open(archive(functionById(kind) ? `fungsi:${kind}` : kind), { from: () => kindRows.get(kind)?.firstChild }));
         const item = el('li', { className: 'item' }, made);
         item.dataset.scope = `arsip:${kind}`;
         kindRows.set(kind, item);
@@ -348,26 +328,25 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
 
   // ---------- alamat ----------
   // Tautan dari notifikasi, percakapan, kantor, atau alamat lama membuka tampilannya di panel.
-  function visit(view, id) {
-    const { results } = arrange(feed);
-    if (view === AGENT_VIEW) {
-      const found = id && results.find(({ agents }) => agents.includes(id));
-      if (found) { openResult(found.entry, found.agents, true); return; }
-      if (id) {
-        reader.open(idleView(), { from: () => idleRow.firstChild, silent: true });
-        reader.root.querySelector(`[data-agent-row="${id}"]`)?.focus({ preventScroll: true });
-        return;
-      }
+  function visit(view, id, query) {
+    if (view === FUNCTION_VIEW) { openFunction(functionById(id), query, true); return; }
+    if (view === AGENT_VIEW && id) {
+      const fn = functionOfAgent(id);
+      if (fn) { openFunction(fn, presetOf(id), true); return; }
+      // Reporting Desk menerbitkan laporan yang diminta; hasilnya laporan khusus terakhir, atau arsipnya.
+      const published = feed.reports.find(({ scheduled }) => scheduled === false);
+      if (published) reader.open(reportView(published), { from: fromArchive, silent: true });
+      else reader.open(archive(), { from: fromArchive, silent: true });
+    } else if (view === AGENT_VIEW) {
       reader.close({ silent: true });
       reveal($('desk-agents'));
       glow($('desk-agents'));
     } else if (view === ARCHIVE_VIEW) reader.open(archive(), { from: fromArchive, silent: true });
     else if (view === REPORT_VIEW) {
       const entry = feed.reports.find((item) => item.id === id);
-      const result = results.find((found) => found.entry.id === id);
+      const result = arrange(feed).results.find((found) => found.entry.id === id);
       if (id === latest?.id) openLatest(true);
-      else if (result) openResult(result.entry, result.agents, true);
-      else if (entry) reader.open(reportView(entry), { from: fromArchive, silent: true });
+      else if (entry) reader.open(reportView(entry), { from: () => rows.get(result?.fn.id)?.button || fromArchive(), silent: true });
       else visitOld(id);
     }
   }
@@ -412,16 +391,19 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
   function draw() {
     if (!feed) {
       latestHolder.replaceChildren(el('p', { textContent: trouble ? `${trouble[0].toUpperCase()}${trouble.slice(1)}.` : 'Memuat hasil agen…' }));
+      // Analisis satu fungsi membaca datanya sendiri, jadi tautannya tetap terbuka walaupun daftar laporannya gagal.
+      const fn = trouble && root.clientHeight && target && (target[0] === FUNCTION_VIEW ? functionById(target[1]) : target[0] === AGENT_VIEW && functionOfAgent(target[1]));
+      if (fn) { const [view, id, query] = target; target = null; visit(view, id, query); }
       return;
     }
-    hold(() => { refresh(); drawAgents(); drawPast(); });
+    hold(() => { refresh(); drawFunctions(); drawPast(); });
     drawn = true;
     reader.refresh();
     if (target && root.clientHeight) {
-      const [view, id] = target;
+      const [view, id, query] = target;
       target = null;
       for (const part of ['papan', 'laporan', 'daftar']) greeted.add(part); // tujuannya langsung dibuka
-      visit(view, id);
+      visit(view, id, query);
     }
     welcome();
   }
@@ -444,7 +426,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
       tell(found.reports);
       headline();
       // Data yang sama tidak menggambar apa pun, jadi angkanya juga tidak bergerak lagi.
-      const next = JSON.stringify([dayOf(new Date()), found.reports, found.agents]);
+      const next = JSON.stringify([dayOf(new Date()), found.reports, found.agents, found.functions]);
       if (next === stamp && !target) return;
       stamp = next;
       draw();
@@ -466,26 +448,22 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
     reader,
     welcome,
     cover,
-    show(view = '', id = '') {
+    show(view = '', id = '', query = '') {
       headline();
-      target = view ? [view, id] : null;
+      target = view ? [view, id, query] : null;
       if (!view) { reader.close({ silent: true }); scroller.jump(0); }
       if (!feed || target) draw(); else welcome();
       load();
     },
-    latestOf: (id) => {
-      const state = feed?.agents.find((agent) => agent.agent === id);
-      return { entry: feed?.reports.find((entry) => entry.id === state?.report), reason: state?.reason || '' };
-    },
     reset() {
       reader.close({ silent: true, instant: true });
-      feed = latest = target = null;
+      feed = latest = target = analysis = null;
       stamp = '';
       drawn = false;
-      agentRows.clear(); kindRows.clear(); greeted.clear();
+      rows.clear(); kindRows.clear(); greeted.clear();
       fresh.hidden = true;
       latestCard.classList.remove('pick');
-      for (const holder of [latestHolder, agentList, kindList]) holder.replaceChildren();
+      for (const holder of [latestHolder, functionList, kindList]) holder.replaceChildren();
       for (const count of main.querySelectorAll('.count')) count.textContent = '';
     },
   };

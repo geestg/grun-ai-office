@@ -57,6 +57,12 @@ pub struct Job {
     pub done: JoinHandle<ApiResult<Task>>,
 }
 
+const READING: &str = "mengambil";
+const VALIDATING: &str = "memvalidasi";
+const ANALYSING: &str = "menganalisis";
+const COMPOSING: &str = "menyusun";
+const FAILED: &str = "gagal";
+
 impl Runtime {
     pub fn new(
         store: Store,
@@ -393,6 +399,7 @@ impl Runtime {
             {
                 return None;
             }
+            emit_phase(events, &agent.id, READING).await;
             match self.lookup(&agent.id, request).await? {
                 Lookup::Read(text, sources) => (text, sources),
                 Lookup::Missing(text) => (text, Vec::new()),
@@ -410,6 +417,9 @@ impl Runtime {
             return Some(Ok(Output::answer(text)));
         }
         consent::add(&mut task.metadata.sources, &sources);
+        if self.consent.blocked(&sources).is_empty() {
+            emit_phase(events, &agent.id, ANALYSING).await;
+        }
         let (summary, partial) =
             self.summarize(task, agent, request, &text, &sources, cancel).await;
         if cancel.is_cancelled() {
@@ -500,6 +510,7 @@ impl Runtime {
         cancel: &CancellationToken,
     ) -> Result<String> {
         let messages = &self.for_luna(messages)?[..];
+        emit_phase(events, &agent.id, ANALYSING).await;
         let request = messages.last().expect("tugas memiliki pesan").content.clone();
         // Data yang ditempel pengguna dianalisis langsung; keterangan sumber hanya untuk model.
         let pasted = request.chars().count() > 240;
@@ -649,7 +660,9 @@ impl Runtime {
         let reader = roster::find(kind.reader()).expect("agen sumber aktif");
         let sources = self.sources().expect("sumber diperiksa sebelum laporan");
         let briefings = self.briefings.clone();
+        let (watch, at) = (events.clone(), reader.id.clone());
         let read = async move {
+            emit_phase(&watch, &at, READING).await;
             tokio::task::spawn_blocking(move || {
                 Ok(match reports::gather(&sources, &briefings, &order, now)? {
                     Gathered::Draft(mut document) => {
@@ -672,21 +685,25 @@ impl Runtime {
                 return Ok(Output::Answer { text, partial: true });
             }
         };
+        let desk = roster::find(reporting::DESK).expect("Reporting Desk aktif");
         emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "berjalan"}})).await;
+        emit_phase(events, &desk.id, VALIDATING).await;
         let checked = match document.validate() {
             Ok(checked) => checked,
             Err(error) => {
                 eprintln!("Validasi laporan: {error:#}");
                 emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "gagal"}})).await;
+                emit_phase(events, &desk.id, FAILED).await;
                 anyhow::bail!("Laporan ditahan karena tidak lolos pemeriksaan. {error}");
             }
         };
         emit(events, json!({"stage": {"id": "validasi", "label": "Validasi Rust", "state": "selesai"}})).await;
         document.step("Validasi Rust", format!("Mencocokkan {checked} angka di kalimat dengan tabel, serta total dan status data"));
-        let desk = roster::find(reporting::DESK).expect("Reporting Desk aktif");
         let library = self.reports.clone();
         document.step(&desk.name, "Menyusun PDF dan HTML, lalu menyimpannya di riwayat");
+        let (watch, at) = (events.clone(), desk.id.clone());
         let publish = async move {
+            emit_phase(&watch, &at, COMPOSING).await;
             tokio::task::spawn_blocking(move || {
                 library.publish(&document)?;
                 let text = format!("Laporan {} tersimpan dan siap diunduh.", document.id());
@@ -965,6 +982,7 @@ impl Runtime {
             let found = if question.is_empty() {
                 None
             } else {
+                emit_phase(events, &agent.id, READING).await;
                 self.lookup(&agent.id, question).await
             };
             let result = if let Some(found) = found {
@@ -997,10 +1015,13 @@ impl Runtime {
                         reporting::COMMAND
                     ))),
                     None => match self.for_luna(&[ChatMessage::new("user", brief)]) {
-                        Ok(messages) => self
+                        Ok(messages) => {
+                            emit_phase(events, &agent.id, ANALYSING).await;
+                            self
                             .generate(&child.id, &messages, roster::system_prompt(agent), &None, cancel)
                             .await
-                            .map(Output::answer),
+                            .map(Output::answer)
+                        }
                         Err(error) => Err(error),
                     },
                 }
@@ -1102,6 +1123,11 @@ pub async fn emit(events: &Events, value: Value) {
     if let Some(sender) = events {
         let _ = sender.send(value).await;
     }
+}
+
+/// Tahap yang baru dimulai pada satu agen, untuk bubble di Kantor. Hanya dikirim dari pekerjaan yang sedang berjalan.
+async fn emit_phase(events: &Events, agent: &str, phase: &str) {
+    emit(events, json!({"activity": {"agentId": agent, "phase": phase}})).await;
 }
 
 async fn emit_status(events: &Events, task: &Task) {

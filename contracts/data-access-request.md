@@ -1,6 +1,6 @@
 # Permintaan akses data GRÜN AI Office
 
-Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada SQL yang dijalankan. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
+Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada view yang dibuat. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
 
 ## Daftar permintaan
 
@@ -16,10 +16,16 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 | ☑ | G1 | Kredensial VHP Direct API | Manager, langsung di terminal Asus | `python3 scripts/vhp.py --cek` berhasil untuk kedua akun |
 | ☐ | G3 | Penerimaan rekonsiliasi VHP Direct API | Pemilik data VHP bersama Revenue | Balasan tertulis atas [hasil rekonsiliasi](vhp-api.md#hasil-rekonsiliasi) |
 | ☐ | G2 | Tarif, batas request, dan arti kolom VHP Direct API | Penyedia VHP | Jawaban tertulis untuk pesan G |
+| ☐ | P1 | View pace dan on the books 120 malam | Pemilik VHP bersama Revenue, lalu administrator database | Persetujuan tertulis dan nama view yang aktif |
+| ☐ | P2 | Metode forecast dan target revenue bulanan | Revenue | Metode, sumber, asumsi, dan target per properti yang disahkan |
+| ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T5 dan nama view yang aktif |
+| ☐ | S1 | Akun Instagram, Facebook, dan Pinterest resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
+| ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
+| ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
-**Urutan:** kirim G2, G3, A1, B, dan C lebih dulu. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
+**Urutan:** kirim G2, G3, A1, B, C, dan E1 lebih dulu. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 
-**Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat.
+**Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat. Y1–Y5 dan T1–T5 dijawab bersama permintaannya masing-masing.
 
 **Keamanan:** tidak ada password, token, API key, atau ID Sheet yang dikirim lewat chat, email, atau Issue.
 
@@ -83,6 +89,28 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 > 6. Zona waktu apa yang dipakai `creation-date` dan `sessionExpiredAt`?
 > 7. Dapatkah jam pembuatan reservasi dan tanggal pembatalan ditambahkan?
 > 8. Apa arti kode `ind` 1, 2, dan 3 di `historyOOO`, dan apakah `to-date` termasuk malam terakhir?
+
+### P. Revenue, untuk Pricing & Yielding
+
+> Kami menyiapkan Pricing & Yielding di GRÜN AI Office mengikuti Pricing Cockpit: on the books, standard pace, gap, dan target untuk 30, 90, dan 120 hari. Mohon putuskan definisi Y1–Y5 di daftar terlampir dan setujui view agregatnya.
+>
+> Mohon kirim juga target revenue bulanan per properti yang sudah disahkan, beserta metode dan asumsi forecast bila angkanya ingin ditampilkan. Tanpa itu, target dan forecast tidak kami tampilkan.
+
+### R. Pemilik data tamu, untuk Repeat Guest
+
+> Kami meminta persetujuan untuk satu view agregat tamu berulang GRÜN Uluwatu. Pencocokan memakai email dan telepon di dalam database. Yang keluar hanya jumlah: tamu teridentifikasi, tamu berulang, sebaran kunjungan, sumber reservasi, asal tamu, tren bulanan, dan booking mendatang.
+>
+> Nama, email, telepon, dan nomor reservasi tidak keluar dari database. Kelompok berisi kurang dari lima tamu tidak ditampilkan. Datanya tidak dikirim ke model AI.
+>
+> Mohon balas “setuju” atau tuliskan batasannya, beserta jawaban definisi T1–T5.
+
+### S. Marketing, untuk Social Media
+
+> Mohon sambungkan akun resmi GRÜN Resorts dan Stilt Studios untuk Instagram, Facebook, dan Pinterest di Windsor.ai, dengan akses baca. Akun Instagram yang tersambung sekarang bukan akun kedua brand, jadi tidak kami pakai.
+
+### E1. Sales/Event
+
+> Dua reservasi Event di GRÜN Uluwatu dibuat pada 30 Desember 2026 untuk kedatangan tahun 2027. Ukurannya jauh di atas booking Event biasa, sehingga Pick Up hari itu tampak sebagai pencilan. Mohon pastikan apakah keduanya sudah pasti, masih tentatif, atau salah input. Angkanya tidak kami ubah.
 
 ## Rincian teknis
 
@@ -167,6 +195,35 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 - **Kolom, endpoint, dan perintahnya:** [kontrak VHP Direct API](vhp-api.md). Voucher, transaksi outlet, dan general ledger tidak ada di kode sampai pemilik datanya menyetujui.
 - **Verifikasi:** Uluwatu 22 Desember 2026 cocok dengan snapshot Supabase untuk booking, room nights, revenue, dan kanal. Sudah terpenuhi 31 Desember 2026.
 
+### P dan R. Pricing dan Repeat Guest
+
+SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql). Tabel, kolom, dan tipenya sudah diperiksa dengan `EXPLAIN` pada 31 Desember 2026, tanpa menjalankan kuerinya dan tanpa membaca data tamu.
+
+| View | Tabel resmi | Hasil | Bentuk |
+| --- | --- | --- | --- |
+| `ai_office_pricing_pace_v1` | `all_reservation_list`, `_dlt_loads` | Kamar dan revenue on the books, standard pace, posisi 7 hari lalu, dan tahun lalu untuk 120 malam di tiga properti | [Skema](pricing-yielding-v1.schema.json) |
+| `ai_office_repeat_guest_v1` | `guest_activities`, `all_reservation_list` | Satu baris agregat untuk Uluwatu | [Skema](repeat-guest-v1.schema.json) |
+
+**Kriteria verifikasi:**
+
+- Okupansi dan pace beberapa malam dicocokkan dengan Pricing Cockpit pada tanggal data yang sama.
+- Jumlah repeat guest dicocokkan dengan pemilik data memakai aturan yang disetujui, bukan dengan snapshot HTML.
+- Aplikasi menolak respons yang memuat kolom pribadi atau kelompok berisi 1 sampai 4 tamu.
+- Kedua kueri selesai di bawah 8 detik. Bila tidak, administrator memilih materialized view.
+
+### S. Kanal organik dan iklan
+
+Keadaan Windsor.ai pada 31 Desember 2026: LinkedIn Organic kedua brand tersambung. Instagram tersambung ke akun lain. Facebook, Pinterest, TikTok, Google Ads, dan Meta Ads belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
+
+### Kebutuhan dari keempat berkas acuan
+
+| Acuan | Yang masih kurang | Permintaan |
+| --- | --- | --- |
+| Sales Production (4) | Jam booking, WhatsApp, Google Analytics, iklan, kapasitas | A1, B, D, E, S2 |
+| Pricing Cockpit | Riwayat pace, revenue per malam inap, kapasitas, target, metode forecast | B, P1, P2 |
+| Pick Up (15) | Tanggal selain pilot dari sumber resmi, B2B, on the books | A1, C, G3, P1 |
+| Tamu repeater | Persetujuan pencocokan identitas dan view agregat | R1 |
+
 ## Setelah akses diberikan
 
 Pembaca live masih dibatasi pada pilot. Yang dikerjakan di Asus, berurutan:
@@ -174,5 +231,6 @@ Pembaca live masih dibatasi pada pilot. Yang dikerjakan di Asus, berurutan:
 1. Jalankan kriteria verifikasi bagian A dengan sesi baca aplikasi.
 2. Buka `ai_office_sales_daily_v3` untuk data live dan sesuaikan pembacanya, karena view ini mengirim `channel_detail`, sedangkan [kontrak yang diuji](sales-production-daily-v3.schema.json) masih memakai `source_of_business`.
 3. Sambungkan On the Books, yang pembacanya sudah diuji dengan fixture.
-4. Tulis pembaca Room Production, WhatsApp, Google Analytics, Google Ads, dan Guest Happiness, masing-masing dengan tes mock.
-5. Buka cakupan properti dan tanggal di Koordinator setelah angkanya cocok.
+4. Sambungkan `Cockpit` dan `Guests` di `backend/src/modules/` ke view P1 dan R1. Perhitungan dan validasinya sudah diuji dengan fixture sintetis.
+5. Tulis pembaca Room Production, WhatsApp, Google Analytics, Google Ads, dan Guest Happiness, masing-masing dengan tes mock.
+6. Buka cakupan properti dan tanggal di Koordinator setelah angkanya cocok.

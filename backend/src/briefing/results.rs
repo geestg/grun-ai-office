@@ -97,6 +97,24 @@ impl Stored {
         Some(out)
     }
 
+    /// Sales Production lengkap dari angka yang tersimpan bersama versi ini.
+    pub(crate) fn sales_document(&self) -> Option<Document> {
+        let sales = self.sales.as_ref()?;
+        let mut out = self.pick_up_result()?;
+        out.sections.extend(charts::matrix(sales));
+        out.sections.extend(charts::by_channel(sales));
+        out.sections.extend(charts::fill(sales));
+        out.sections.extend(charts::nights(sales));
+        for gap in sales["gaps"].as_array().into_iter().flatten() {
+            let (Some(title), Some(reason)) = (gap["block"].as_str(), gap["needs"].as_str()) else { continue };
+            if !out.missing.iter().any(|known| known.title == title) {
+                out.missing.push(Missing { title: title.into(), reason: reason.into() });
+            }
+        }
+        out.settle();
+        Some(out)
+    }
+
     /// Temuan, tindakan, angka, dan sumber satu topik. Kalimatnya sama dengan Morning Board.
     fn add(&self, out: &mut Document, item: &Item) {
         out.findings.push(item.finding.clone());

@@ -329,3 +329,27 @@ Pilot VHP selesai dan hasilnya sudah dipakai agen, Reporting Desk, dan Koordinat
 2. Penerimaan rekonsiliasi oleh pemilik data.
 3. Jumlah kamar jual resmi, definisi revenue per malam, dan baseline Strength of the Day.
 4. Pemeriksaan dua booking kanal Event di Uluwatu pada 30 Desember. Keduanya membuat hari itu menjadi pencilan.
+
+## Handoff: Kantor sebagai visualisasi dan Koordinator satu pintu · 31 Desember 2026, 15.10 WITA
+
+Kantor kini hanya memperlihatkan aktivitas agen. Percakapan, analisis, laporan, unduhan, dan arsip hanya ada di halaman Koordinator. Aturannya ada di README, bagian [Ketentuan interaksi](README.md#ketentuan-interaksi), dan dijaga `test/architecture.test.js` serta langkah E2E **Satu pintu**. Semuanya di branch lokal `feat/coordinator-workspace`, terpasang hanya di `:43112`.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Kantor | Panel chat, panel laporan, panel Operations, panel LinkedIn, dan bubble briefing lama dihapus. Bubble menyebut tahap yang dikirim backend, lalu hilang |
+| Alamat lama | Diterjemahkan ke konteks yang sama di Koordinator, termasuk tautan di briefing dan notifikasi lama |
+| Fungsi bisnis | Tujuh fungsi di satu panel baca dengan filternya sendiri. PDF dan HTML dibuat dari dokumen yang tampil |
+| Social Media | LinkedIn menjadi kanal, dengan filter platform, brand, dan periode. ID dan isi laporan lama tidak berubah |
+| Pricing & Yielding | Data nyata: kamar per malam dari Daily Forecast VHP dan harga tampil. Pace, gap, heatmap, dan target siap, tetapi baru diuji dengan fixture sintetis |
+| Repeat Guest | Perhitungan dan tampilannya siap, baru diuji dengan fixture sintetis. Di mode nyata tampil sebagai belum tersedia |
+| Pencilan 30 Desember | Dua booking Event dari satu pemuatan, bukan duplikasi. Angkanya tidak diubah; laporan meminta manager memastikannya ke Sales |
+
+**Kontrak baru:** [Pricing & Yielding](contracts/pricing-yielding-v1.schema.json), [Repeat Guest](contracts/repeat-guest-v1.schema.json), dan [rancangan kedua view](contracts/pricing-repeat-guest-access.review.sql). Kedua kueri hanya diperiksa dengan `EXPLAIN`. Belum ada view yang dibuat.
+
+**Tes:** 168 tes Rust, 102 tes Node, build produksi, dan 17 langkah E2E lulus.
+
+**Langkah berikutnya**
+
+1. Manager mengirim permintaan di [satu daftar](contracts/data-access-request.md). Yang baru: P1, P2, R1, S1, S2, dan E1.
+2. Setelah view P1 atau R1 aktif, sambungkan ke `Cockpit` dan `Guests` di `backend/src/modules/`.
+3. Penarikan VHP otomatis tetap mati sampai biaya, batas request, dan rekonsiliasi dikonfirmasi.

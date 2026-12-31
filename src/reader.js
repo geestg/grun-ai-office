@@ -1,7 +1,7 @@
 import { el } from './reports.js';
 import { createMorph, createScroller, fade, growCharts, stagger, turn } from './motion.js';
 
-// Panel baca di atas halaman Koordinator: laporan, arsip, temuan Morning Board, dan agen tanpa hasil. Panel ini tumbuh
+// Panel baca di atas halaman Koordinator: laporan, analisis fungsi bisnis, arsip, dan temuan Morning Board. Panel ini tumbuh
 // dari kartu atau baris yang dipilih dan kembali ke sana. Isinya menggulir sendiri, jadi halaman di belakangnya tidak
 // memanjang dan tidak berpindah. Fokus masuk ke area gulirnya, jadi PageDown dan panah langsung bekerja.
 //
@@ -38,15 +38,18 @@ export function createReader({ onChange }) {
     flow.append(...nodes);
     growCharts(flow, scroll);
   }
-  function paint() {
-    const own = round += 1;
-    const { view } = stack.at(-1);
-    const drawn = view.draw();
-    title.textContent = drawn.title;
+  function head(drawn) {
+    if (drawn.title) title.textContent = drawn.title;
     meta.replaceChildren(...(drawn.meta || []).filter(Boolean));
     for (const node of meta.querySelectorAll(':scope > :not(.facts, [data-share]), .facts > div')) node.dataset.part = '';
     actions.replaceChildren(...(drawn.actions || []).filter(Boolean));
     actions.hidden = !actions.childElementCount;
+  }
+  function paint() {
+    const own = round += 1;
+    const { view } = stack.at(-1);
+    const drawn = view.draw();
+    head(drawn);
     back.hidden = stack.length < 2;
     back.lastChild.textContent = stack.at(-2)?.view.name || 'Kembali';
     flow.replaceChildren();
@@ -118,6 +121,8 @@ export function createReader({ onChange }) {
     },
     // Data baru untuk tampilan yang sedang terbuka. Tampilan yang tahu cara memperbarui dirinya menjaga posisi baca.
     refresh() { stack.at(-1)?.view.refresh?.(); },
+    // Kepala panel untuk tampilan yang memuat isinya sendiri, misalnya analisis fungsi setelah filternya diganti.
+    head(key, drawn) { if (api.key === key) head(drawn); },
     renew(key) {
       if (api.key !== key) return;
       const top = scroll.scrollTop;

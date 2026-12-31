@@ -1,6 +1,6 @@
 # Kontrak visualisasi GRÜN AI Office
 
-Berlaku untuk halaman Koordinator, Morning Board, panel Sales Production, hasil agen, serta laporan PDF dan HTML. Semuanya memakai satu `ChartSpec`.
+Berlaku untuk halaman Koordinator, Morning Board, analisis setiap fungsi, serta laporan PDF dan HTML. Kantor tidak menampilkan grafik. Semuanya memakai satu `ChartSpec`.
 
 ## Pembagian kerja
 
@@ -8,7 +8,8 @@ Berlaku untuk halaman Koordinator, Morning Board, panel Sales Production, hasil 
 | --- | --- | --- |
 | Kontrak dan validasi | `backend/src/reports/spec.rs` | Bentuk, tujuan, kolom, titik acuan, urutan, pencilan, sumbu, dan teks angka |
 | Gambar statis | `backend/src/reports/chart.rs` | Satu gambar vektor yang dipakai HTML dan PDF |
-| Grafik penjualan | `backend/src/sales_blocks/charts.rs` | Satu pembangun untuk laporan, briefing, dan panel Sales Production |
+| Grafik penjualan | `backend/src/sales_blocks/charts.rs` | Satu pembangun untuk laporan, briefing, dan analisis Sales & Pick Up |
+| Grafik fungsi lain | `backend/src/modules/` | Pricing, Social Media, dan Repeat Guest |
 | Penyaji browser | `src/chart.js` | Posisi, tooltip, keyboard, pilihan ukuran, dan gerak |
 
 Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sama, jadi grafik dan tabel tidak dapat berbeda. Browser tidak menjumlah, mengurutkan, atau menghitung persentase.
@@ -22,6 +23,8 @@ Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sam
 | Dimensi | `labels`, `grid` | Kolom teks. Dua dimensi hanya untuk heatmap |
 | Seri dan satuan | `measures[].series`, `measures[].unit` | Seri dalam satu ukuran wajib bersatuan sama. Tidak ada sumbu ganda |
 | Titik acuan | `baseline`, `neutral` | Wajib untuk grafik selisih, dan selalu bernama |
+| Sumbu bersama | `shared` | Beberapa grafik kecil memakai puncak sumbu yang sama, jadi tingginya dapat dibandingkan |
+| Urutan | Urutan baris tabel | Bawaannya dari nilai terbesar. Pekan, bulan, dan jumlah kunjungan mempertahankan urutan tabelnya |
 | Periode, properti, sumber, status, waktu ambil | `context` | Diambil dari dokumen laporannya |
 | Kelengkapan per titik | `partial`, nilai `null` | Lihat bagian Status data |
 
@@ -32,11 +35,12 @@ Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sam
 | Pertanyaan | Bentuk | Dipakai untuk |
 | --- | --- | --- |
 | Mana yang terbesar? | `ranking`, batang mendatar terurut dari nol | Pick Up per grup, Channels, Prioritas B2B |
-| Naik atau turun dari periode lain? | `grouped`, dua atau tiga periode | MoM dan YoY per kanal, LinkedIn mingguan |
-| Seberapa jauh dari acuan? | `diverging`, batang kiri dan kanan dari titik acuan | Perubahan MoM/YoY, pembanding Pick Up, harga tampil terhadap Situs Resmi |
-| Bagaimana bergerak dari hari ke hari? | `line`, satu titik per tanggal | Day by Day, Room Production, tayangan LinkedIn |
-| Kombinasi mana yang menonjol? | `heatmap`, dua dimensi kategori | Property × Channel |
-| Sudah mencapai target? | `bullet`, nilai dan garis target | Fill-up Target, hanya setelah kapasitas resmi ada |
+| Naik atau turun dari periode lain? | `grouped`, dua atau tiga periode | MoM dan YoY per kanal, tayangan organik per brand, revenue bulan inap terhadap tahun lalu |
+| Seberapa jauh dari acuan? | `diverging`, batang kiri dan kanan dari titik acuan | Perubahan MoM/YoY, Strength of the Day, delta dan gap terhadap standard pace, harga tampil terhadap Situs Resmi |
+| Bagaimana bergerak dari hari ke hari? | `line`, satu titik per tanggal | Day by Day, Room Production, tayangan organik, okupansi terhadap standard pace, repeat guest per bulan |
+| Kombinasi mana yang menonjol? | `heatmap`, dua dimensi kategori | Property × Channel, okupansi menurut properti dan tanggal inap |
+| Properti mana yang berbeda polanya? | `line` dengan `shared`, satu grafik kecil per properti | On the books dan standard pace tiga properti |
+| Sudah mencapai target? | `bullet`, nilai dan garis target | Fill-up Target setelah kapasitas resmi ada, dan target revenue yang sudah disahkan |
 
 Aturan tambahan:
 
@@ -52,13 +56,24 @@ Aturan tambahan:
 | --- | --- |
 | Hour by Hour (garis per jam) | Jam booking. Sumber sekarang hanya memuat tanggal |
 | Bullet Fill-up Target | Jumlah kamar jual resmi per properti. Bentuknya siap dan akan muncul sendiri |
-| Strength of the Day | Baseline yang disetujui pemilik Sales |
+| Strength of the Day per jam | Jam booking. Yang tampil sekarang membandingkan total hari dengan kemarin dan hari yang sama minggu lalu |
 | Funnel B2B, WhatsApp, Google Analytics | Tahapan resmi dengan populasi yang sama dan sumber yang aktif |
 | Batang 100% sentimen dan histogram skor tamu | Skor atau sentimen per ulasan |
 | Tren Meta Ads dan Google Ads | Sumber harian aktif dan definisi konversi yang disetujui |
 | Rank OTA | Sumber peringkat aktif |
 | Scatter | Dua ukuran dengan cukup pengamatan. Hasilnya tidak boleh disebut sebab-akibat |
 | Donut, treemap, Marimekko, Venn, peta, piramida | Pertanyaan bisnis yang tidak lebih jelas dijawab dengan batang terurut |
+
+## Pertanyaan per fungsi
+
+| Fungsi | Grafik utama | Tampil dengan data nyata |
+| --- | --- | --- |
+| Sales & Pick Up | Day by day, Strength of the Day, kanal, Property × Channel, MoM/YoY | Ya, untuk tanggal dan properti yang terbaca |
+| Pricing & Yielding | Pace, gap per pekan, heatmap okupansi, target | Jumlah kamar per malam dan harga tampil. Sisanya menunggu P1 dan P2 di [permintaan akses](data-access-request.md) |
+| Social Media | Tayangan harian, perbandingan periode, engagement, followers, konten | LinkedIn kedua brand. Kanal lain menunggu akses |
+| Repeat Guest | Tren bulanan, distribusi kunjungan, sumber, asal tamu | Belum. Menunggu R1 |
+
+Metrik lintas platform tidak pernah dijumlahkan. Setiap baris dan seri menyebut platform dan brand-nya. Forecast hanya digambar bila metode, sumber, dan asumsinya tercatat.
 
 ## Status data
 

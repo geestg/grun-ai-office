@@ -203,6 +203,31 @@ fn decode(body: &str, code: &str) -> Result<Value> {
     }
 }
 
+/// Hitungan utuh dari Windsor. `None` berarti kosong di sumber, bukan nol.
+pub fn count(value: &Value) -> Result<Option<u64>> {
+    impressions(value)
+}
+
+/// Baris LinkedIn Organic untuk kolom yang diminta, pada akun dan periode yang disebut.
+pub fn rows(accounts: &str, start: NaiveDate, end: NaiveDate, fields: &str) -> Result<Vec<Value>> {
+    let key = api_key().context("Kunci Windsor belum dikonfigurasi.")?;
+    let (body, code) = get(
+        &key,
+        "linkedin_organic",
+        &[
+            ("select_accounts", accounts),
+            ("date_from", &start.to_string()),
+            ("date_to", &end.to_string()),
+            ("fields", fields),
+            ("_max_rows", &(ROW_LIMIT + 1).to_string()),
+        ],
+    )?;
+    let mut payload = decode(&body, &code)?;
+    let Value::Array(rows) = payload["data"].take() else { bail!("Respons Windsor tidak memuat baris data.") };
+    ensure!(rows.len() <= ROW_LIMIT, "Respons Windsor terpotong pada batas {ROW_LIMIT} baris.");
+    Ok(rows)
+}
+
 fn impressions(value: &Value) -> Result<Option<u64>> {
     if value.is_null() {
         return Ok(None);

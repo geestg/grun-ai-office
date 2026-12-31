@@ -13,7 +13,7 @@ const PROPERTIES = ['Uluwatu', 'Canggu', 'Ubud'];
 // [label, butuh properti, butuh periode]
 const KINDS = [
   ['Sales Production', true, true], ['Pick Up', true, true], ['Channels', true, true], ['Harga tampil', false, true],
-  ['Prioritas B2B', false, false], ['LinkedIn', false, false], ['Morning Board', false, false],
+  ['Prioritas B2B', false, false], ['Social Media', false, false], ['Morning Board', false, false],
 ];
 const PERIODS = ['kemarin', '7 hari', 'minggu lalu', 'bulan ini', 'bulan lalu'];
 const PROBLEMS = ['INPUT_REQUIRED', 'FAILED', 'CANCELED'];
@@ -45,7 +45,7 @@ export function adopt(archive, histories = { getHistory, clearHistory }) {
   }
 }
 
-export function createAsk({ archive, version, onOpenReport, onOpenBoard, onReport, onActivity, onNeedCode, onToggle }) {
+export function createAsk({ archive, version, onOpenReport, onOpenBoard, onReport, onActivity, onPhase, onNeedCode, onToggle }) {
   const root = $('ask');
   const messages = $('messages');
   const input = $('input');
@@ -181,6 +181,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
           mine.steps.set(stage.id, { id: stage.id, name: stage.label, state, label });
           if (live === mine) paint();
         },
+        onPhase: (event) => { if (live === mine) onPhase(event); },
         onReport: (report) => { mine.report = report; },
         onTask: (event) => {
           if (live !== mine) return;
@@ -366,8 +367,8 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
     // Pertanyaan tentang satu laporan: jenisnya disiapkan di formulir, konteksnya di kolom pesan.
     about(entry, from) {
       toggle(true, from);
-      const kind = KIND_OF[entry.kind];
-      if (kind) {
+      const kind = KIND_OF[entry.kind === 'linkedin' ? 'social-media' : entry.kind];
+      if (KINDS.some(([name]) => name === kind)) {
         custom.kind.value = kind;
         const property = PROPERTIES.find((name) => entry.property.endsWith(name));
         if (property) custom.property.value = property;
@@ -379,12 +380,6 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
       draft(context + input.value.replace(/^Tentang laporan [^:]*: ?/, '')); // draf manajer tetap ada setelah konteksnya
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
-    },
-    // Konteks dari briefing Operations, tanpa menghapus draf manajer.
-    prepare(text, from) {
-      toggle(true, from);
-      if (!input.value.includes(text)) draft([text, input.value.trim()].filter(Boolean).join('\n\n'));
-      input.focus({ preventScroll: true });
     },
   };
 }

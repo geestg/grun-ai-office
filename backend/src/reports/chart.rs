@@ -1,8 +1,8 @@
 //! Geometri grafik, dipakai bersama oleh HTML dan PDF. Angka, urutan, dan acuannya dari ChartSpec.
 
-use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot}};
-use crate::briefing::short_day;
-use chrono::NaiveDate;
+use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot, month}};
+use crate::{briefing::short_day, sales_scope::MONTHS};
+use chrono::{Datelike, NaiveDate};
 use serde_json::json;
 
 const LISTED: usize = 15;
@@ -85,6 +85,14 @@ pub(super) fn level(value: f64, high: f64) -> usize {
     if high <= 0.0 { 0 } else { ((value / high * 5.0).ceil() as usize).clamp(1, 5) - 1 }
 }
 
+/// Tingkat warna setiap sel. Persentase dibaca dari nilai terendahnya, karena okupansi 70% dan 95% harus terbedakan.
+pub(super) fn levels(plot: &Plot) -> Vec<Option<usize>> {
+    let values = || plot.order.iter().filter_map(|at| plot.series[0].values[*at]);
+    let high = values().fold(0.0, f64::max);
+    let low = if plot.unit == Unit::Percent { values().fold(high, f64::min) } else { 0.0 };
+    plot.series[0].values.iter().map(|value| value.map(|value| level(value - low, high - low))).collect()
+}
+
 /// Satu ukuran dari grafik sebuah bagian. PDF memakai ukuran pertama.
 pub(super) fn draw(section: &Section, measure: usize, width: f64) -> Option<Drawing> {
     let spec = section.chart.as_ref()?;
@@ -145,6 +153,9 @@ fn bars(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
                 shapes.push(Shape::Bar { x, y, w: size.abs().max(1.0), h: thick, tip, color });
             }
             let (x, anchor) = if size < 0.0 { (zero + size - 5.0, Anchor::End) } else { (zero + size + 5.0, Anchor::Start) };
+            // Nilai capaian ditulis di luar garis targetnya.
+            let target = plot.series.get(1).filter(|_| bullet).and_then(|series| series.values[*at]).map_or(0.0, |target| zero + target * scale);
+            let x = if target > x - 5.0 && target < x + text_width(&label(value, plot.unit), SIZE, false) + 3.0 { target + 5.0 } else { x };
             shapes.push(text(x, y + thick / 2.0 + SIZE * 0.35, label(value, plot.unit), anchor, if value.is_some() { Ink::Strong } else { Ink::Muted }));
         }
         if let Some(target) = plot.series.get(1).filter(|_| bullet).and_then(|series| series.values[*at]) {
@@ -174,8 +185,8 @@ fn step(high: f64) -> f64 {
 }
 
 /// Garis bantu sumbu dari nol sampai di atas nilai terbesar dan acuannya.
-pub(super) fn ticks(plot: &Plot, baseline: Option<&Baseline>) -> Vec<f64> {
-    let high = plot.series.iter().flat_map(|series| series.values.iter().flatten().copied()).chain(baseline.map(|baseline| baseline.value)).fold(0.0, f64::max);
+pub(super) fn ticks(plot: &Plot, baseline: Option<&Baseline>, top: Option<f64>) -> Vec<f64> {
+    let high = plot.series.iter().flat_map(|series| series.values.iter().flatten().copied()).chain(baseline.map(|baseline| baseline.value)).chain(top).fold(0.0, f64::max);
     let step = step(high);
     (0..=(high / step).ceil().max(1.0) as usize).map(|tick| tick as f64 * step).collect()
 }
@@ -198,7 +209,7 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     let table = &section.table;
     let count = table.rows.len().max(1);
     let baseline = spec.baseline.as_ref();
-    let ticks = ticks(plot, baseline);
+    let ticks = ticks(plot, baseline, spec.top);
     let high = *ticks.last().expect("sumbu punya nol dan puncak");
     let left = text_width(&label(Some(high), plot.unit), SIZE, false) + 10.0;
     let slot = (width - left) / count as f64;
@@ -215,7 +226,10 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     let last = spec.name(table, count - 1).parse::<NaiveDate>().ok();
     let day = |at: usize| match (spec.name(table, at).parse::<NaiveDate>(), last) {
         (Ok(date), Some(last)) => short_day(date, last),
-        _ => spec.name(table, at).to_owned(),
+        _ => month(spec.name(table, at)).map_or_else(|| spec.name(table, at).to_owned(), |first| {
+            let name = MONTHS[first.month0() as usize];
+            format!("{}{} {}", name[..1].to_uppercase(), &name[1..3], first.year())
+        }),
     };
     let empty = |at: usize| plot.series.iter().all(|series| series.values[at].is_none());
     let absent = (0..count).filter(|at| empty(*at)).count();
@@ -284,19 +298,21 @@ fn heatmap(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Draw
     const TOP: f64 = 16.0;
     let grid = spec.grid(&section.table).unwrap_or_default();
     let values = &plot.series[0].values;
-    let high = plot.order.iter().filter_map(|at| values[*at]).fold(0.0, f64::max);
-    let names = grid.rows.iter().map(|name| text_width(name, SIZE, false)).fold(0.0, f64::max).min(width * 0.36) + 8.0;
+    let levels = levels(plot);
+    let last = grid.rows.last().and_then(|name| name.parse::<NaiveDate>().ok());
+    let named = |name: &str| name.parse::<NaiveDate>().ok().zip(last).map_or_else(|| name.to_owned(), |(date, last)| short_day(date, last));
+    let names = grid.rows.iter().map(|name| named(name)).map(|name| text_width(&name, SIZE, false)).fold(0.0, f64::max).min(width * 0.36) + 8.0;
     let wide = (width - names) / grid.columns.len().max(1) as f64;
     let mut shapes: Vec<_> = grid.columns.iter().enumerate()
         .map(|(at, name)| text(names + wide * (at as f64 + 0.5), 9.0, fit(name, wide - 4.0), Anchor::Middle, Ink::Muted)).collect();
     for (index, row) in grid.rows.iter().enumerate() {
         let y = TOP + index as f64 * ROW;
-        shapes.push(text(0.0, y + ROW / 2.0 + SIZE * 0.35 - 1.0, fit(row, names - 8.0), Anchor::Start, Ink::Strong));
+        shapes.push(text(0.0, y + ROW / 2.0 + SIZE * 0.35 - 1.0, fit(&named(row), names - 8.0), Anchor::Start, Ink::Strong));
         for (at, column) in grid.columns.iter().enumerate() {
             let (x, w, h) = (names + wide * at as f64, wide - 2.0, ROW - 2.0);
             let found = grid.at(row, column);
             let value = found.and_then(|at| values[at]);
-            let depth = value.map(|value| level(value, high));
+            let depth = found.and_then(|at| levels[at]);
             shapes.push(match depth {
                 Some(depth) => Shape::Cell { x, y, w, h, color: LEVELS[depth] },
                 None => Shape::Absent { x, y, w, h },
@@ -308,7 +324,7 @@ fn heatmap(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Draw
             }
         }
     }
-    let note = "Makin gelap, makin besar. Tanda — berarti kanal itu tidak tercatat di properti tersebut.".to_owned();
+    let note = "Makin gelap, makin besar. Tanda — berarti tidak tercatat di sumber.".to_owned();
     Drawing { width, height: TOP + grid.rows.len() as f64 * ROW, shapes, legend: Vec::new(), note: Some(note) }
 }
 

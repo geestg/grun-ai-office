@@ -64,7 +64,13 @@ pub(crate) fn notices(recent: &[Stored]) -> Vec<Notice> {
                 agent: agent(item.topic),
                 title: format!("{}{label}", item.title),
                 text: item.headline.clone(),
-                link: if item.link.is_empty() { format!("ruang-koordinator/morning-board/{}", briefing.id) } else { item.link.clone() },
+                // Temuan membuka fungsinya sendiri di Koordinator; yang tidak punya fungsi membuka Morning Board-nya.
+                link: match (item.link.is_empty(), item.topic) {
+                    (false, _) => item.link.clone(),
+                    (true, Topic::B2b) => "ruang-koordinator/fungsi/b2b-mail".into(),
+                    (true, Topic::Yielding | Topic::Inap) => "ruang-koordinator/fungsi/pricing-yielding".into(),
+                    (true, _) => format!("ruang-koordinator/laporan/{}", briefing.id),
+                },
             });
         }
         if latest_of_day {
@@ -76,7 +82,7 @@ pub(crate) fn notices(recent: &[Stored]) -> Vec<Notice> {
                 agent: "coordinator",
                 title: format!("{} {}{label}", if briefing.revision > 1 { "Morning Board diperbarui" } else { "Morning Board" }, day(briefing.date)),
                 text: briefing.headline.clone(),
-                link: format!("ruang-koordinator/morning-board/{}", briefing.id),
+                link: format!("ruang-koordinator/laporan/{}", briefing.id),
             });
         }
     }
@@ -96,7 +102,7 @@ pub(crate) fn notices(recent: &[Stored]) -> Vec<Notice> {
                 } else {
                     format!("{} gagal dibaca. Angka terakhir dipertahankan bila ada.", broken.join(", "))
                 },
-                link: format!("ruang-koordinator/morning-board/{}", briefing.id),
+                link: format!("ruang-koordinator/laporan/{}", briefing.id),
             });
         }
         if let Some(checked) = latest.pick_up.as_ref().filter(|checked| checked.late) {
@@ -108,7 +114,7 @@ pub(crate) fn notices(recent: &[Stored]) -> Vec<Notice> {
                 agent: "revenue-yield",
                 title: "Pemuatan VHP terlambat".into(),
                 text: format!("Pemuatan terakhir {}. Angka Pick Up bisa tertinggal.", super::moment(checked.loaded_at)),
-                link: "reporting-desk/sales-production".into(),
+                link: "ruang-koordinator/fungsi/sales-pick-up".into(),
             });
         }
     }

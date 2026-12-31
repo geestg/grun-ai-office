@@ -1,0 +1,133 @@
+{
+ "source": "Fixture sintetis",
+ "property": "GRÜN Uluwatu",
+ "as_of": "2026-12-30",
+ "since": "2024-01-01",
+ "identified_guests": 2400,
+ "repeat_guests": 150,
+ "stays_without_identity": 640,
+ "paid_stays": 3400,
+ "visits": [
+  {
+   "visits": "2 kunjungan",
+   "guests": 104
+  },
+  {
+   "visits": "3 kunjungan",
+   "guests": 28
+  },
+  {
+   "visits": "4 kunjungan",
+   "guests": 11
+  },
+  {
+   "visits": "5 kunjungan atau lebih",
+   "guests": 7
+  }
+ ],
+ "upcoming": {
+  "bookings": 38,
+  "repeat_bookings": 9
+ },
+ "sources": [
+  {
+   "label": "Direct",
+   "identified": 900,
+   "repeat": 96
+  },
+  {
+   "label": "OTA",
+   "identified": 1150,
+   "repeat": 31
+  },
+  {
+   "label": "Agen & wholesale",
+   "identified": 290,
+   "repeat": 23
+  }
+ ],
+ "segments": [
+  {
+   "label": "Indonesia",
+   "identified": 620,
+   "repeat": 61
+  },
+  {
+   "label": "Australia",
+   "identified": 540,
+   "repeat": 38
+  },
+  {
+   "label": "Eropa",
+   "identified": 760,
+   "repeat": 29
+  },
+  {
+   "label": "Asia lainnya",
+   "identified": 380,
+   "repeat": 22
+  }
+ ],
+ "months": [
+  {
+   "month": "2026-01",
+   "identified": 240,
+   "repeat": 25
+  },
+  {
+   "month": "2026-02",
+   "identified": 226,
+   "repeat": 17
+  },
+  {
+   "month": "2026-03",
+   "identified": 227,
+   "repeat": 23
+  },
+  {
+   "month": "2026-04",
+   "identified": 151,
+   "repeat": 16
+  },
+  {
+   "month": "2026-05",
+   "identified": 226,
+   "repeat": 24
+  },
+  {
+   "month": "2026-06",
+   "identified": 224,
+   "repeat": 18
+  },
+  {
+   "month": "2026-07",
+   "identified": 181,
+   "repeat": 14
+  },
+  {
+   "month": "2026-08",
+   "identified": 237,
+   "repeat": 18
+  },
+  {
+   "month": "2026-09",
+   "identified": 248,
+   "repeat": 28
+  },
+  {
+   "month": "2026-10",
+   "identified": 253,
+   "repeat": 21
+  },
+  {
+   "month": "2026-11",
+   "identified": 238,
+   "repeat": 12
+  },
+  {
+   "month": "2026-12",
+   "identified": 183,
+   "repeat": 13
+  }
+ ]
+}

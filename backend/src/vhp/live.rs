@@ -104,7 +104,7 @@ impl Direct {
                         agent: "revenue-yield",
                         title: format!("Pick Up {} berubah", property.trim_start_matches("GRÜN ")),
                         text: format!("Tanggal booking {}: {}. Dibaca langsung dari VHP.", day(date), parts.join(", ")),
-                        link: "reporting-desk/sales-production".into(),
+                        link: "ruang-koordinator/fungsi/sales-pick-up".into(),
                     });
                 }
             }

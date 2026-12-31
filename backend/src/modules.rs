@@ -1,0 +1,250 @@
+//! Analisis per fungsi bisnis untuk panel di halaman Koordinator. Setiap analisis adalah satu `Document` yang lolos
+//! aturan terbit yang sama dengan laporan, jadi grafik, tabel, PDF, dan HTML-nya tidak bisa berbeda. Filter dan
+//! pilihannya ditentukan di sini; browser hanya menampilkannya.
+
+use crate::{
+    google_hotels::PriceCheck,
+    reports::{self, Document, Kind, Missing},
+    sales_production::WITA,
+    sales_scope::{DateRange, Property},
+    sources::{self, Sources},
+};
+use anyhow::{Result, bail};
+use chrono::{DateTime, Days, FixedOffset, NaiveDate};
+use serde_json::{Value, json};
+use std::{collections::HashMap, time::{Duration, Instant}};
+
+mod guests;
+mod pricing;
+mod sales;
+mod social;
+
+pub(crate) type Query = HashMap<String, String>;
+
+/// Satu pilihan di atas analisis: nama, label, nilai terpilih, dan pilihannya.
+struct Filter {
+    name: &'static str,
+    label: &'static str,
+    value: String,
+    options: Vec<(String, String)>,
+}
+
+pub(crate) struct Module {
+    filters: Vec<Filter>,
+    /// `Err` berisi alasan yang dibaca manajer.
+    result: Result<Document, String>,
+    version: Option<String>,
+}
+
+/// Alasan fungsi tanpa agen terjadwal belum punya hasil tersimpan.
+pub(crate) fn reasons() -> Value {
+    json!([
+        {"id": "repeat-guest", "reason": guests::UNAVAILABLE},
+        {"id": "operations", "reason": crate::hermes::OPERATIONS_UNAVAILABLE},
+        {"id": "b2b-mail", "reason": "Belum ada laporan tersimpan. Buka fungsi ini untuk membaca prioritas B2B saat ini."},
+    ])
+}
+
+fn choose(query: &Query, name: &'static str, label: &'static str, options: &[(&str, &str)], default: &str) -> Filter {
+    let asked = query.get(name).map(String::as_str).filter(|asked| options.iter().any(|(id, _)| id == asked));
+    Filter { name, label, value: asked.unwrap_or(default).into(), options: options.iter().map(|(id, name)| ((*id).into(), (*name).into())).collect() }
+}
+
+const PROPERTIES: [(&str, &str); 3] = [("uluwatu", "GRÜN Uluwatu"), ("canggu", "GRÜN Canggu"), ("ubud", "GRÜN Ubud")];
+
+fn property(value: &str) -> Option<Property> {
+    Property::mentioned(&[value]).next()
+}
+
+fn synthetic() -> bool {
+    crate::hermes::fixture_enabled()
+}
+
+/// Membaca satu fungsi. `Ok(None)` berarti fungsinya tidak dikenal. Panggil dari thread blocking.
+pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<FixedOffset>) -> Result<Option<Module>> {
+    let now = now.with_timezone(&WITA);
+    let mut found = match id {
+        "sales-pick-up" => sales_pick_up(sources, query, now),
+        "pricing-yielding" => pricing_yielding(sources, query, now)?,
+        "social-media" => social_media(query, now)?,
+        "paid-media" => paid_media(query),
+        "repeat-guest" => Module { filters: Vec::new(), result: if synthetic() { Ok(guests::Guests::fixture()?.document()) } else { Err(guests::UNAVAILABLE.into()) }, version: None },
+        "b2b-mail" => b2b(sources, now.date_naive()),
+        _ => return Ok(None),
+    };
+    found.checked(id, now);
+    Ok(Some(found))
+}
+
+/// Versi yang tersimpan bersama satu briefing, dibuka dari temuan Morning Board.
+pub(crate) fn stored(briefing: &crate::briefing::Stored, now: DateTime<FixedOffset>) -> Module {
+    let mut found = Module { filters: Vec::new(), result: sales::stored(briefing), version: Some(briefing.briefing.id.clone()) };
+    if let Ok(document) = &mut found.result {
+        document.synthetic = briefing.briefing.synthetic;
+    }
+    found.checked("sales-pick-up", now);
+    found
+}
+
+/// Laporan yang diminta lewat Koordinator, dari pembaca yang sama dengan analisisnya.
+pub(crate) fn draft(sources: &Sources, kind: Kind, property: Option<Property>, range: DateRange, now: DateTime<FixedOffset>) -> Result<Result<Document, String>> {
+    let today = now.with_timezone(&WITA).date_naive();
+    Ok(match kind {
+        Kind::SocialMedia => social_document(None, None, range)?,
+        Kind::Pricing => pricing_document(sources, property, today, 30)?,
+        Kind::RepeatGuest if synthetic() => Ok(guests::Guests::fixture()?.document()),
+        Kind::RepeatGuest => Err(guests::UNAVAILABLE.into()),
+        _ => bail!("Jenis laporan ini bukan analisis fungsi."),
+    })
+}
+
+impl Module {
+    /// Aturan terbit yang sama dengan laporan. Analisis yang tidak lolos ditahan, bukan ditampilkan sebagian.
+    fn checked(&mut self, id: &str, now: DateTime<FixedOffset>) {
+        self.result = std::mem::replace(&mut self.result, Err(String::new())).and_then(|document| {
+            let synthetic = document.synthetic;
+            let document = document.scheduled(uuid::Uuid::new_v4().to_string(), now, synthetic);
+            match document.validate() {
+                Ok(_) => Ok(document),
+                Err(error) => {
+                    eprintln!("Analisis {id}: {error:#}");
+                    Err("Analisis ditahan karena tidak lolos pemeriksaan angka.".into())
+                }
+            }
+        });
+    }
+
+    pub(crate) fn document(&self) -> Option<&Document> {
+        self.result.as_ref().ok()
+    }
+
+    pub(crate) fn public(&self, id: &str) -> Value {
+        json!({
+            "id": id, "version": self.version, "reason": self.result.as_ref().err(), "document": self.document().map(Document::analysis),
+            "filters": self.filters.iter().map(|filter| json!({"name": filter.name, "label": filter.label, "value": filter.value, "options": filter.options})).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Module {
+    let today = now.date_naive();
+    let kinds = [("sales-production", "Sales Production"), ("pick-up", "Pick Up"), ("channels", "Channels"), ("room-production", "Room Production")];
+    let kind = choose(query, "laporan", "Laporan", &kinds, "sales-production");
+    let place = choose(query, "properti", "Properti", &PROPERTIES, "uluwatu");
+    // Hari berjalan belum bisa dibandingkan, jadi bawaannya tanggal penuh terakhir yang punya data.
+    let latest = sources.sales.as_deref().map(|sales| sales.direct().and_then(|direct| direct.newest()).unwrap_or(crate::supabase_sales::PILOT_DATE)).unwrap_or(today).min(today - Days::new(1));
+    let known = format!("Terakhir tersedia, {}", crate::briefing::short_day(latest, today));
+    let period = choose(query, "periode", "Periode", &[("terakhir", &known), ("hari-ini", "Hari ini"), ("7-hari", "7 hari"), ("minggu-lalu", "Minggu lalu"), ("30-hari", "30 hari"), ("bulan-lalu", "Bulan lalu")], "terakhir");
+    let site = property(&place.value).expect("pilihan properti tetap");
+    let range = if period.value == "terakhir" { DateRange::day(latest) } else {
+        crate::sales_blocks::panel_selection(&place.value, &period.value).ok().and_then(|selection| selection.range(now)).unwrap_or(DateRange::day(latest))
+    };
+    let kind_of = match kind.value.as_str() { "pick-up" => Kind::PickUp, "channels" => Kind::Channels, "room-production" => Kind::RoomProduction, _ => Kind::SalesProduction };
+    Module { result: sales::read(sources, kind_of, site, range, now), filters: vec![kind, place, period], version: None }
+}
+
+fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate, days: usize) -> Result<Result<Document, String>> {
+    if synthetic() {
+        return Ok(Ok(pricing::Cockpit::fixture(today)?.document(only, days)?));
+    }
+    let record = sources.forecast.as_deref().and_then(|path| crate::on_the_books::Forecast::load(path).inspect_err(|error| eprintln!("Forecast VHP: {error:#}")).ok());
+    let prices = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, today));
+    Ok(pricing::current(record.as_ref(), prices.as_ref(), only.unwrap_or(Property::Uluwatu), today, days))
+}
+
+fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
+    // Perbandingan antarproperti memerlukan okupansi ketiganya, jadi baru ditawarkan bila sumbernya ada.
+    let mut options = PROPERTIES.to_vec();
+    if synthetic() {
+        options.insert(0, ("semua", "Semua properti"));
+    }
+    let place = choose(query, "properti", "Properti", &options, "uluwatu");
+    let horizon = choose(query, "rentang", "Rentang", &[("30", "30 hari"), ("90", "90 hari"), ("120", "120 hari")], "30");
+    let result = pricing_document(sources, property(&place.value), now.date_naive(), horizon.value.parse()?)?;
+    Ok(Module { filters: vec![place, horizon], result, version: None })
+}
+
+fn social_document(platform: Option<&str>, brand: Option<&str>, range: DateRange) -> Result<Result<Document, String>> {
+    if synthetic() {
+        return Ok(social::Feed::fixture(range.end)?.document(platform, brand, range));
+    }
+    if grun_ai_office::linkedin::api_key().is_none() {
+        return Ok(Err(social::PLATFORMS[0].2.into()));
+    }
+    if let Some((_, _, reason)) = social::PLATFORMS.iter().skip(1).find(|known| platform == Some(known.0)) {
+        return Ok(Err((*reason).into()));
+    }
+    Ok(match social::Feed::windsor(range) {
+        Ok(feed) => feed.document(platform, brand, range),
+        Err(error) => {
+            eprintln!("LinkedIn: {error:#}");
+            Err("Data LinkedIn belum dapat dibaca dari Windsor.ai. Coba lagi sebentar.".into())
+        }
+    })
+}
+
+fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
+    let mut platforms = vec![("semua", "Semua kanal")];
+    platforms.extend(social::PLATFORMS.iter().map(|known| (known.0, known.1)));
+    let platform = choose(query, "platform", "Platform", &platforms, "semua");
+    let mut brands = vec![("semua", "Semua brand")];
+    brands.extend(["grun-resorts", "stilt-studios"].map(|slug| (slug, social::brand(slug))));
+    let brand = choose(query, "brand", "Brand", &brands, "semua");
+    let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
+    let end = now.to_utc().date_naive() - Days::new(1);
+    let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
+    let one = |filter: &Filter| Some(filter.value.clone()).filter(|value| value != "semua");
+    let result = social_document(one(&platform).as_deref(), one(&brand).as_deref(), range)?;
+    Ok(Module { filters: vec![platform, brand, period], result, version: None })
+}
+
+fn paid_media(query: &Query) -> Module {
+    let platform = choose(query, "platform", "Platform", &[("google-ads", "Google Ads"), ("meta-ads", "Meta Ads")], "google-ads");
+    let reason = reports::unavailable(&platform.value).unwrap_or_default();
+    Module { result: Err(format!("{reason} Iklan berbayar dihitung terpisah dari performa organik di Social Media.")), filters: vec![platform], version: None }
+}
+
+fn b2b(sources: &Sources, today: NaiveDate) -> Module {
+    let result = match sources.pipeline(today) {
+        None => Err(crate::b2b::UNAVAILABLE.into()),
+        Some(Err(error)) => {
+            eprintln!("Sales CRM: {error:#}");
+            Err("Sales CRM gagal dibaca. Coba lagi sebentar.".into())
+        }
+        Some(Ok(pipeline)) => {
+            let mut out = reports::b2b_document(&pipeline, today);
+            out.missing.push(Missing { title: "Kotak masuk GRÜN Mail".into(), reason: sources::MAIL_UNCONNECTED.into() });
+            out.settle();
+            Ok(out)
+        }
+    };
+    Module { filters: Vec::new(), result, version: None }
+}
+
+/// Hasil terakhir setiap pilihan filter. Unduhan memakai dokumen yang sama dengan yang sedang dibaca, dan pergantian
+/// filter bolak-balik tidak membaca sumbernya lagi.
+#[derive(Default)]
+pub(crate) struct Shelf(Vec<(String, Instant, std::sync::Arc<Module>)>);
+
+const FRESH: Duration = Duration::from_secs(60);
+const KEPT: Duration = Duration::from_secs(600);
+
+impl Shelf {
+    pub(crate) fn key(id: &str, query: &Query) -> String {
+        let sorted: std::collections::BTreeMap<_, _> = query.iter().collect();
+        format!("{id} {sorted:?}")
+    }
+
+    /// `download` menerima hasil yang lebih lama, supaya berkasnya sama dengan layar.
+    pub(crate) fn get(&mut self, key: &str, download: bool) -> Option<std::sync::Arc<Module>> {
+        self.0.retain(|(_, at, _)| at.elapsed() < KEPT);
+        self.0.iter().find(|(known, at, _)| known == key && (download || at.elapsed() < FRESH)).map(|(_, _, module)| module.clone())
+    }
+
+    pub(crate) fn put(&mut self, key: String, module: std::sync::Arc<Module>) {
+        self.0.retain(|(known, _, _)| *known != key);
+        self.0.push((key, Instant::now(), module));
+        let extra = self.0.len().saturating_sub(40);
+        self.0.drain(..extra);
+    }
+}

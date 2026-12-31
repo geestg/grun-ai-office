@@ -40,6 +40,7 @@ struct App {
     config: Arc<Config>,
     runtime: Arc<Runtime>,
     limits: Arc<Mutex<Limits>>,
+    shelf: Arc<Mutex<crate::modules::Shelf>>,
 }
 
 struct Limits {
@@ -57,6 +58,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
             prune_at: Instant::now(),
             daily: None,
         })),
+        shelf: Arc::default(),
     };
     let api = Router::new()
         .route("/config", get(config_endpoint))
@@ -67,6 +69,8 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .route("/office/sales-production", get(sales_production))
         .route("/office/notifications", get(notifications))
         .route("/office/feed", get(feed))
+        .route("/office/modules/{id}", get(module))
+        .route("/office/modules/{id}/{file}", get(module_file))
         .route("/office/reports", get(reports))
         .route("/office/reports/{id}", get(report))
         .route("/office/reports/{id}/{file}", get(report_file))
@@ -122,10 +126,10 @@ async fn pilot_linkedin(
     else {
         return error(StatusCode::NOT_FOUND, "Laporan pilot tidak ditemukan.");
     };
-    // Laporan dibaca di panel kantor; pemanggil API tetap menerima HTML yang sama.
+    // Laporan dibaca di Social Media pada halaman Koordinator; pemanggil API tetap menerima HTML yang sama.
     if browser_navigation(&headers) {
         let mut response =
-            Redirect::temporary(&format!("/#social-media/linkedin/{brand}")).into_response();
+            Redirect::temporary(&format!("/#ruang-koordinator/fungsi/social-media?platform=linkedin&brand={brand}")).into_response();
         response
             .headers_mut()
             .insert("cache-control", HeaderValue::from_static("no-store"));
@@ -502,7 +506,7 @@ async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
             let reason = latest.is_none().then(|| crate::briefing::unavailable(&recent, id).or_else(|| crate::reports::unavailable(id).map(str::to_owned)));
             json!({"agent": id, "report": latest.map(|entry| &entry["id"]), "reason": reason, "task": tasks.get(id)})
         }).collect();
-        Ok(json!({"reports": reports, "agents": agents, "checked_at": recent.first().map(|stored| stored.checked_at)}))
+        Ok(json!({"reports": reports, "agents": agents, "functions": crate::modules::reasons(), "checked_at": recent.first().map(|stored| stored.checked_at)}))
     };
     stored(&state, &headers, read, |found| Json(found).into_response()).await
 }
@@ -525,31 +529,121 @@ async fn report(State(state): State<App>, Path(id): Path<String>, headers: Heade
     .await
 }
 
+fn file_kind(file: &str) -> Option<(&'static str, &'static str)> {
+    match file {
+        "laporan.pdf" => Some(("application/pdf", "pdf")),
+        "laporan.html" => Some(("text/html; charset=utf-8", "html")),
+        _ => None,
+    }
+}
+
+fn rendered(document: &crate::reports::Document, extension: &str) -> Vec<u8> {
+    if extension == "pdf" { crate::reports::pdf(document) } else { crate::reports::html(document).into_bytes() }
+}
+
+fn download(kind: &'static str, name: &str, body: Vec<u8>) -> Response {
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert("content-type", HeaderValue::from_static(kind));
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        headers.insert("content-disposition", value);
+    }
+    response
+}
+
 /// `laporan.pdf` atau `laporan.html`, dirender dari dokumen tersimpan yang sama.
 async fn report_file(State(state): State<App>, Path((id, file)): Path<(String, String)>, headers: HeaderMap) -> Response {
-    let (kind, extension) = match file.as_str() {
-        "laporan.pdf" => ("application/pdf", "pdf"),
-        "laporan.html" => ("text/html; charset=utf-8", "html"),
-        _ => return error(StatusCode::NOT_FOUND, NO_REPORT),
-    };
-    let read = move |runtime: Arc<Runtime>| {
-        Ok(stored_document(&runtime, &id)?.map(|document| {
-            let body = if extension == "pdf" { crate::reports::pdf(&document) } else { crate::reports::html(&document).into_bytes() };
-            (document.file_name(extension), body)
-        }))
-    };
-    stored(&state, &headers, read, |found| {
-        let Some((name, body)) = found else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
-        let mut response = body.into_response();
-        let headers = response.headers_mut();
-        headers.insert("content-type", HeaderValue::from_static(kind));
-        headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
-        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
-            headers.insert("content-disposition", value);
-        }
-        response
+    let Some((kind, extension)) = file_kind(&file) else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
+    let read = move |runtime: Arc<Runtime>| Ok(stored_document(&runtime, &id)?.map(|document| (document.file_name(extension), rendered(&document, extension))));
+    stored(&state, &headers, read, |found| match found {
+        Some((name, body)) => download(kind, &name, body),
+        None => error(StatusCode::NOT_FOUND, NO_REPORT),
     })
     .await
+}
+
+const NO_MODULE: &str = "Fungsi ini tidak dikenal.";
+
+/// Satu analisis menurut filternya. Hasil yang masih baru dipakai lagi tanpa membaca sumber.
+async fn analysis(state: &App, id: &str, query: HashMap<String, String>, download: bool, ip: IpAddr) -> Result<Arc<crate::modules::Module>, Response> {
+    use crate::modules::{self, Shelf};
+
+    let key = Shelf::key(id, &query);
+    if let Some(found) = state.shelf.lock().expect("mutex analisis").get(&key, download) {
+        return Ok(found);
+    }
+    let now = Utc::now().fixed_offset();
+    let found = if let Some(version) = query.get("versi").filter(|_| id == "sales-pick-up") {
+        let briefing = stored_briefing(state, version).await?;
+        tokio::task::spawn_blocking(move || Ok(Some(modules::stored(&briefing, now)))).await
+    } else {
+        if let Some(response) = state.rate_error(ip) {
+            return Err(response);
+        }
+        let Some(sources) = state.runtime.sources() else {
+            return Err(error(StatusCode::SERVICE_UNAVAILABLE, "Analisis belum tersedia."));
+        };
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || modules::read(&sources, &id, &query, now)).await
+    };
+    let found = match found.map_err(anyhow::Error::from).and_then(|found| found) {
+        Ok(Some(found)) => Arc::new(found),
+        Ok(None) => return Err(error(StatusCode::NOT_FOUND, NO_MODULE)),
+        Err(cause) => {
+            eprintln!("Analisis {id}: {cause:#}");
+            return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "Analisis tidak dapat dibuat."));
+        }
+    };
+    if let Some(document) = found.document() {
+        // Angka yang tampil di layar dikenali sebelum pesan manajer dikirim ke Luna.
+        for source in &document.sources {
+            state.runtime.remember_panel(document.markdown(true), *source);
+        }
+    }
+    state.shelf.lock().expect("mutex analisis").put(key, found.clone());
+    Ok(found)
+}
+
+async fn module(
+    State(state): State<App>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    let mut response = match analysis(&state, &id, query, false, peer.ip()).await {
+        Ok(found) => Json(found.public(&id)).into_response(),
+        Err(response) => response,
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+/// PDF atau HTML dari dokumen yang sedang tampil, dengan filter yang sama.
+async fn module_file(
+    State(state): State<App>,
+    Path((id, file)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    let Some((kind, extension)) = file_kind(&file) else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
+    let mut response = match analysis(&state, &id, query, true, peer.ip()).await {
+        Ok(found) => match found.document() {
+            Some(document) => download(kind, &document.file_name(extension), rendered(document, extension)),
+            None => error(StatusCode::NOT_FOUND, "Analisis ini belum punya data untuk diunduh."),
+        },
+        Err(response) => response,
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Selisih harga tampil properti yang dipilih, dari laporan harga yang sama dengan agen Rate Parity.

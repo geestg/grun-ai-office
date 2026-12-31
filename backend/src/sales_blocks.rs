@@ -311,7 +311,7 @@ pub(crate) const ON_THE_BOOKS: Gap = Gap {
 };
 pub(crate) const HOURS: Gap = Gap {
     block: "Today, hour by hour",
-    needs: "Live now dan Strength of the day juga menunggu ini. VHP mencatat tanggal booking tanpa jam, jadi perlu produksi VHP hari ini, kemarin, dan hari yang sama minggu lalu, ditambah chat WhatsApp per jam. Keduanya belum diizinkan.",
+    needs: "VHP mencatat tanggal booking tanpa jam, dan chat WhatsApp per jam belum boleh dibaca. Sampai keduanya ada, Live Now dan Strength of the Day memakai total hari, bukan jam yang sama.",
 };
 const COMPARISONS: Gap = Gap {
     block: "Pembanding periode sebelumnya dan tahun lalu",

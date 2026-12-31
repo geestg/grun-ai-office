@@ -1,0 +1,369 @@
+//! Analitik organik Social Media. LinkedIn, Instagram, dan kanal lain adalah kanal di dalam satu fungsi. Metrik dua
+//! platform tidak pernah dijumlahkan, karena tiap platform mendefinisikan tayangan dan interaksinya sendiri.
+
+use crate::{
+    briefing::day,
+    consent::Source,
+    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
+    sales_scope::DateRange,
+};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Days, NaiveDate, Utc};
+use grun_ai_office::{linkedin, linkedin_report::PAGES};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// Kanal organik beserta alasan bila akunnya belum dapat dibaca, menurut pemeriksaan Windsor 31 Desember 2026.
+pub(super) const PLATFORMS: [(&str, &str, &str); 5] = [
+    ("linkedin", "LinkedIn", "Sumber LinkedIn belum terhubung."),
+    ("instagram", "Instagram", "Akun Instagram yang terhubung di Windsor.ai bukan akun merek GRÜN Resorts atau Stilt Studios, jadi tidak dipakai."),
+    ("facebook", "Facebook", "Halaman Facebook merek belum dipilih di Windsor.ai."),
+    ("pinterest", "Pinterest", "Akun Pinterest merek belum dipilih di Windsor.ai."),
+    ("tiktok", "TikTok", "Akun TikTok merek belum dipilih di Windsor.ai."),
+];
+const POSTS: usize = 10;
+
+pub(super) fn brand(slug: &str) -> &'static str {
+    PAGES.iter().find(|page| page.2 == slug).map_or("", |page| page.1)
+}
+
+fn platform(slug: &str) -> &'static str {
+    PLATFORMS.iter().find(|known| known.0 == slug).map_or("", |known| known.1)
+}
+
+/// Satu tanggal. `None` berarti sumber tidak memberi nilai.
+#[derive(Clone, Copy, Default)]
+struct Daily {
+    impressions: Option<u64>,
+    reach: Option<u64>,
+    engagements: Option<u64>,
+    follows: Option<u64>,
+}
+
+struct Post {
+    date: NaiveDate,
+    kind: String,
+    impressions: Option<u64>,
+    reach: Option<u64>,
+    engagements: Option<u64>,
+    clicks: Option<u64>,
+}
+
+/// Satu akun merek di satu platform.
+struct Channel {
+    platform: &'static str,
+    brand: &'static str,
+    days: BTreeMap<NaiveDate, Daily>,
+    followers: Option<u64>,
+    posts: Vec<Post>,
+}
+
+pub(super) struct Feed {
+    channels: Vec<Channel>,
+    synthetic: bool,
+    source: String,
+    retrieved: Option<DateTime<Utc>>,
+}
+
+fn before(range: DateRange) -> DateRange {
+    let length = Days::new(range.dates().count() as u64);
+    DateRange { start: range.start - length, end: range.end - length }
+}
+
+impl Channel {
+    fn name(&self) -> String {
+        format!("{} · {}", platform(self.platform), brand(self.brand))
+    }
+
+    /// Jumlah periode, hanya bila setiap tanggalnya punya nilai.
+    fn total(&self, range: DateRange, of: fn(&Daily) -> Option<u64>) -> Option<u64> {
+        range.dates().map(|date| self.days.get(&date).and_then(of)).sum()
+    }
+
+    fn on(&self, date: NaiveDate, of: fn(&Daily) -> Option<u64>) -> Option<u64> {
+        self.days.get(&date).and_then(of)
+    }
+}
+
+impl Feed {
+    /// Fixture sintetis multi-platform. Tanggal terakhirnya mengikuti akhir periode yang diminta.
+    pub(super) fn fixture(end: NaiveDate) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Fixture {
+            source: String,
+            channels: Vec<Series>,
+        }
+        #[derive(Deserialize)]
+        struct Series {
+            platform: String,
+            brand: String,
+            impressions: Vec<Option<u64>>,
+            reach: Vec<Option<u64>>,
+            engagements: Vec<Option<u64>>,
+            follows: Vec<Option<u64>>,
+            followers: u64,
+            posts: Vec<Sample>,
+        }
+        #[derive(Deserialize)]
+        struct Sample {
+            days_ago: u64,
+            kind: String,
+            impressions: u64,
+            reach: u64,
+            engagements: u64,
+            clicks: u64,
+        }
+        let fixture: Fixture = serde_json::from_str(include_str!("../../fixtures/social-media.json"))?;
+        ensure!(fixture.source == "Fixture sintetis", "Fixture Social Media harus berlabel sintetis.");
+        let channels = fixture.channels.into_iter().map(|series| {
+            let first = end - Days::new(series.impressions.len() as u64 - 1);
+            Ok(Channel {
+                platform: PLATFORMS.iter().find(|known| known.0 == series.platform).context("Platform fixture tidak dikenal.")?.0,
+                brand: PAGES.iter().find(|page| page.2 == series.brand).context("Merek fixture tidak dikenal.")?.2,
+                days: series.impressions.iter().enumerate().map(|(at, impressions)| (first + Days::new(at as u64), Daily {
+                    impressions: *impressions, reach: series.reach[at], engagements: series.engagements[at], follows: series.follows[at],
+                })).collect(),
+                followers: Some(series.followers),
+                posts: series.posts.into_iter().map(|post| Post {
+                    date: end - Days::new(post.days_ago), kind: post.kind, impressions: Some(post.impressions), reach: Some(post.reach),
+                    engagements: Some(post.engagements), clicks: Some(post.clicks),
+                }).collect(),
+            })
+        }).collect::<Result<_>>()?;
+        Ok(Self { channels, synthetic: true, source: fixture.source, retrieved: None })
+    }
+
+    /// LinkedIn Organic kedua merek untuk periode ini dan periode sebelumnya. Pertumbuhan followers terbit sehari
+    /// lebih lambat, jadi diminta terpisah supaya hari terakhir metrik lain tidak ikut hilang.
+    pub(super) fn windsor(range: DateRange) -> Result<Self> {
+        let ids = PAGES.map(|page| page.0).join(",");
+        let start = before(range).start;
+        let read = |start, fields| linkedin::rows(&ids, start, range.end, fields);
+        let (daily, follows, followers, posts) = std::thread::scope(|scope| {
+            let daily = scope.spawn(|| read(start, "date,account_id,account_name,account_analytics_impression_count,account_analytics_unique_impressions_count,account_analytics_total_engagements"));
+            let follows = scope.spawn(|| read(start, "date,account_id,followers_gain_organic,followers_gain_paid"));
+            let followers = scope.spawn(|| read(range.end, "account_id,organization_follower_count"));
+            let posts = scope.spawn(|| read(range.start, "account_id,share_id,share_created_time,share_post_type,share_impression_count,share_unique_impressions_count,share_total_engagements,share_clicks_count"));
+            (daily.join(), follows.join(), followers.join(), posts.join())
+        });
+        let gone = |_| anyhow::anyhow!("Pembacaan LinkedIn terhenti.");
+        let daily = daily.map_err(gone)??;
+        // Bagian tambahan yang gagal dibaca menjadi kosong; angka utamanya tetap tampil.
+        let extra = |found: std::thread::Result<Result<Vec<Value>>>, name: &str| {
+            found.map_err(gone).and_then(|found| found).unwrap_or_else(|error| {
+                eprintln!("LinkedIn {name}: {error}");
+                Vec::new()
+            })
+        };
+        let (follows, followers, posts) = (extra(follows, "followers baru"), extra(followers, "followers"), extra(posts, "konten"));
+        let id = |row: &Value| row["account_id"].as_str().map_or_else(|| row["account_id"].to_string(), str::to_owned);
+        let date = |value: &Value| value.as_str().and_then(|text| text.get(..10)?.parse::<NaiveDate>().ok());
+        let channels = PAGES.iter().map(|(account, name, slug)| {
+            let mine = |rows: &[Value]| rows.iter().filter(|row| id(row) == *account).cloned().collect::<Vec<_>>();
+            let mut days = BTreeMap::<NaiveDate, Daily>::new();
+            for row in mine(&daily) {
+                let plain = |text: &str| text.trim().to_lowercase().replace('ü', "u");
+                ensure!(row["account_name"].as_str().is_some_and(|found| plain(found) == plain(name)), "Nama akun LinkedIn tidak cocok dengan {name}.");
+                let day = days.entry(date(&row["date"]).context("Tanggal LinkedIn tidak terbaca.")?).or_default();
+                ensure!(day.impressions.is_none(), "Tanggal LinkedIn {name} ganda.");
+                day.impressions = linkedin::count(&row["account_analytics_impression_count"])?;
+                day.reach = linkedin::count(&row["account_analytics_unique_impressions_count"])?;
+                day.engagements = linkedin::count(&row["account_analytics_total_engagements"])?;
+            }
+            for row in mine(&follows) {
+                let Some(date) = date(&row["date"]) else { continue };
+                // Koreksi negatif dari LinkedIn bukan followers baru, jadi tanggalnya dibiarkan kosong.
+                let gain = |key: &str| linkedin::count(&row[key]).ok().flatten();
+                days.entry(date).or_default().follows = gain("followers_gain_organic").map(|organic| organic + gain("followers_gain_paid").unwrap_or(0));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            let posts = mine(&posts).into_iter().filter(|row| row["share_id"].as_str().is_some_and(|id| seen.insert(id.to_owned()))).filter_map(|row| {
+                let count = |key: &str| linkedin::count(&row[key]).ok().flatten();
+                Some(Post {
+                    date: date(&row["share_created_time"]).filter(|date| range.start <= *date && *date <= range.end)?,
+                    kind: row["share_post_type"].as_str().unwrap_or("post").replace('_', " ").to_lowercase(),
+                    impressions: count("share_impression_count"), reach: count("share_unique_impressions_count"),
+                    engagements: count("share_total_engagements"), clicks: count("share_clicks_count"),
+                })
+            }).collect();
+            let followers = mine(&followers).iter().filter_map(|row| linkedin::count(&row["organization_follower_count"]).ok().flatten()).max();
+            Ok(Channel { platform: "linkedin", brand: slug, days, followers, posts })
+        }).collect::<Result<Vec<_>>>()?;
+        ensure!(channels.iter().any(|channel| !channel.days.is_empty()), "Windsor tidak mengembalikan baris LinkedIn untuk periode ini.");
+        Ok(Self { channels, synthetic: false, source: "LinkedIn Organic via Windsor.ai".into(), retrieved: Some(Utc::now()) })
+    }
+
+    /// `Err` berisi alasan bila kanal yang dipilih belum punya data.
+    pub(super) fn document(&self, on: Option<&str>, of: Option<&str>, range: DateRange) -> Result<Document, String> {
+        let mut chosen: Vec<_> = self.channels.iter().filter(|channel| on.is_none_or(|slug| channel.platform == slug) && of.is_none_or(|slug| channel.brand == slug)).collect();
+        if chosen.is_empty() {
+            let reason = on.and_then(|slug| PLATFORMS.iter().find(|known| known.0 == slug)).filter(|known| !self.channels.iter().any(|channel| channel.platform == known.0)).map(|known| known.2);
+            return Err(reason.map_or_else(|| "Merek ini belum punya akun yang terbaca di kanal itu.".into(), str::to_owned));
+        }
+        // Urutan tetap: kanal menurut daftarnya, lalu GRÜN Resorts sebelum Stilt Studios seperti di Morning Board.
+        chosen.sort_by_key(|channel| (PLATFORMS.iter().position(|known| known.0 == channel.platform), channel.brand));
+        let mut platforms: Vec<&str> = Vec::new();
+        let mut brands: Vec<&str> = Vec::new();
+        for channel in &chosen {
+            if !platforms.contains(&channel.platform) { platforms.push(channel.platform); }
+            if !brands.contains(&brand(channel.brand)) { brands.push(brand(channel.brand)); }
+        }
+        let mut out = Document::new(Kind::SocialMedia, brands.join(" dan "), "tanggal UTC", range.start, range.end);
+        out.synthetic = self.synthetic;
+        out.sources = vec![Source::Linkedin];
+        let last = before(range);
+        let change = |now: Option<u64>, base: Option<u64>| now.zip(base.filter(|base| *base > 0)).map(|(now, base)| (now as f64 / base as f64 - 1.0) * 100.0);
+        let rate = |part: Option<u64>, whole: Option<u64>| part.zip(whole.filter(|whole| *whole > 0)).map(|(part, whole)| part as f64 / whole as f64 * 100.0);
+        let say = |value: Value, unit: Unit| shown(&value, unit).unwrap_or_default();
+        let length = range.dates().count();
+
+        let mut changes = Vec::new();
+        let rows: Vec<_> = chosen.iter().map(|channel| {
+            let totals = |of: fn(&Daily) -> Option<u64>| (channel.total(range, of), channel.total(last, of));
+            let ((views, views_before), (acts, acts_before)) = (totals(|day| day.impressions), totals(|day| day.engagements));
+            let reach = channel.total(range, |day| day.reach).map(|total| total as f64 / length as f64);
+            let (moved, share) = (change(views, views_before), rate(acts, views));
+            let known = range.dates().filter(|date| channel.on(*date, |day| day.impressions).is_some()).count();
+            if known < length {
+                out.missing.push(Missing { title: format!("Tayangan {}", channel.name()), reason: format!("{} dari {length} hari tidak punya nilai di sumber.", length - known) });
+            }
+            if let Some(views) = views {
+                let against = moved.map_or_else(|| ", tanpa pembanding".into(), |moved| format!(", {} terhadap periode sebelumnya", say(json!(moved), Unit::Change)));
+                out.findings.push(format!("{}: {} tayangan{against}.", channel.name(), say(json!(views), Unit::Count)));
+            }
+            changes.extend(moved.map(|moved| (moved, channel.name())));
+            let label = if platforms.len() > 1 { channel.name() } else { brand(channel.brand).to_owned() };
+            out.kpis.push(Kpi { label: format!("Tayangan {label}"), unit: Unit::Count, value: json!(views) });
+            if platforms.len() == 1 {
+                out.kpis.push(Kpi { label: format!("Engagement rate {label}"), unit: Unit::Percent, value: json!(share) });
+            }
+            vec![json!(channel.name()), json!(views), json!(views_before), json!(moved), json!(reach), json!(acts), json!(change(acts, acts_before)), json!(share), json!(channel.followers)]
+        }).collect();
+        let measures: Vec<_> = [3, 6].into_iter().filter(|at| rows.iter().any(|row| row[*at].is_number())).collect();
+        let summary = Section::new("Ringkasan per kanal", Table::new(&[
+            ("Kanal", Unit::Text), ("Tayangan", Unit::Count), ("Periode sebelumnya", Unit::Count), ("Perubahan tayangan", Unit::Change), ("Reach per hari", Unit::Decimal),
+            ("Interaksi", Unit::Count), ("Perubahan interaksi", Unit::Change), ("Engagement rate", Unit::Percent), ("Followers", Unit::Count),
+        ], rows)).note("Interaksi berarti klik, reaksi, komentar, dan pembagian ulang. Engagement rate membagi interaksi dengan tayangan. Angka antarplatform tidak dijumlahkan karena definisinya berbeda.");
+        let summary = if measures.is_empty() { summary } else {
+            summary.chart(ChartSpec::diverging("Perubahan terhadap periode sebelumnya", "Kanal mana yang naik atau turun?", &measures, "Periode sebelumnya"))
+        };
+
+        // Rincian per hari dan per konten tampil begitu satu platform menjadi pokok bahasannya.
+        for slug in &platforms {
+            let mine: Vec<_> = chosen.iter().filter(|channel| channel.platform == *slug).collect();
+            let daily = |title: &str, chart: &str, purpose: &str, note: Option<&str>, of: fn(&Daily) -> Option<u64>| {
+                let known = range.dates().filter(|date| mine.iter().any(|channel| channel.on(*date, of).is_some())).count();
+                let mut columns = vec![("Tanggal UTC", Unit::Text)];
+                columns.extend(mine.iter().map(|channel| (brand(channel.brand), Unit::Count)));
+                let rows = range.dates().map(|date| std::iter::once(json!(date.to_string())).chain(mine.iter().map(|channel| json!(channel.on(date, of)))).collect()).collect();
+                let title = if platforms.len() > 1 { format!("{title}, {}", platform(slug)) } else { title.into() };
+                let section = Section::new(&title, Table::new(&columns, rows)).chart(ChartSpec::line(chart, purpose, &(1..=mine.len()).collect::<Vec<_>>()));
+                (known > 1).then(|| match note { Some(note) => section.note(note), None => section })
+            };
+            out.sections.extend(daily("Tren tayangan", "Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", None, |day| day.impressions));
+            if platforms.len() > 1 { continue }
+            out.sections.extend(daily("Reach", "Akun unik yang dijangkau per hari", "Berapa orang berbeda yang melihat setiap hari?", Some("Reach dihitung unik per hari. Satu orang bisa muncul di beberapa hari, jadi angkanya tidak dijumlahkan."), |day| day.reach));
+            out.sections.extend(daily("Engagement", "Interaksi per hari", "Hari mana yang paling banyak ditanggapi?", None, |day| day.engagements));
+            out.sections.extend(daily("Pertumbuhan followers", "Followers baru per hari", "Apakah pengikut bertambah merata?", None, |day| day.follows));
+            if range.dates().any(|date| mine.iter().any(|channel| channel.on(date, |day| day.follows).is_none())) {
+                out.missing.push(Missing { title: "Followers baru".into(), reason: "Sumber menerbitkan followers baru lebih lambat daripada tayangan, jadi tanggal terakhir bisa kosong.".into() });
+            }
+            let mut posts: Vec<_> = mine.iter().flat_map(|channel| channel.posts.iter().map(|post| (channel.brand, post))).filter(|(_, post)| (range.start..=range.end).contains(&post.date)).collect();
+            posts.sort_by_key(|(_, post)| std::cmp::Reverse(post.impressions));
+            let mut names = BTreeMap::<String, usize>::new();
+            let rows: Vec<_> = posts.iter().take(POSTS).map(|(slug, post)| {
+                let mut name = format!("{}, {}", crate::briefing::short_day(post.date, range.end), post.kind);
+                if mine.len() > 1 { name += &format!(", {}", brand(slug)); }
+                let times = names.entry(name.clone()).or_default();
+                *times += 1;
+                if *times > 1 { name += &format!(" ({times})"); }
+                vec![json!(name), json!(post.impressions), json!(post.reach), json!(post.engagements), json!(rate(post.engagements, post.impressions)), json!(post.clicks)]
+            }).collect();
+            if let Some(best) = rows.first().filter(|row| row[1].is_number()) {
+                out.findings.push(format!("Konten dengan tayangan tertinggi: {}, {} tayangan.", best[0].as_str().unwrap_or_default(), say(best[1].clone(), Unit::Count)));
+                let section = Section::new("Performa konten", Table::new(&[("Konten", Unit::Text), ("Tayangan", Unit::Count), ("Reach", Unit::Count), ("Interaksi", Unit::Count), ("Engagement rate", Unit::Percent), ("Klik", Unit::Count)], rows))
+                    .chart(ChartSpec::ranking("Konten yang terbit pada periode ini", "Konten mana yang paling banyak dilihat dan ditanggapi?", &[1, 3]));
+                out.sections.push(section.note(format!("{} dari {} konten yang terbit pada periode ini, menurut tayangan sejak terbit.", posts.len().min(POSTS), posts.len())));
+            } else {
+                out.missing.push(Missing { title: "Performa konten".into(), reason: "Tidak ada konten yang tercatat terbit pada periode ini.".into() });
+            }
+        }
+        // Satu platform dibuka oleh trennya; beberapa platform oleh perbandingannya.
+        let at = if platforms.len() == 1 { out.sections.len().min(1) } else { 0 };
+        out.sections.insert(at, summary);
+        if on.is_none() {
+            let absent: Vec<_> = PLATFORMS.iter().filter(|known| !self.channels.iter().any(|channel| channel.platform == known.0)).collect();
+            out.missing.extend(absent.iter().map(|(_, name, reason)| Missing { title: (*name).into(), reason: (*reason).into() }));
+            out.sections.push(Section::new("Status setiap kanal", Table::new(&[("Kanal", Unit::Text), ("Status", Unit::Text), ("Keterangan", Unit::Text)],
+                PLATFORMS.iter().map(|(slug, name, reason)| {
+                    let read: Vec<_> = self.channels.iter().filter(|channel| channel.platform == *slug).map(|channel| brand(channel.brand)).collect();
+                    if read.is_empty() { vec![json!(name), json!("belum tersedia"), json!(reason)] } else { vec![json!(name), json!("terbaca"), json!(read.join(" dan "))] }
+                }).collect())));
+        }
+
+        changes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, name) in changes.iter().filter(|(moved, _)| moved.round() < 0.0) {
+            out.recommendations.push(format!("Tayangan {name} turun. Bandingkan jumlah dan jenis konten yang terbit pada kedua periode sebelum mengubah jadwal."));
+        }
+        out.recommendations.push("Ulangi format konten yang paling banyak ditanggapi, lalu bandingkan hasilnya pada periode berikutnya. Sumber tidak mencatat penyebab naik turunnya tayangan.".into());
+        if out.findings.is_empty() {
+            out.findings.push("Tayangan periode ini belum lengkap, jadi totalnya tidak dihitung.".into());
+        }
+        out.origins.push(Origin {
+            name: self.source.clone(),
+            agent: "Social Media".into(),
+            time: self.retrieved.map(|at| { let at = at.with_timezone(&crate::sales_production::WITA); format!("diambil {} {} WITA", day(at.date_naive()), at.format("%H:%M")) }),
+            status: if chosen.iter().all(|channel| channel.total(range, |day| day.impressions).is_some()) { COMPLETE } else { PARTIAL }.into(),
+            scope: format!("Performa organik {}", platforms.iter().map(|slug| platform(slug)).collect::<Vec<_>>().join(" dan ")),
+        });
+        out.settle();
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn range(days: u64) -> DateRange {
+        let end: NaiveDate = "2026-12-30".parse().unwrap();
+        DateRange { start: end - Days::new(days - 1), end }
+    }
+
+    #[test]
+    fn platforms_stay_apart_and_brands_stay_distinguishable() {
+        let feed = Feed::fixture(range(7).end).unwrap();
+        let all = feed.document(None, None, range(30)).unwrap();
+        all.validate().unwrap();
+        let public = all.public();
+        let names: Vec<_> = public["sections"][0]["rows"].as_array().unwrap().iter().map(|row| row[0].as_str().unwrap().to_owned()).collect();
+        assert_eq!(names, ["LinkedIn · GRÜN Resorts", "LinkedIn · Stilt Studios", "Instagram · GRÜN Resorts"]);
+        assert!(public["sections"][0]["total"].is_null(), "metrik lintas platform tidak dijumlahkan");
+        assert!(all.missing.iter().any(|gap| gap.title == "Pinterest"));
+        let one = feed.document(Some("linkedin"), Some("stilt-studios"), range(30)).unwrap();
+        one.validate().unwrap();
+        assert_eq!(one.property, "Stilt Studios");
+        let titles: Vec<_> = one.public()["sections"].as_array().unwrap().iter().map(|section| section["title"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(titles, ["Tren tayangan", "Ringkasan per kanal", "Reach", "Engagement", "Pertumbuhan followers", "Performa konten"]);
+        assert!(!one.missing.iter().any(|gap| gap.title == "Pinterest"), "kanal lain tidak membuat LinkedIn parsial");
+    }
+
+    #[test]
+    fn a_missing_day_withholds_the_total() {
+        let mut feed = Feed::fixture(range(7).end).unwrap();
+        feed.channels.truncate(1);
+        feed.channels[0].days.remove(&range(7).start);
+        let found = feed.document(None, None, range(7)).unwrap();
+        found.validate().unwrap();
+        assert!(found.kpis[0].value.is_null());
+        assert_eq!(found.status, PARTIAL);
+    }
+
+    #[test]
+    fn an_unconnected_channel_explains_itself() {
+        let feed = Feed::fixture(range(7).end).unwrap();
+        assert!(feed.document(Some("pinterest"), None, range(7)).err().unwrap().contains("Pinterest"));
+        assert!(feed.document(Some("instagram"), Some("stilt-studios"), range(7)).is_err());
+    }
+}

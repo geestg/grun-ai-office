@@ -1,12 +1,13 @@
 import { getCode } from './chat.js';
 import { chart } from './chart.js';
 import { icon } from './icons.js';
+import { tick } from './motion.js';
 
 // Laporan terbit dan hasil terjadwal agen. Angka datang sudah diformat dan diperiksa backend;
 // grafiknya digambar oleh chart.js.
 const cache = new Map();
 // Jenis dokumen backend dan namanya bagi manajer; juga pilihan di formulir laporan khusus.
-export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'room-production': 'Room Production', 'morning-board': 'Morning Board' };
+export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', pricing: 'Pricing & Yielding', b2b: 'Prioritas B2B', 'social-media': 'Social Media', linkedin: 'Social Media, LinkedIn', 'repeat-guest': 'Repeat Guest', 'room-production': 'Room Production', 'morning-board': 'Morning Board' };
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -27,8 +28,10 @@ export function report(id) {
 }
 export const forgetReports = () => cache.clear();
 
-async function download(id, format) {
-  const response = await office(`reports/${encodeURIComponent(id)}/laporan.${format}`, 'response');
+// Laporan tersimpan diunduh menurut ID-nya; analisis fungsi bisnis menurut filter yang sedang dipakai.
+const fileOf = ({ id, files = `reports/${encodeURIComponent(id)}`, query = '' }, format) => `${files}/laporan.${format}${query && `?${query}`}`;
+async function download(card, format) {
+  const response = await office(fileOf(card, format), 'response');
   const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '')?.[1] || `laporan.${format}`;
   const url = URL.createObjectURL(await response.blob());
   el('a', { href: url, download: name }).click();
@@ -46,7 +49,7 @@ export function downloads(card, onNeedCode) {
       button.disabled = true;
       button.ariaBusy = 'true';
       let mark = 'check';
-      try { await download(card.id, format); } catch (error) {
+      try { await download(card, format); } catch (error) {
         if (error.code === 401) onNeedCode();
         button.lastChild.textContent = ' gagal, coba lagi';
         mark = 'download';
@@ -80,6 +83,27 @@ export const briefLabel = (entry) => {
   label.title = statusLabel(entry).textContent;
   return label;
 };
+
+const WITA = { timeZone: 'Asia/Makassar' };
+export const clock = (iso) => new Date(iso).toLocaleTimeString('id-ID', { ...WITA, hour: '2-digit', minute: '2-digit' });
+const dayOf = (iso) => new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'long', year: 'numeric' });
+export const moment = (iso, now = new Date()) => `${dayOf(iso) === dayOf(now) ? 'hari ini' : new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short' })} ${clock(iso)} WITA`;
+export const shared = (node, name) => { node.dataset.share = name; return node; };
+// Periode, waktu pemeriksaan, fungsi, dan sumber satu laporan.
+export function facts(entry, owner) {
+  const scheduled = entry.scheduled && clock(entry.checked_at) !== clock(entry.created_at);
+  return el('dl', { className: 'facts' }, ...[
+    ['Periode', entry.period || 'belum tersedia'],
+    scheduled ? ['Terakhir diperiksa', `${moment(entry.checked_at)}, terbit ${clock(entry.created_at)}`] : ['Terakhir diperiksa', moment(entry.created_at)],
+    owner && ['Fungsi', owner],
+    ['Sumber', entry.source || 'belum tersedia'],
+  ].filter(Boolean).map(([term, detail]) => el('div', {}, el('dt', { textContent: term }), el('dd', { textContent: detail, title: detail }))));
+}
+export const figures = (entry, from = new Map()) => entry.kpis.length > 0 && shared(el('dl', { className: `kpis${[[14, ' long'], [11, ' mid']].find(([size]) => entry.kpis.some(({ value }) => value?.length > size))?.[1] || ''}` }, ...entry.kpis.map(({ label, value }) => {
+  const detail = el('dd', { textContent: value ?? 'belum tersedia' });
+  if (from.has(label)) queueMicrotask(() => tick(detail, from.get(label), value));
+  return el('div', {}, el('dt', { textContent: label, title: label }), detail);
+})), 'angka');
 
 const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
 const numbers = (text) => (text.replace(new RegExp(`\\b\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g'), '').match(/\d[\d.]*(?:,\d+)?/g) || []).map((found) => found.replace(/\.$/, ''));
@@ -131,18 +155,23 @@ function pickRow(node, row) {
   found?.classList.add('picked');
   found?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
-const sectionOf = (section) => {
+// `kept` berisi grafik yang sudah tampil menurut judul bagiannya. Grafik dengan bentuk yang sama dipakai lagi, jadi
+// batang dan garisnya bergerak dari nilai lama saat filternya diganti.
+const sectionOf = (section, kept) => {
   const grid = section.chart ? more('Tabel', table(section)) : table(section);
   if (section.chart) grid.open = section.rows.length <= SHORT;
   const node = el('section', {}, el('h4', { textContent: section.title }));
-  node.append(...[section.chart && chart(section.chart, { onPick: (row) => pickRow(node, row) }), grid, section.note && el('p', { className: 'note', textContent: section.note })].filter(Boolean));
+  const old = section.chart && kept?.get(section.title);
+  const figure = section.chart && (old?.renew(section.chart) ? old : chart(section.chart, { onPick: (row) => pickRow(figure.closest('section'), row) }));
+  if (figure) figure.dataset.section = section.title;
+  node.append(...[figure, grid, section.note && el('p', { className: 'note', textContent: section.note })].filter(Boolean));
   return node;
 };
 const list = (title, items) => el('section', {}, el('h4', { textContent: title }), el('ul', {}, ...items.map((textContent) => el('li', { textContent }))));
 
 // Isi satu laporan: grafik utama lebih dulu, dengan analisis dan rekomendasi di sampingnya; bagian lain menyusul di bawah.
 // `pick` = [judul bagian, nomor baris] yang dipilih dari grafik di kartunya.
-export function body(document, pick) {
+export function body(document, pick, kept) {
   const analysis = meaningful(document.findings, document.kpis);
   const lead = document.sections.find((section) => section.chart) || document.sections[0];
   const rest = document.sections.filter((section) => section !== lead);
@@ -151,11 +180,21 @@ export function body(document, pick) {
   const sources = el('section', {}, el('h4', { textContent: 'Sumber dan proses' }),
     el('ul', {}, ...document.origins.map((origin) => el('li', { textContent: `${origin.name}: ${origin.scope}. ${origin.time ? `Waktu sumber ${origin.time}` : 'Waktu sumber belum tersedia'}, ${origin.status}.` }))),
     document.steps.length > 0 && el('ol', {}, ...document.steps.map((step) => el('li', { textContent: `${step.agent}: ${step.done}.` }))));
-  const part = (sections) => el('div', { className: 'evidence' }, ...sections.map((section) => {
-    const node = sectionOf(section);
-    if (pick?.[0] === section.title) setTimeout(() => pickRow(node, pick[1]), PICK_MS);
-    return node;
-  }));
+  // Grafik dengan skala bersama dibaca sebagai satu kelompok berdampingan.
+  const part = (sections) => {
+    const evidence = el('div', { className: 'evidence' });
+    let group = null;
+    for (const section of sections) {
+      const node = sectionOf(section, kept);
+      if (pick?.[0] === section.title) setTimeout(() => pickRow(node, pick[1]), PICK_MS);
+      if (!section.chart?.shared) { group = null; evidence.append(node); continue; }
+      if (!group) { group = el('div', { className: 'multiples', role: 'group', ariaLabel: section.chart.purpose }); evidence.append(group); }
+      const details = node.querySelector('details');
+      if (details) details.open = false;
+      group.append(node);
+    }
+    return evidence;
+  };
   return el('div', { className: 'report-body' }, part([lead].filter(Boolean)),
     el('div', { className: 'reading' }, list('Analisis', analysis.length ? analysis : document.findings), list('Rekomendasi', document.recommendations), gaps, sources),
     rest.length > 0 && part(rest));

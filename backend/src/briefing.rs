@@ -445,7 +445,7 @@ impl Collected {
             stale_days,
             figures,
             note: Some(report.capacity_note().into()),
-            link: "reporting-desk/sales-production".into(),
+            link: "ruang-koordinator/fungsi/sales-pick-up".into(),
             sources: vec![Source::Vhp],
             // Tanpa target, Pick Up tetap membuka briefing karena umur datanya perlu terbaca lebih dulu.
             weight: match target {
@@ -913,7 +913,7 @@ fn guest_item(report: &Value, date: NaiveDate) -> Option<Item> {
             figure("Kasus dalam prioritas", report["derived"]["priority"].as_array()?.len().to_string()),
         ],
         note: None,
-        link: "operations-desk".into(),
+        link: "ruang-koordinator/fungsi/operations".into(),
         sources: vec![Source::Operations],
         weight: if unhappy == 0 { 0 } else if stale_days.is_some() { 65 } else { 80 },
     })
@@ -987,7 +987,7 @@ fn social_item(snapshot: &Value, previous: Option<&Value>, week: DateRange) -> O
         stale_days: None,
         figures,
         note: None,
-        link: format!("social-media/linkedin/{slug}"),
+        link: format!("ruang-koordinator/fungsi/social-media?platform=linkedin&brand={slug}"),
         sources: vec![Source::Linkedin],
         weight: if signal { 40 } else { 0 },
     })
@@ -1484,7 +1484,7 @@ pub(super) mod tests {
             stale_days: Some(8),
             figures: vec![figure("Room nights", nights), figure("Capaian target", "58%")],
             note: None,
-            link: "reporting-desk/sales-production".into(),
+            link: "ruang-koordinator/fungsi/sales-pick-up".into(),
             sources: vec![Source::Vhp],
             weight,
         }

@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "repeat_guest_v1",
+  "description": "Satu baris agregat dari view ai_office_repeat_guest_v1. Kolom lain, termasuk nama, email, telepon, dan nomor reservasi, membuat seluruh respons ditolak. Kelompok berisi 1 sampai 4 tamu juga ditolak.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source",
+    "property",
+    "as_of",
+    "since",
+    "identified_guests",
+    "repeat_guests",
+    "stays_without_identity",
+    "paid_stays",
+    "visits",
+    "upcoming",
+    "sources",
+    "segments",
+    "months"
+  ],
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "property": {
+      "const": "GRÜN Uluwatu"
+    },
+    "as_of": {
+      "type": "string",
+      "format": "date"
+    },
+    "since": {
+      "type": "string",
+      "format": "date"
+    },
+    "identified_guests": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "repeat_guests": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Tamu dengan sedikitnya dua kunjungan. Selalu disebut sebagai batas minimum"
+    },
+    "stays_without_identity": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "paid_stays": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "visits": {
+      "type": "array",
+      "description": "Jumlah guests harus sama dengan repeat_guests",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "visits",
+          "guests"
+        ],
+        "properties": {
+          "visits": {
+            "type": "string"
+          },
+          "guests": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    "upcoming": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bookings",
+        "repeat_bookings"
+      ],
+      "properties": {
+        "bookings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repeat_bookings": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "identified",
+          "repeat"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "identified": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "identified",
+          "repeat"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "identified": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
+          }
+        }
+      }
+    },
+    "months": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "month",
+          "identified",
+          "repeat"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$"
+          },
+          "identified": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ],
+            "description": "Null berarti terlalu sedikit tamu untuk ditampilkan"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ],
+            "description": "Null berarti terlalu sedikit tamu untuk ditampilkan"
+          }
+        }
+      }
+    }
+  }
+}

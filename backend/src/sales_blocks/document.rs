@@ -3,7 +3,7 @@
 use super::{Metrics, OTHERS, PICK_UP_GROUPS, SalesReport, charts, length};
 use crate::{
     consent::Source,
-    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
+    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, outliers, shown},
     sales_scope::DateRange,
 };
 use serde_json::{Value, json};
@@ -182,6 +182,11 @@ impl SalesReport {
             if let Some(change) = total.mom_revenue {
                 found.push(format!("Bulan berjalan: revenue {} MoM{}.", text(change, Unit::Change), total.yoy_revenue.map_or_else(String::new, |change| format!(" dan {} YoY", text(change, Unit::Change)))));
             }
+        }
+        // Hari yang jauh di atas hari lain tidak diubah, tetapi manager diminta memastikan bookingnya.
+        let nights: Vec<_> = self.days.iter().map(|day| day.room_nights.map(|nights| nights as f64)).collect();
+        if outliers(&nights).contains(&nights.len().wrapping_sub(1)) {
+            advice.push("Room nights hari terakhir jauh di atas hari lain. Pastikan booking terbesarnya dengan tim Sales sebelum membacanya sebagai tren.".into());
         }
         if group(PICK_UP_GROUPS[3]).is_some() {
             advice.push("Petakan kanal yang belum dikenal supaya porsi grupnya akurat.".into());

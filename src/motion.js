@@ -63,17 +63,7 @@ export function fade(node) {
   if (!calm()) play(node, { opacity: [0, 1] }, { duration: 0.3 }, () => clear(node, 'opacity'));
 }
 
-// ---------- panel di samping kantor ----------
-export function slide(panel, show) {
-  if (show === (panel.dataset.shown === 'true')) return;
-  panel.dataset.shown = String(show);
-  panel.hidden = false;
-  const settle = () => { clear(panel, 'transform', 'opacity'); panel.hidden = !show; };
-  if (calm()) { halt(panel); settle(); return; }
-  const away = matchMedia('(max-width: 760px)').matches ? 'translate(0px, 24px)' : 'translate(32px, 0px)';
-  if (show && !running.has(panel)) Object.assign(panel.style, { transform: away, opacity: '0' });
-  play(panel, { transform: show ? 'translate(0px, 0px)' : away, opacity: show ? 1 : 0 }, show ? { ...SPRING, opacity: { duration: 0.2 } } : { duration: 0.2 }, settle);
-}
+// ---------- kolom halaman ----------
 // Kolom dan panel bergeser ke tempat barunya tanpa menyusun ulang teksnya.
 export function glide(nodes, change) {
   for (const node of nodes) { halt(node); clear(node, 'transform'); }

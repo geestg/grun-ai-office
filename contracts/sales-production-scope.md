@@ -20,7 +20,7 @@ Pemeriksaan 30 Desember 2026 pada kontrak ini, Issue #10, #12, dan #18, serta em
 
 ## Blok acuan
 
-Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memakai tanggal booking. Booking batal dan complimentary dikecualikan. Laporan ada di Reporting Desk dan di chat lewat `Tampilkan Sales Production lengkap <properti> <tanggal>`.
+Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memakai tanggal booking. Booking batal dan complimentary dikecualikan. Laporan ada di **Sales & Pick Up** pada halaman Koordinator dan di chat lewat `Tampilkan Sales Production lengkap <properti> <tanggal>`.
 
 | Blok | Definisi | Sumber dan status |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Definisi berikut mengikuti acuan “Grün · Sales Production”. Produksi memak
 | Live now, Today hour by hour, Strength of the day | Hari ini dibanding kemarin dan hari yang sama minggu lalu pada jam yang sama. Kuat sedikitnya 10% di atas rata-rata keduanya, lemah lebih dari 10% di bawahnya. Jam booking tidak ada di data yang dimuat, jadi acuan memperkirakan pembandingnya dari waktu chat | Izin VHP hari ini dan izin WhatsApp belum ada |
 | WhatsApp Enquiries | Chat tamu baru selain internal dan keluhan, serta yang bertipe permintaan kamar, menurut tanggal pesan pertama WITA. Penandaan mati 28 November–5 Desember 2026, jadi tanggal itu tidak dipakai sebagai pembanding | `wa_conversations` ada, role pembaca belum punya akses |
 | Google Analytics | Sesi grunresorts, organik dan berbayar. Berbayar mencakup medium iklan serta kanal Paid, Cross-network, dan Display | `site_overview_analytic` dan `traffic_by_source_analytic` ada, role pembaca belum punya akses |
+| Marketing funnel | Atas: tayangan dan klik iklan. Tengah: chat WhatsApp dan sesi web. Bawah: booking VHP. Tahap yang berbeda populasinya tidak dibagi satu sama lain | Baris yang sumbernya belum tersambung disebut belum tersedia |
 | Google Ads, Meta Ads | Tayangan, klik, dan belanja harian per akun | [Kontrak](ads-daily-v1.schema.json) siap. Akun belum dihubungkan |
 
 Acuan memakai dua pengelompokan kanal, dan keduanya dipertahankan:
@@ -85,21 +86,43 @@ Keduanya memakai basis dan tanggal yang berbeda dari Pick Up 22 Desember, jadi t
 
 ### VHP x GRÜN Integration API
 
-Endpoint, kolom, aturan pengolahan, dan status aksesnya ada di [kontrak VHP Direct API](vhp-api.md). Sampai 31 Desember 2026 API belum dipanggil, jadi sumber laporan ini tetap Supabase.
+Endpoint, kolom, aturan pengolahan, dan status aksesnya ada di [kontrak VHP Direct API](vhp-api.md). Pilotnya selesai 31 Desember 2026 dan hasilnya cocok. Supabase tetap sumber resmi; VHP Direct API hanya mengisi tanggal dan properti yang belum ada di sana, dengan labelnya sendiri.
 
 ### Perbedaan antaracuan
 
 - **Kapasitas Uluwatu:** belum ada inventaris resmi bertanggal berlaku. Sales Production memakai 67 kamar (parameter rancangan di Issue #18), Yielding dan Morning Board 66, Guest Happiness 65. Canggu 15 atau 16.
   - Lembar harga buyout 2026–2028 menjumlah ke 67 unit, sedangkan fact sheet resor (berkas 21 Oktober 2026) menulis 66 dan meminta konfirmasi ulang. Selisihnya di Treehouse Villa: 6 dan 5 unit.
   - Ekspor tipe kamar VHP (berkas 14 September 2026) berisi `Max Avail` 0 untuk semua tipe.
-  - Setelah dikonfirmasi, catat jumlah, sumber, dan masa berlakunya di `CAPACITIES` pada `backend/src/sales_blocks.rs`. Target 80% di panel, chat, dan briefing lalu dihitung dari sana.
+  - Setelah dikonfirmasi, catat jumlah, sumber, dan masa berlakunya di `CAPACITIES` pada `backend/src/sales_blocks.rs`. Target 80% di Sales & Pick Up, chat, dan briefing lalu dihitung dari sana.
 - **Kapasitas di dalam HTML yang sama:** Fill-up memakai 67, 15, dan 3 kamar (85), sedangkan Pick Up Report memakai 65, 16, dan 3 unit (84). Keduanya tidak dipakai.
 - **Mata uang:** Channels memakai rupiah dari VHP. Tabel Pick Up Report dan Sales by Channels di HTML akhirnya memakai USD dari workbook dengan kurs 16.100, padahal catatannya menulis juta rupiah. Kurs konversi harga hotel di berkas itu 18.420. Aplikasi memakai rupiah asli dari VHP dan tidak mengonversi.
 - **Periode:** tombol periode mengubah Channels, tetapi tabel Pick Up Report versi akhir selalu bulan berjalan. Tahun lalu berarti 52 minggu sebelumnya di Channels dan tanggal yang sama di Sales by Channels. Snapshot HTML berhenti pada 15 Desember untuk VHP dan 21 Desember untuk workbook, jadi tidak satu pun dipakai sebagai data live.
 - **Sumber Canggu dan Ubud:** sejak awal Desember, HTML mengganti data VHP keduanya dengan workbook, yang jumlah booking-nya hanya perkiraan.
 - **Target:** Sales Production mengukur room nights terjual per hari terhadap 80% kapasitas. Yielding mengukur kamar per malam inap terhadap laju tahun lalu dan anggaran. Keduanya tidak saling menggantikan.
 - **Penjualan langsung:** Morning Board menghitung booking dari catatan WhatsApp, sedangkan Sales Production menghitung kanal VHP. Angkanya tidak dijumlahkan.
-- **Versi Sales Production:** berkas (1) dan (2) identik. Versi (3) menambah funnel dan Meta Ads dengan definisi produksi yang sama.
+- **Versi Sales Production:** berkas (1) dan (2) identik. Versi (3) menambah funnel dan Meta Ads dengan definisi produksi yang sama. Versi (4) menyusun funnel menjadi atas, tengah, dan bawah, serta menampilkan on the books 30 malam per properti.
+
+### Pencilan 30 Desember 2026
+
+Pick Up Uluwatu 30 Desember ditandai pencilan karena dua reservasi kanal Event. Pemeriksaan agregat di Supabase pada 31 Desember, tanpa membaca data tamu:
+
+- Keduanya berstatus dijamin, berisi beberapa tipe kamar, dan datang pada dua tanggal berbeda di tahun 2027.
+- Semuanya berasal dari satu pemuatan, bukan muatan ganda. Tidak ada complimentary, dan ADR-nya wajar.
+- Bersama-sama ukurannya jauh di atas booking Event biasa sepanjang 2026.
+
+Menurut sumbernya ini grup nyata, bukan duplikasi. Angkanya tidak diubah dan tetap ditandai. Kepastian akhirnya menunggu tim Sales/Event (E1 di [permintaan akses](data-access-request.md)).
+
+### Status blok di Sales & Pick Up
+
+| Blok | Dengan data nyata sekarang |
+| --- | --- |
+| Pick Up, Day by Day, Channels, Strength of the Day | Tampil dari pilot Supabase atau VHP Direct API |
+| Live Now | Total hari berjalan, tanpa pembanding per jam |
+| Room Production | Jumlah kamar dari VHP Direct API, tanpa revenue |
+| On the Books | Kamar per malam dari Daily Forecast VHP yang tercatat, tanpa okupansi |
+| Price check | Snapshot Google Hotels terakhir beserta umurnya |
+| MoM dan YoY | Hanya bila ketiga periodenya terbaca |
+| Today hour by hour, Fill-up Target, Marketing funnel atas dan tengah | Belum tersedia. Alasannya tampil di laporan |
 
 ## Izin yang masih diperlukan
 

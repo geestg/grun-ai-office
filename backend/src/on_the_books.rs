@@ -92,6 +92,13 @@ impl Forecast {
         serde_json::from_reader::<_, Self>(file).context("Bentuk catatan forecast VHP salah.")?.checked()
     }
 
+    /// Malam sejak `start` untuk satu properti, menurut tanggal. Kosong bila catatannya milik properti lain.
+    pub(crate) fn since(&self, property: Property, start: NaiveDate) -> Vec<&ForecastNight> {
+        let mut found: Vec<_> = self.nights.iter().filter(|night| self.property == property.label() && night.stay_date >= start).collect();
+        found.sort_by_key(|night| night.stay_date);
+        found
+    }
+
     pub(crate) fn night(&self, property: Property, date: NaiveDate) -> Option<&ForecastNight> {
         self.nights.iter().find(|night| self.property == property.label() && night.stay_date == date)
     }

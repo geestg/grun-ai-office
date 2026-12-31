@@ -35,24 +35,7 @@ export function summarize(report) {
   };
 }
 
-// Baris singkat untuk papan 3D di lantai. Judulnya nama ruang; judul laporan sumber tidak diubah.
-export function boardLines(summary, title = summary?.title) {
-  if (!summary) return ['Laporan belum tersedia'];
-  const lines = [title];
-  if (summary.badges.includes('Sintetis')) lines.push('Fixture sintetis');
-  const date = summary.meta.find(([label]) => label === 'Tanggal bisnis');
-  if (date) lines.push(dateLabel(date[1]));
-  if (summary.sources.length) {
-    const ok = summary.sources.filter((source) => source.status === 'ok').length;
-    lines.push(`Sumber terbaca: ${ok} dari ${summary.sources.length}`);
-  } else if (summary.text) {
-    lines.push(summary.text);
-  }
-  if (summary.priority.length) lines.push(`Prioritas: ${summary.priority.join(', ')}`);
-  return lines;
-}
-
-// Isi panel karakter Operations: judul, sumber, tanggal bisnis, tiga prioritas teratas
+// Isi fungsi Operations di Koordinator: judul, sumber, tanggal bisnis, tiga prioritas teratas
 // menurut urutan derived.priority, dan status aturan (masih usulan atau tidak).
 export function opsBriefing(report) {
   if (!report || typeof report !== 'object') return null;
@@ -88,7 +71,7 @@ const number = (value, unit) => {
 const confirmed = (value, note) => (value === 0 ? (text(note) ? '0 (terkonfirmasi)' : 'belum tersedia') : number(value));
 const listed = (value) => (Array.isArray(value) ? value : []);
 
-// Rincian di balik satu kontrol pada panel Operations. Bagian tanpa isi tidak dikembalikan,
+// Rincian Operations. Bagian tanpa isi tidak dikembalikan,
 // dan kasus yang sudah tampil sebagai prioritas tidak diulang.
 export function opsDetails(report) {
   const brief = opsBriefing(report);

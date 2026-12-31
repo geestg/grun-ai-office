@@ -4,7 +4,7 @@
 
 use super::{Document, Section, Table, Unit, shown};
 use anyhow::{Result, ensure};
-use chrono::{Days, NaiveDate};
+use chrono::{Days, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -56,6 +56,12 @@ pub(crate) struct ChartSpec {
     /// Baris jumlah, dikenali dari awal namanya, tidak ikut digambar bersama bagiannya.
     #[serde(skip_serializing_if = "Option::is_none")]
     skip: Option<String>,
+    /// Kategorinya punya urutan sendiri, misalnya pekan atau jumlah kunjungan, jadi tidak diurutkan menurut nilai.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    ordered: bool,
+    /// Puncak sumbu yang sama untuk beberapa grafik garis yang dibaca berdampingan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) top: Option<f64>,
 }
 
 /// Bentuk di berkas. Laporan lama hanya menyimpan judul, satu kolom, dan penanda waktu.
@@ -84,6 +90,10 @@ struct Stored {
     state: Option<usize>,
     #[serde(default)]
     skip: Option<String>,
+    #[serde(default)]
+    ordered: bool,
+    #[serde(default)]
+    top: Option<f64>,
 }
 
 impl From<Stored> for ChartSpec {
@@ -99,13 +109,20 @@ impl From<Stored> for ChartSpec {
             neutral: old.neutral,
             state: old.state,
             skip: old.skip,
+            ordered: old.ordered,
+            top: old.top,
         }
     }
 }
 
+/// Bulan `YYYY-MM` sebagai tanggal pertamanya.
+pub(super) fn month(text: &str) -> Option<NaiveDate> {
+    (text.len() == 7).then(|| format!("{text}-01").parse().ok())?
+}
+
 impl ChartSpec {
     fn new(form: Form, title: &str, purpose: &str, measures: Vec<Vec<usize>>) -> Self {
-        Self { form, title: title.into(), purpose: purpose.into(), label: 0, across: None, measures, baseline: None, neutral: 0.0, state: None, skip: None }
+        Self { form, title: title.into(), purpose: purpose.into(), label: 0, across: None, measures, baseline: None, neutral: 0.0, state: None, skip: None, ordered: false, top: None }
     }
 
     /// Kolom pertama digambar lebih dulu; kolom lain menjadi pilihan ukuran.
@@ -154,6 +171,17 @@ impl ChartSpec {
         self
     }
 
+    pub(crate) fn ordered(mut self) -> Self {
+        self.ordered = true;
+        self
+    }
+
+    /// Small multiples: setiap grafik garis di kelompoknya memakai puncak sumbu yang sama.
+    pub(crate) fn top(mut self, value: f64) -> Self {
+        self.top = Some(value);
+        self
+    }
+
     /// Dijalankan sebelum laporan terbit.
     pub(super) fn validate(&self, table: &Table) -> Result<()> {
         let title = &self.title;
@@ -179,12 +207,16 @@ impl ChartSpec {
             let values = || drawn.iter().flat_map(|row| series.iter().filter_map(|at| table.rows[*row][*at].as_f64()));
             ensure!(values().next().is_some(), "Grafik {title} tidak punya angka.");
             ensure!(self.form == Form::Diverging || values().all(|value| value >= 0.0), "Grafik {title} memuat nilai negatif pada sumbu yang mulai dari nol.");
+            ensure!(self.top.is_none_or(|top| self.form == Form::Line && values().all(|value| value <= top)), "Puncak sumbu {title} tidak memuat semua nilainya.");
             ensure!(self.form != Form::Bullet || drawn.iter().any(|row| table.rows[*row][series[1]].is_number()), "Grafik {title} belum punya target.");
         }
         if self.form == Form::Line {
-            // Tanggal yang hilang harus menjadi baris kosong, supaya garisnya terputus di sana.
-            let dates: Option<Vec<NaiveDate>> = table.rows.iter().map(|row| row[self.label].as_str()?.parse().ok()).collect();
-            ensure!(dates.is_some_and(|dates| dates.windows(2).all(|pair| pair[0] + Days::new(1) == pair[1])), "Tanggal grafik {title} tidak berurutan setiap hari.");
+            // Tanggal atau bulan yang hilang harus menjadi baris kosong, supaya garisnya terputus di sana.
+            let steady = |read: fn(&str) -> Option<NaiveDate>, next: fn(NaiveDate) -> NaiveDate| {
+                let dates: Option<Vec<_>> = table.rows.iter().map(|row| read(row[self.label].as_str()?)).collect();
+                dates.is_some_and(|dates| dates.windows(2).all(|pair| next(pair[0]) == pair[1]))
+            };
+            ensure!(steady(|text| text.parse().ok(), |date| date + Days::new(1)) || steady(month, |date| date + Months::new(1)), "Tanggal grafik {title} tidak berurutan setiap hari atau setiap bulan.");
         }
         if let Some(across) = self.across {
             let mut pairs = std::collections::HashSet::new();
@@ -207,15 +239,18 @@ impl ChartSpec {
             let mut order = self.rows(table);
             let first = |at: usize| series.first().and_then(|series| series.values[at]);
             match self.form {
+                Form::Ranking | Form::Grouped if self.ordered => {}
                 Form::Ranking | Form::Grouped => order.sort_by(|a, b| first(*b).unwrap_or(-1.0).total_cmp(&first(*a).unwrap_or(-1.0))),
                 // Tanpa pembanding tidak punya selisih, jadi tidak ikut digambar. Barisnya tetap ada di tabel.
                 Form::Diverging => {
                     order.retain(|at| first(*at).is_some());
-                    order.sort_by(|a, b| first(*a).unwrap_or(0.0).total_cmp(&first(*b).unwrap_or(0.0)));
+                    if !self.ordered {
+                        order.sort_by(|a, b| first(*a).unwrap_or(0.0).total_cmp(&first(*b).unwrap_or(0.0)));
+                    }
                 }
                 _ => {}
             }
-            let outliers = if self.form == Form::Line && series.len() == 1 { outliers(&series[0].values) } else { Vec::new() };
+            let outliers = if self.form == Form::Line && series.len() == 1 && self.top.is_none() && table.rows.iter().all(|row| row[self.label].as_str().is_none_or(|label| month(label).is_none())) { outliers(&series[0].values) } else { Vec::new() };
             Plot { unit: table.columns[columns[0]].unit, series, order, outliers }
         }).collect()
     }
@@ -249,9 +284,8 @@ impl ChartSpec {
         let plots = self.plots(table);
         let unit = plots.first().map_or(Unit::Text, |plot| plot.unit);
         let exact = |value: f64| shown(&json!(value), if value.fract() == 0.0 || unit != Unit::Count { unit } else { Unit::Decimal });
-        let high = |plot: &Plot| plot.order.iter().filter_map(|at| plot.series[0].values[*at]).fold(0.0, f64::max);
         json!({
-            "form": self.form, "title": self.title, "purpose": self.purpose, "neutral": self.neutral, "context": context,
+            "form": self.form, "title": self.title, "purpose": self.purpose, "neutral": self.neutral, "context": context, "shared": self.top.is_some(),
             "labels": (0..table.rows.len()).map(|at| self.name(table, at)).collect::<Vec<_>>(),
             "partial": (0..table.rows.len()).filter(|at| self.partial(table, *at)).collect::<Vec<_>>(),
             "baseline": self.baseline.as_ref().map(|baseline| json!({"label": baseline.label, "value": baseline.value, "shown": exact(baseline.value)})),
@@ -259,11 +293,11 @@ impl ChartSpec {
                 "rows": grid.rows, "columns": grid.columns,
                 "cells": grid.rows.iter().map(|row| grid.columns.iter().map(|column| grid.at(row, column)).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 // Tingkat warna setiap baris tabel, sama dengan HTML dan PDF.
-                "levels": plots.first().map(|plot| plot.series[0].values.iter().map(|value| value.map(|value| super::chart::level(value, high(plot)))).collect::<Vec<_>>()),
+                "levels": plots.first().map(super::chart::levels),
             })),
             "measures": plots.iter().map(|plot| json!({
                 "label": plot.series[0].label, "unit": plot.unit, "order": plot.order, "outliers": plot.outliers,
-                "ticks": (self.form == Form::Line).then(|| super::chart::ticks(plot, self.baseline.as_ref()).into_iter().map(|value| json!({"value": value, "shown": shown(&json!(value), plot.unit)})).collect::<Vec<_>>()),
+                "ticks": (self.form == Form::Line).then(|| super::chart::ticks(plot, self.baseline.as_ref(), self.top).into_iter().map(|value| json!({"value": value, "shown": shown(&json!(value), plot.unit)})).collect::<Vec<_>>()),
                 "peak": plot.peak(0),
                 "series": plot.series.iter().map(|series| json!({
                     "label": series.label, "values": series.values,
@@ -309,7 +343,7 @@ impl Grid {
 }
 
 /// Aturan Tukey: di atas kuartil ketiga ditambah 1,5 kali jarak antarkuartil, dengan paling sedikit delapan nilai.
-fn outliers(values: &[Option<f64>]) -> Vec<usize> {
+pub(crate) fn outliers(values: &[Option<f64>]) -> Vec<usize> {
     let mut known: Vec<_> = values.iter().flatten().copied().collect();
     if known.len() < 8 {
         return Vec::new();
@@ -351,7 +385,8 @@ impl Document {
         }
         json!({
             "property": self.property, "period": self.period(), "source": names.join(", "), "status": self.status,
-            "stale": self.missing.iter().any(|gap| gap.title.starts_with("Kesegaran")),
+            // Pada laporan dengan beberapa sumber, sumber yang usang disebut di daftar kelengkapan, bukan di setiap grafik.
+            "stale": self.missing.iter().any(|gap| gap.title.starts_with("Kesegaran")) && self.origins.iter().all(|origin| origin.name == self.origins[0].name),
             "retrieved": self.origins.iter().find_map(|origin| origin.time.as_deref()),
         })
     }
@@ -421,6 +456,20 @@ mod tests {
         let ranked = ChartSpec::ranking("Kamar", "Terbesar?", &[2, 1]).public(&table, &json!({}));
         assert_eq!(ranked["measures"][0]["order"], json!([0, 2, 1]));
         assert_eq!(ranked["measures"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn months_weeks_and_small_multiples_keep_their_scale_and_order() {
+        let months = |labels: [&str; 3]| table(labels.iter().zip([5, 9, 2]).map(|(label, rooms)| vec![json!(label), json!(rooms), json!(rooms), json!(rooms - 5), json!("lengkap")]).collect());
+        let year = months(["2026-11", "2026-12", "2027-01"]);
+        ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&year).unwrap();
+        assert!(ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&months(["2026-11", "2027-01", "2027-02"])).is_err(), "bulan hilang");
+        assert!(ChartSpec::line("Kamar", "Trennya?", &[1]).top(8.0).validate(&year).is_err(), "nilai di atas puncak bersama");
+        let shared = ChartSpec::line("Kamar", "Trennya?", &[1]).top(100.0).public(&year, &json!({}));
+        assert_eq!((shared["measures"][0]["ticks"].as_array().unwrap().last().unwrap()["value"].as_f64(), shared["shared"].as_bool()), (Some(100.0), Some(true)));
+        for spec in [ChartSpec::ranking("Kamar", "Mana?", &[1]).ordered(), ChartSpec::diverging("Selisih", "Mana?", &[3], "Acuan").ordered()] {
+            assert_eq!(spec.public(&year, &json!({}))["measures"][0]["order"], json!([0, 1, 2]));
+        }
     }
 
     #[test]

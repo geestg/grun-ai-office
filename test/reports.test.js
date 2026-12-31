@@ -111,7 +111,6 @@ test('Data kosong atau parsial tidak pernah menjadi laporan lengkap', async (t) 
     ['Buat laporan pick up uluwatu kemarin', /belum dapat dibuat.*belum lengkap/s],
     ['Buat laporan On the Books Uluwatu PDF', /belum dapat dibuat.*tanggal inap/s],
     ['Buat laporan Guest Happiness Uluwatu', /belum dapat dibuat/],
-    ['Buat laporan LinkedIn', /belum dapat dibuat.*belum terhubung/s],
   ]) {
     const answer = await app.ask(prompt);
     assert.deepEqual([answer.last, answer.report], [{ done: true }, undefined], prompt);
@@ -123,6 +122,21 @@ test('Data kosong atau parsial tidak pernah menjadi laporan lengkap', async (t) 
   assert.match(failed.text, /gagal dibaca/);
   assert.equal((await (await app.get('/api/office/reports')).json()).reports.length, 1, 'tidak ada dokumen kosong di riwayat');
   assert.equal(app.state.luna, 0);
+});
+
+test('Hari pencilan tetap dihitung apa adanya dan manager diminta memastikan bookingnya', async (t) => {
+  const app = await office(t);
+  const calm = await app.ask('Buat laporan pick up uluwatu kemarin');
+  assert.doesNotMatch(calm.text, /jauh di atas hari lain/);
+  // Satu booking Event besar pada hari terakhir. Total dan kanalnya tetap cocok.
+  app.state.adjust = (row) => {
+    if (row.business_date !== wita(-1) || row.property !== 'GRÜN Uluwatu') return row;
+    const [first, ...rest] = row.pick_up.channels;
+    return { ...row, room_nights: row.room_nights + 400, pick_up: { ...row.pick_up, channels: [{ ...first, room_nights: first.room_nights + 400 }, ...rest] } };
+  };
+  const answer = await app.ask('Buat laporan pick up uluwatu kemarin');
+  assert.match(answer.text, /jauh di atas hari lain\. Pastikan booking terbesarnya/);
+  assert.match(answer.text, new RegExp(`Room nights: ${produced('GRÜN Uluwatu', wita(-1)).room_nights + 400}\\n`));
 });
 
 test('Laporan dan notifikasi memerlukan PIN, dan ID asing ditolak', async (t) => {

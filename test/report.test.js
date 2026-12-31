@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { summarize, boardLines, opsBriefing, opsDetails, dateLabel } from '../src/report.js';
+import { summarize, opsBriefing, opsDetails, dateLabel } from '../src/report.js';
 
 // Fixture sintetis disalin dari repo backend; lihat test/fixtures/README.md.
 const fixture = async (name) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -12,7 +12,6 @@ test('Kartu Sales menampilkan laporan demo apa adanya', async () => {
   assert.equal(sales.title, 'Laporan demo Sales & Marketing');
   assert.deepEqual(sales.badges, ['Sintetis']);
   assert.match(sales.text, /Merek A 12, Merek B 8/);
-  assert.deepEqual(boardLines(sales, 'Sales & Marketing'), ['Sales & Marketing', 'Fixture sintetis', sales.text]);
 });
 
 test('Kartu Operations menampilkan fixture, tanggal bisnis, status aturan, dan sumber', async () => {
@@ -22,8 +21,6 @@ test('Kartu Operations menampilkan fixture, tanggal bisnis, status aturan, dan s
   assert.equal(ops.sources.length, 7);
   assert.ok(ops.sources.every((source) => source.status === 'ok'));
   assert.equal(ops.title, 'Briefing Operations demo — data lengkap', 'judul sumber tetap');
-  assert.deepEqual(boardLines(ops, 'Operations & Performance').slice(0, 4),
-    ['Operations & Performance', 'Fixture sintetis', 'Senin, 21 Desember 2026', 'Sumber terbaca: 7 dari 7']);
 
   const bundled = summarize(await fixture('operations-performance'));
   assert.equal(bundled.title, 'Morning Board demo');
@@ -35,10 +32,9 @@ test('Sumber yang gagal dibaca tetap terlihat sebagai gagal', async () => {
   assert.ok(failed.sources.some((source) => source.status !== 'ok'));
   assert.equal(summarize(null), null);
   assert.equal(summarize('teks'), null);
-  assert.deepEqual(boardLines(null), ['Laporan belum tersedia']);
 });
 
-test('Panel karakter Operations: judul, sumber, tanggal, tiga prioritas sesuai urutan, aturan usulan', async () => {
+test('Fungsi Operations: judul, sumber, tanggal, tiga prioritas sesuai urutan, aturan usulan', async () => {
   const report = await fixture('operations-lengkap');
   const brief = opsBriefing(report);
   assert.equal(brief.title, report.title);
