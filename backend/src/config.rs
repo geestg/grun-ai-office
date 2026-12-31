@@ -15,6 +15,8 @@ pub struct Config {
     pub rate_limit: usize,
     pub daily_limit: usize,
     pub task_dir: PathBuf,
+    /// Penyimpanan tugas kantor yang menerbitkan briefing terjadwal. Bila diisi, kantor ini hanya menyalinnya.
+    pub(crate) official_briefings: Option<PathBuf>,
     pub(crate) sales_source: Option<Arc<SalesSource>>,
     pub(crate) google_hotels_snapshots: Option<PathBuf>,
     /// Catatan Daily Forecast VHP milik operator, berkas privat di luar repo.
@@ -73,6 +75,13 @@ impl Config {
             None => Url::parse(LUNA_ENDPOINT)?,
         };
         let access_code = env::var("ACCESS_CODE").unwrap_or_default();
+        let task_dir = PathBuf::from(setting("TASK_DATA_DIR", "data/tasks"));
+        let official_briefings = env::var_os("GRUN_BRIEFING_OFFICIAL_DIR").filter(|path| !path.is_empty()).map(PathBuf::from);
+        let real = |path: &PathBuf| path.canonicalize().unwrap_or_else(|_| path.clone());
+        ensure!(
+            official_briefings.as_ref().is_none_or(|path| real(path) != real(&task_dir)),
+            "GRUN_BRIEFING_OFFICIAL_DIR harus penyimpanan kantor lain, bukan TASK_DATA_DIR sendiri."
+        );
         Ok(Self {
             port,
             origins,
@@ -84,7 +93,8 @@ impl Config {
             max_tokens: positive("MAX_TOKENS", 1500)?,
             rate_limit: positive("RATE_PER_MINUTE", 15)?,
             daily_limit: positive("DAILY_MAX_REQUESTS", 300)?,
-            task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
+            task_dir,
+            official_briefings,
             sales_source: SalesSource::from_env()?.map(Arc::new),
             google_hotels_snapshots: env::var_os("GRUN_GOOGLE_HOTELS_SNAPSHOTS")
                 .filter(|path| !path.is_empty())

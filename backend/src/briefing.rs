@@ -1,6 +1,7 @@
 //! Briefing harian Koordinator. Satu versi tersimpan per tanggal bisnis WITA menjadi sumber untuk
 //! bubble, pesan percakapan, Morning Board, dan panel rincian. Versi dibuat saat kantor pertama dibuka
 //! pada tanggal itu, atau oleh `--briefing-daily` yang memeriksa ulang sumber dan aman dijalankan berulang.
+//! Kantor yang mengikuti briefing resmi (modul `official`) hanya menyalin versi dan tidak pernah membuatnya.
 
 use crate::{
     b2b::{self, Pipeline, Question, Reason},
@@ -32,6 +33,7 @@ use std::{
 
 mod document;
 mod notice;
+mod official;
 mod results;
 pub(crate) use notice::{Notice, notices};
 pub(crate) use results::{outcomes, unavailable};
@@ -1155,6 +1157,7 @@ pub struct Briefings {
     /// Salinan per versi, dibaca ulang bila berkasnya berubah, misalnya oleh `--briefing-daily`.
     kept: Mutex<HashMap<(NaiveDate, u32), (SystemTime, Stored)>>,
     finished: Mutex<Option<Instant>>,
+    official: Option<official::Official>,
 }
 
 impl Briefings {
@@ -1164,6 +1167,7 @@ impl Briefings {
             snapshots: Snapshots::new(tasks),
             kept: Mutex::default(),
             finished: Mutex::default(),
+            official: None,
         }
     }
 
@@ -1180,20 +1184,10 @@ impl Briefings {
     }
 
     fn versions(&self) -> Result<Vec<(NaiveDate, u32)>> {
-        let mut found = Vec::new();
-        let files = match fs::read_dir(&self.directory) {
-            Ok(files) => files,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
-            Err(error) => return Err(error.into()),
-        };
-        for entry in files {
-            let name = entry?.file_name();
-            if let Some(version) = name.to_str().and_then(|name| parse_id(name.strip_suffix(".json")?)) {
-                found.push(version);
-            }
+        match list(&self.directory) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            found => Ok(found?),
         }
-        found.sort_unstable();
-        Ok(found)
     }
 
     fn load(&self, version: (NaiveDate, u32)) -> Result<Stored> {
@@ -1209,6 +1203,7 @@ impl Briefings {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Stored>> {
+        self.sync();
         let Some(version) = parse_id(id).filter(|version| {
             self.versions().is_ok_and(|versions| versions.contains(version))
         }) else {
@@ -1220,6 +1215,7 @@ impl Briefings {
     /// Semua versi yang masih mungkin ada di riwayat browser, dari yang terbaru. Berkas yang rusak
     /// dilewati; teksnya tetap tidak dikenali, jadi tidak ikut dikirim ke Luna.
     pub fn recent(&self) -> Result<Vec<Stored>> {
+        self.sync();
         Ok(self.versions()?.into_iter().rev().filter_map(|version| self.readable(version)).collect())
     }
 
@@ -1268,6 +1264,7 @@ impl Briefings {
         collect: impl FnOnce(NaiveDate) -> Collected,
         renew: impl FnOnce(&Stored) -> bool,
     ) -> Result<Stored> {
+        ensure!(self.official.is_none(), "Kantor ini mengikuti briefing resmi, jadi tidak menerbitkan versi sendiri.");
         let asked = Instant::now();
         let _lock = self.lock()?;
         let now = now.with_timezone(&WITA);
@@ -1316,6 +1313,19 @@ impl Briefings {
         *self.finished.lock().expect("mutex briefing") = Some(Instant::now());
         Ok(stored)
     }
+}
+
+/// Versi yang tersimpan di satu folder, dari yang terlama.
+fn list(directory: &std::path::Path) -> std::io::Result<Vec<(NaiveDate, u32)>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        if let Some(version) = name.to_str().and_then(|name| parse_id(name.strip_suffix(".json")?)) {
+            found.push(version);
+        }
+    }
+    found.sort_unstable();
+    Ok(found)
 }
 
 fn parse_id(id: &str) -> Option<(NaiveDate, u32)> {
@@ -1436,7 +1446,7 @@ impl Stored {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::cell::Cell;
 
@@ -1474,7 +1484,7 @@ mod tests {
         }
     }
 
-    fn found(nights: &str) -> Collected {
+    pub(super) fn found(nights: &str) -> Collected {
         Collected { items: vec![item(Topic::Penjualan, nights, 85)], ..Collected::default() }
     }
 

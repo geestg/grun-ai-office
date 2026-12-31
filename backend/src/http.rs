@@ -363,6 +363,20 @@ async fn produce_briefing(
         return error(StatusCode::SERVICE_UNAVAILABLE, "Briefing belum tersedia.");
     };
     let briefings = state.runtime.briefings.clone();
+    if briefings.follows() {
+        // Membuka atau memperbarui halaman hanya menyamakan salinan dengan briefing resmi.
+        let result = tokio::task::spawn_blocking(move || briefings.followed(Utc::now())).await;
+        return match result {
+            Ok(Ok(Some((stored, official)))) => stored_response(Ok(Ok(stored)), |stored| {
+                let mut public = stored.public();
+                public["official"] = official;
+                Json(public).into_response()
+            }),
+            Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "Belum ada briefing resmi yang tersimpan."),
+            Ok(Err(cause)) => stored_response(Ok(Err(cause)), |_| unreachable!("hanya galat")),
+            Err(cause) => stored_response(Err(cause), |_| unreachable!("hanya galat")),
+        };
+    }
     let result = tokio::task::spawn_blocking(move || {
         let now = Utc::now().with_timezone(&crate::sales_production::WITA);
         let collect = |date| Collected::read(&sources, &briefings.snapshots, date, now);

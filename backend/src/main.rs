@@ -79,6 +79,10 @@ async fn main() -> Result<()> {
         }
         // Satu kali jalan untuk penjadwal: selalu membaca sumber, dan aman diulang.
         [action] if action == "--briefing-daily" => {
+            anyhow::ensure!(
+                config.official_briefings.is_none(),
+                "Kantor ini mengikuti briefing resmi, jadi tidak menerbitkan versi sendiri."
+            );
             let now = chrono::Utc::now().with_timezone(&sales_production::WITA);
             let sources = read_sources(&config);
             let briefings = briefing::Briefings::new(&config.task_dir);
@@ -135,7 +139,7 @@ async fn main() -> Result<()> {
         config.max_tokens,
         sources,
         std::mem::take(&mut config.consent),
-        briefing::Briefings::new(&config.task_dir),
+        briefing::Briefings::new(&config.task_dir).following(config.official_briefings.take()),
         reports::Library::new(&config.task_dir),
     );
     let app = http::app(config, runtime, access);

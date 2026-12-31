@@ -86,6 +86,15 @@ export function leads(before, after) {
   });
 }
 
+// Peringatan di atas papan. `official` hanya ada di kantor yang mengikuti briefing resmi: versinya disalin,
+// jadi sambungan yang putus dan hari yang belum punya briefing disebutkan, bukan ditutup dengan versi buatan sendiri.
+export function alertOf({ date, official, refresh_failed, source_alert }) {
+  if (official?.lost_since) return 'Sinkronisasi briefing resmi terputus. Salinan terakhir tetap ditampilkan.';
+  if (official?.waiting_for) return `Briefing resmi ${shortDate(official.waiting_for)} belum terbit. Ini briefing ${shortDate(date)}.`;
+  if (refresh_failed) return 'Sebagian sumber gagal dibaca. Angka terakhir dipertahankan.';
+  return source_alert ? 'Pemuatan VHP berikutnya terlambat.' : '';
+}
+
 // Morning Board: versi terbaru, dengan rincian yang dibuka di tempat.
 export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
   const status = $('board-status');
@@ -149,8 +158,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
   function fill(briefing) {
     const [main, ...rest] = briefing.items.filter((entry) => entry.weight > 0);
     const watched = briefing.items.filter((entry) => entry.weight <= 0);
-    const alert = briefing.refresh_failed ? 'Sebagian sumber gagal dibaca. Angka terakhir dipertahankan.'
-      : briefing.source_alert ? 'Pemuatan VHP berikutnya terlambat.' : '';
+    const alert = alertOf(briefing);
     board.dataset.id = briefing.id;
     board.replaceChildren(
       el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }),
@@ -170,10 +178,11 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold }) {
   update.addEventListener('click', async () => {
     const before = board.dataset.id;
     update.disabled = true;
-    status.textContent = 'Memeriksa sumber…';
+    status.textContent = last?.official ? 'Memeriksa briefing resmi…' : 'Memeriksa sumber…';
     try {
       const briefing = await onUpdate(true);
-      if (briefing.refresh_failed) status.textContent = 'Sebagian sumber gagal dibaca. Coba lagi sebentar.';
+      if (briefing.official) status.textContent = briefing.id === before && !briefing.official.lost_since ? 'Belum ada briefing resmi yang lebih baru.' : '';
+      else if (briefing.refresh_failed) status.textContent = 'Sebagian sumber gagal dibaca. Coba lagi sebentar.';
       else if (briefing.id === before) status.textContent = 'Belum ada perubahan dari sumber.';
     } catch (error) {
       if (error.code === 401) onNeedCode();
@@ -228,7 +237,9 @@ export function createBriefing({ isReady, isReading, openBoard, onBoard, onPrepa
   const RETRY_MS = 125_000;
   let retries = 5;
   const outdated = () => {
-    if (!latest || latest.date !== witaToday()) return true;
+    if (!latest) return true;
+    if (latest.official) return false; // versi baru datang dari jadwal, bukan dari membuka halaman
+    if (latest.date !== witaToday()) return true;
     return retries > 0 && Date.now() - loadedAt > RETRY_MS && latest.gaps.some((gap) => gap.failed);
   };
 
@@ -274,7 +285,8 @@ export function createBriefing({ isReady, isReading, openBoard, onBoard, onPrepa
   // Server hanya membaca sumber lagi bila harinya berganti atau pembacaan sebelumnya gagal.
   const check = () => {
     if (!latest || document.hidden || !isReady()) return;
-    if (outdated()) start();
+    if (latest.official) load(false, true).catch(() => { /* dicoba lagi pada pemeriksaan berikutnya */ });
+    else if (outdated()) start();
     else if (Date.now() - loadedAt > POLL_MS) load(false, true).catch(() => { /* dicoba lagi pada pemeriksaan berikutnya */ });
   };
   document.addEventListener('visibilitychange', check);

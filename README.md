@@ -170,7 +170,7 @@ Izin membaca sumber terpisah dari izin mengirimnya ke Luna. Cantumkan sumber yan
 
 Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti proses preview di `http://127.0.0.1:43102` saja. Key Luna dan daftar persetujuan dibaca dari `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Setelah mengubahnya, jalankan `python3 scripts/preview.py --restart`.
 
-`python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama. Hasil terjadwal disalin dari `:43102` saat dijalankan, lalu diperiksa setiap menit selama preview hidup, jadi `:43112` mengikuti jadwal yang sama tanpa penjadwal kedua. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
+`python3 scripts/preview_workspace.py` menjalankan preview Coordinator Workspace di `http://127.0.0.1:43112`, dengan rilis dan penyimpanan tugas sendiri. Sumber data dan PIN-nya sama. Briefing terjadwal hanya terbit di `:43102`; `:43112` mengikutinya lewat `GRUN_BRIEFING_OFFICIAL_DIR`. Preview `:43102`, timernya, dan `:3101` tidak disentuh.
 
 ### Halaman Koordinator, laporan, dan notifikasi
 
@@ -219,7 +219,24 @@ Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefin
 - Angka yang dikoreksi menaikkan versi snapshot dan menerbitkan versi briefing berikutnya. Kantor yang sedang terbuka menerimanya dalam lima menit tanpa muat ulang.
 - Bila sumber gagal atau barisnya hilang, snapshot terakhir tetap dipakai beserta tanggalnya, statusnya tampil, dan perintah keluar dengan kode gagal. Pemuatan ditandai terlambat setelah 14 jam.
 
-Di Asus, `python3 scripts/preview.py --briefing` menjalankan job itu untuk preview. `python3 scripts/preview.py --timer` memasang unit `grun-briefing-preview` tanpa mengaktifkannya. Jadwal 08:05, 13:05, dan 19:05 WITA masih usulan. Pada 30 Desember 2026, timer uji sekali pakai memicu service ini dua kali, pukul 10:28 dan 10:29 WITA: keduanya selesai tanpa versi atau pesan baru. Jadwal 13:05 WITA pada hari yang sama berjalan sendiri dan berhasil: satu versi baru setelah pemuatan VHP 12:56. Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
+Kantor dengan `GRUN_BRIEFING_OFFICIAL_DIR` (penyimpanan tugas kantor penerbit) hanya mengikuti briefing resmi:
+
+- Setiap permintaan briefing, hasil agen, laporan, atau notifikasi menyamakan salinannya lebih dulu. Berkas resmi hanya dibaca. Membuka halaman, **Periksa data terbaru**, dan `--briefing-daily` tidak menerbitkan versi di sini.
+- Versi lokal yang nomornya bentrok atau tidak ada di penyimpanan resmi dipindahkan ke `TASK_DATA_DIR/briefings-lokal`, tidak ditimpa. Versi itu tidak tampil sebagai briefing resmi.
+- Setelah tengah malam WITA, briefing terakhir tetap tampil dengan keterangan bahwa briefing hari ini belum terbit. Bila penyimpanan resmi tidak terbaca, salinan terakhir tetap tampil dan gangguannya disebutkan.
+- Laporan yang diminta dan revisinya tetap dibuat dan disimpan di kantor ini.
+
+Di Asus, `scripts/briefing_job.py` menjalankan briefing terjadwal untuk penyimpanan resmi `:43102`, memakai rilis yang tercatat di `running.json`. Jadwalnya 08:05, 13:05, dan 19:05 WITA:
+
+- **Satu kali per jadwal:** jadwal yang sudah selesai tidak dijalankan lagi, dan dua run tidak pernah berjalan bersamaan.
+- **Kesiapan:** job menunggu Supabase dan Windsor.ai terjangkau, paling lama 10 menit. Bila semuanya putus, sumber tidak dibaca.
+- **Percobaan:** paling banyak tiga per run, masing-masing 3 menit, dengan jeda 1 dan 3 menit. Pemuatan VHP yang belum ada juga dicoba lagi. Run yang gagal diulang systemd setelah 10 menit, paling banyak tiga run per jadwal.
+- **Hasil:** pembacaan berjalan pada salinan kerja. Penyimpanan resmi hanya berubah oleh percobaan yang berhasil, atau oleh percobaan terakhir yang mempertahankan angka lama dan menandai sumbernya gagal.
+- **Run terputus:** dua menit setelah WSL hidup, timer memeriksa jadwal terakhir dan melanjutkannya. Jadwal dari tanggal sebelumnya dicatat terlewat.
+
+Catatannya ada di jurnal (`journalctl --user -u grun-briefing-preview`) dan `python3 scripts/briefing_job.py --status`, tanpa angka bisnis. `python3 scripts/briefing_job.py --pasang` memasang salinan dari HEAD, memeriksa unit di direktori sementara, dan mencadangkan unit lama. Perintah itu menolak bila job sedang berjalan. Timer hanya dapat berjalan selama Windows menyala dan WSL hidup.
+
+Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
 
 Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, bubble dan dashboard menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu panel dan chat menulis "belum terverifikasi".
 

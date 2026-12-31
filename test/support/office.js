@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const binary = resolve(root, process.env.CARGO_TARGET_DIR || 'backend/target', 'debug',
+export const binary = resolve(root, process.env.CARGO_TARGET_DIR || 'backend/target', 'debug',
   process.platform === 'win32' ? 'grun-ai-office.exe' : 'grun-ai-office');
 
 async function listen(server, port = 0) {
@@ -36,9 +36,10 @@ export function produced(property, date) {
 }
 
 // `state.missing`: tanggal tanpa baris. `state.down`: sumber gagal. `state.properties`: properti yang boleh dibaca.
+// `state.adjust(baris)`: mengubah satu baris harian, misalnya koreksi angka atau waktu pemuatan.
 // `dist`: hasil build frontend yang ikut dilayani backend.
 export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } = {}) {
-  const state = { missing: new Set(), down: false, properties: ['GRÜN Uluwatu', 'GRÜN Canggu', 'GRÜN Ubud'], reads: 0, luna: 0 };
+  const state = { missing: new Set(), down: false, properties: ['GRÜN Uluwatu', 'GRÜN Canggu', 'GRÜN Ubud'], reads: 0, luna: 0, adjust: (row) => row };
   const supabase = http.createServer((req, res) => {
     state.reads += 1;
     if (state.down) { res.writeHead(400); res.end(); return; }
@@ -50,7 +51,7 @@ export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } =
     const rows = [];
     for (let day = new Date(`${start}T00:00:00Z`); day <= new Date(`${end}T00:00:00Z`); day.setUTCDate(day.getUTCDate() + 1)) {
       const date = day.toISOString().slice(0, 10);
-      if (!state.missing.has(date) && state.properties.includes(property)) rows.push(produced(property, date));
+      if (!state.missing.has(date) && state.properties.includes(property)) rows.push(state.adjust(produced(property, date)));
     }
     res.end(JSON.stringify(rows));
   });
@@ -65,12 +66,13 @@ export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } =
   const pin = String(randomInt(1000, 10000));
   const directory = await mkdtemp(resolve(tmpdir(), 'grun-office-report-test-'));
   if (dist) await symlink(dist, resolve(directory, 'dist'));
+  const settings = { PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory, RATE_PER_MINUTE: '200',
+    ALLOWED_ORIGINS: `http://127.0.0.1:${webPort}`, GRUN_HERMES_FIXTURE: '1',
+    GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${supabasePort}`, GRUN_SUPABASE_RO_VIEW: 'ai_office_sales_daily_v3',
+    GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ...env };
   const child = spawn(binary, [], {
     cwd: directory,
-    env: { PATH: process.env.PATH, PORT: String(port), ACCESS_CODE: pin, TASK_DATA_DIR: directory, RATE_PER_MINUTE: '200',
-      ALLOWED_ORIGINS: `http://127.0.0.1:${webPort}`, GRUN_HERMES_FIXTURE: '1',
-      GRUN_SUPABASE_RO_MOCK_URL: `http://127.0.0.1:${supabasePort}`, GRUN_SUPABASE_RO_VIEW: 'ai_office_sales_daily_v3',
-      GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ...env },
+    env: settings,
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let log = '';
@@ -96,7 +98,7 @@ export async function startOffice({ port = 0, webPort = 5173, env = {}, dist } =
       tasks: events.filter((event) => event.task).map((event) => event.task), report: events.find((event) => event.report)?.report };
   };
   const get = (path, options = {}) => fetch(base + path, { headers, ...options });
-  return { base, port, pin, headers, directory, state, ask, get, stop, log: () => log };
+  return { base, port, pin, headers, directory, state, env: settings, ask, get, stop, log: () => log };
 }
 
 // `node test/support/office.js [PORT]` sesudah `npm run build`: kantor fixture untuk memeriksa tampilan secara manual.

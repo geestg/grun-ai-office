@@ -824,6 +824,50 @@ try {
       assert.deepEqual(v[`kept${w}`], { shown: false, focus: 'input', draft: 'draf manager', messages: 0 }, `${w}: fokus dan draf terjaga`);
     }
   });
+  await step('Kantor pengikut: ganti hari menunggu briefing resmi, sambungan putus disebutkan, dan versi resmi berikutnya tampil sendiri pada 1366×768 dan 390×844', async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    await publish();
+    const ready = `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`;
+    const version = `document.getElementById('board-report').dataset.id`;
+    const alert = `document.querySelector('#board-report .stale')?.textContent`;
+    // Jawaban server diberi keadaan `official` yang diatur tes; `said` mencatat bila Koordinator tampak membaca sumber.
+    const setup = `(() => {
+      const send = window.fetch; const now = Date.now; window.asked = 0; window.said = 0;
+      const next = new Date(now() + 86400000 + 28800000).toISOString().slice(0, 10);
+      window.official = { waiting_for: null, lost_since: null }; window.published = false;
+      window.fetch = async (url, init) => { if (!String(url).endsWith('/api/office/briefing')) return send(url, init);
+        const response = await send(url, { ...init, method: 'GET' }); // pengikut tidak menerbitkan versi saat diperbarui
+        window.asked += 1; const body = await response.json(); const text = JSON.stringify({ ...body, official: window.official });
+        return new Response(window.published ? text.replaceAll(body.date, next) : text); };
+      window.check = () => document.dispatchEvent(new Event('visibilitychange'));
+      window.tomorrow = () => { Date.now = () => now() + 86400000; window.official = { waiting_for: next, lost_since: null }; };
+      window.nextDate = next;
+      new MutationObserver(() => { if (document.body.textContent.includes('Memeriksa sumber data')) window.said += 1; }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      return true; })()`;
+    const steps = [];
+    for (const [w, h] of [[1366, 768], [390, 844]]) {
+      steps.push(
+        { viewport: { w, h } }, { media: 'reduce' }, { nav: `${vite.url}/?f=${w}#coordinator` },
+        { waitFor: `${ready} && ${version}`, timeout: 20000 }, { as: `first${w}`, eval: version },
+        { eval: setup }, ...clickOn('#board-update'),
+        { as: `button${w}`, waitFor: `document.getElementById('board-status').textContent === 'Belum ada briefing resmi yang lebih baru.'`, timeout: 8000 },
+        { eval: '(window.said = 0, window.tomorrow(), window.check(), true)' },
+        { as: `waiting${w}`, waitFor: `/^Briefing resmi .+ belum terbit\\. Ini briefing .+\\.$/.test(${alert})`, timeout: 8000 },
+        { eval: '(window.official = { ...window.official, lost_since: new Date().toISOString() }, window.check(), true)' },
+        { as: `lost${w}`, waitFor: `${alert}?.startsWith('Sinkronisasi briefing resmi terputus.')`, timeout: 8000 },
+        { as: `kept${w}`, eval: `({ id: ${version}, said: window.said, asked: window.asked, overflow: document.documentElement.scrollWidth > innerWidth })` },
+        { eval: '(window.official = { waiting_for: null, lost_since: null }, window.published = true, window.check(), true)' },
+        { as: `next${w}`, waitFor: `${version}.startsWith(window.nextDate) && !/resmi/.test(${alert} || '')`, timeout: 8000 },
+        { eval: '(localStorage.clear(), true)' },
+      );
+    }
+    const v = (await interact(steps)).named;
+    for (const w of [1366, 390]) {
+      for (const name of ['button', 'waiting', 'lost', 'next']) assert.equal(v[`${name}${w}`], true, `${w}: ${name}`);
+      assert.deepEqual(v[`kept${w}`], { id: v[`first${w}`], said: 0, asked: 3, overflow: false }, `${w}: satu pemeriksaan per kali, tanpa membaca sumber`);
+    }
+  });
+
   await step('390×844: tidak ada nama permanen dan semua agen dapat dipilih lewat menu Tim', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const tags = `(() => { const on = [...document.querySelectorAll('.tag.on')]; return { count: on.length, named: on.filter((t) => getComputedStyle(t).opacity !== '0').length }; })()`;

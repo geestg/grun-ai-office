@@ -61,9 +61,12 @@ pub struct Snapshots {
 
 /// Menulis berkas utuh atau tidak sama sekali.
 pub(crate) fn write_json(directory: &Path, name: &str, value: &impl Serialize) -> Result<()> {
+    write_bytes(directory, name, &serde_json::to_vec(value)?)
+}
+
+pub(crate) fn write_bytes(directory: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer(temporary.as_file_mut(), value)?;
-    temporary.as_file_mut().flush()?;
+    temporary.write_all(bytes)?;
     temporary.as_file().sync_all()?;
     temporary.persist(directory.join(name))?;
     Ok(())
