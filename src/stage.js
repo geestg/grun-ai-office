@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { buildOffice } from './office.js';
-import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale, signCorners } from './layout.js';
+import { CAM_DIR as DIR, SCREEN_RIGHT, SCREEN_UP, boxExt, fitScale } from './layout.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // Kamera isometrik (orthographic) untuk satu ruang kantor. Saat dibuka, seluruh ruang dipaskan ke kanvas;
-// geser dan scroll tetap bisa, dan kanvas yang berubah ukuran (panel kanan dibuka/ditutup) memaskan ulang.
+// geser dan scroll tetap bisa. Ukuran kanvas hanya mengikuti jendela.
 const CAM_DIR = new THREE.Vector3(...DIR);
 const RIGHT = new THREE.Vector3(...SCREEN_RIGHT);
 const UP = new THREE.Vector3(...SCREEN_UP);
@@ -42,7 +42,7 @@ export function createStage(canvas, { ops = null } = {}) {
 
   const office = buildOffice(scene, ops);
   const b = office.bounds;
-  // Bentang layar ruang: alas, dinding, dan ruang untuk tag nama di atas kepala.
+  // Bentang layar ruang: alas, dinding, dan ruang untuk nama serta bubble di atas kepala.
   const ext = boxExt({ minX: b.minX - 1.4, maxX: b.maxX + 1.4, minZ: b.minZ - 1.4, maxZ: b.maxZ + 1.4, y0: -0.6, y1: b.wallH + 0.6 });
   const center = { x: (ext.minX + ext.maxX) / 2, y: (ext.minY + ext.maxY) / 2 };
 
@@ -52,22 +52,27 @@ export function createStage(canvas, { ops = null } = {}) {
     new THREE.MeshBasicMaterial({ color: '#4f7cff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.visible = false;
   ring.renderOrder = 2;
   scene.add(ring);
   let ringTarget = null;
+  // Cincin muncul sekali saat karakter dipilih, lalu diam. Selalu ikut digambar (transparan) supaya
+  // klik pertama tidak menunggu kompilasi shader.
+  let ringIn = 0;
   const ringPos = new THREE.Vector3();
 
   // (x, y): pusat pandangan di bidang layar (unit dunia); scale: piksel per unit dunia.
-  const cam = { x: center.x, y: center.y, gx: center.x, gy: center.y, scale: 1, goalScale: 1, fit: 1 };
+  const cam = { x: center.x, y: center.y, gx: center.x, gy: center.y, scale: 1, goalScale: 1, fit: 1, ox: 0, oy: 0 }; // (ox, oy): titik tengah area bebas, px kanvas
   let W = 0;
   let H = 0;
+  const free = () => ({ w: Math.max(W, 1), h: Math.max(H, 1) });
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   function fitRoom(instant = false) {
-    cam.fit = fitScale(ext, W, H, Math.min(24, W * 0.03));
+    const { w, h } = free();
+    cam.fit = fitScale(ext, w, h, Math.min(24, w * 0.03));
     cam.gx = center.x;
     cam.gy = center.y;
     cam.goalScale = cam.fit;
-    if (instant) { cam.x = cam.gx; cam.y = cam.gy; cam.scale = cam.fit; }
+    if (instant) { cam.x = cam.gx; cam.y = cam.gy; cam.scale = cam.fit; cam.ox = w / 2; cam.oy = h / 2; }
   }
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth;
@@ -77,15 +82,16 @@ export function createStage(canvas, { ops = null } = {}) {
     W = w; H = h;
     renderer.setSize(W, H, false);
     fitRoom(!first);
-    if (first) { cam.scale = cam.fit * 0.8; cam.x = cam.gx; cam.y = cam.gy; } // intro: zoom-in halus
+    if (first) { cam.scale = cam.fit * 0.8; cam.x = cam.gx; cam.y = cam.gy; cam.ox = W / 2; cam.oy = H / 2; } // intro: zoom-in halus
   };
   resize();
   new ResizeObserver(resize).observe(canvas);
 
   function applyCamera() {
-    const hw = W / 2 / cam.scale;
-    const hh = H / 2 / cam.scale;
-    camera.left = -hw; camera.right = hw; camera.top = hh; camera.bottom = -hh;
+    camera.left = -cam.ox / cam.scale;
+    camera.right = (W - cam.ox) / cam.scale;
+    camera.top = cam.oy / cam.scale;
+    camera.bottom = (cam.oy - H) / cam.scale;
     const target = new THREE.Vector3().addScaledVector(RIGHT, cam.x).addScaledVector(UP, cam.y);
     camera.position.copy(target).addScaledVector(CAM_DIR, CAM_DIST);
     camera.lookAt(target);
@@ -179,24 +185,27 @@ export function createStage(canvas, { ops = null } = {}) {
   const frameHooks = [];
   let elapsed = 0;
   let frames = 0;
+  let drawn = true;
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
     cam.x = damp(cam.x, cam.gx, 5.5, dt);
     cam.y = damp(cam.y, cam.gy, 5.5, dt);
     cam.scale = damp(cam.scale, cam.goalScale, 5, dt);
+    const area = free();
+    cam.ox = damp(cam.ox, area.w / 2, 5.5, dt);
+    cam.oy = damp(cam.oy, area.h / 2, 5.5, dt);
     office.update(dt, elapsed);
     if (ringTarget) {
-      ring.visible = true;
       ringTarget.root.getWorldPosition(ringPos);
       ring.position.set(ringPos.x, ringPos.y + 0.04, ringPos.z);
-      const s = 1 + Math.sin(elapsed * 3.2) * 0.07;
-      ring.scale.set(s, s, s);
-    } else {
-      ring.visible = false;
     }
+    const ringGoal = ringTarget ? 1 : 0;
+    ringIn = calm.matches ? ringGoal : damp(ringIn, ringGoal, 14, dt);
+    ring.scale.setScalar(0.7 + ringIn * 0.3);
+    ring.material.opacity = ringIn * 0.9;
     applyCamera();
-    renderer.render(scene, camera);
+    if (drawn) renderer.render(scene, camera);
     frameHooks.forEach((fn) => fn(dt, elapsed));
     frames += 1;
     requestAnimationFrame(frame);
@@ -220,21 +229,19 @@ export function createStage(canvas, { ops = null } = {}) {
     get frames() { return frames; },
     pick,
     project,
+    // Di balik halaman Koordinator kantor tetap berjalan, tetapi tidak digambar.
+    setDrawn(on) { drawn = on; },
     reset: () => fitRoom(),
     // Kotak layar (px kanvas) dari sudut lantai dan puncak dinding ruang: dipakai uji "ruang terlihat utuh".
     roomBox() {
       const pts = [];
       for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [0, b.wallH]) pts.push(project(new THREE.Vector3(x, y, z)));
-      return { l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)), w: W, h: H };
+      return { l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)), ...free() };
     },
-    // Kotak layar (px kanvas) pelat papan nama tiap zona: dipakai uji "papan tidak tertutup tag nama".
-    signBoxes() {
-      return office.plan.zones.map((z) => {
-        const pts = signCorners(z.sign).map(([x, y, zz]) => project(new THREE.Vector3(x, y, zz)));
-        return { id: z.id, l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)) };
-      });
-    },
-    setRing(char, color) {
+    // `only`: lepaskan cincinnya hanya bila masih di karakter itu.
+    setRing(char, color, only) {
+      if (only && only !== ringTarget) return;
+      if (char && char !== ringTarget) ringIn = 0;
       ringTarget = char;
       if (char) ring.material.color.set(color);
     },

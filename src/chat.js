@@ -16,7 +16,16 @@ const safe = {
 };
 
 let histories = {};
-try { histories = JSON.parse(safe.get(KEY_HISTORY) || '{}') || {}; } catch { histories = {}; }
+const read = () => { try { histories = JSON.parse(safe.get(KEY_HISTORY) || '{}') || {}; } catch { histories = {}; } };
+read();
+// Tab lain memakai riwayat yang sama; tanpa ini, tulisan berikutnya dari tab ini menghapus pesannya.
+export function onHistoryChange(changed) {
+  addEventListener('storage', (event) => {
+    if (event.key !== KEY_HISTORY && event.key !== null) return;
+    read();
+    changed();
+  });
+}
 
 const persist = () => safe.set(KEY_HISTORY, JSON.stringify(histories));
 
@@ -43,18 +52,25 @@ export async function fetchConfig() {
   }
 }
 
+// Backend mengirim tanda hidup setiap 15 detik selama jawaban dikerjakan. Lebih lama dari ini tanpa satu byte pun
+// berarti koneksinya mati tanpa pernah ditutup; tanpa batas ini agen tampak bekerja selamanya.
+const SILENT_MS = 45_000;
+async function next(reader, ms) {
+  let timer;
+  const silent = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('Respons terputus. Silakan coba lagi.')), ms); });
+  try { return await Promise.race([reader.read(), silent]); }
+  catch (error) { reader.cancel().catch(() => { /* koneksinya memang sudah mati */ }); throw error; }
+  finally { clearTimeout(timer); }
+}
+
 // Mengirim riwayat + pesan baru. Memanggil onText(potongan) saat streaming.
 // Melempar Error dengan .code === 401 bila kode akses salah.
 export async function streamChat(agentId, messages, {
-  onText, onTask, onRoomReport, onReportEvidence, signal, taskId, room, roomCode,
+  onText, onTask, onStage, onPhase, onReport, onRoomReport, onReportEvidence, signal, taskId, room, briefing, context, silentMs = SILENT_MS,
 }) {
   const headers = { 'Content-Type': 'application/json', 'x-access-code': getCode() };
-  const body = { agentId, messages, taskId };
-  if (room) {
-    headers['x-office-room-code'] = roomCode;
-    body.room = room;
-    delete body.taskId;
-  }
+  const sent = messages.map(({ role, content }) => ({ role, content }));
+  const body = room ? { agentId, messages: sent, room } : { agentId, messages: sent, taskId, briefing, context };
   let res;
   try {
     res = await fetch('/api/chat', {
@@ -83,7 +99,7 @@ export async function streamChat(agentId, messages, {
   let completed = false;
 
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await next(reader, silentMs);
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let idx;
@@ -94,6 +110,9 @@ export async function streamChat(agentId, messages, {
       let evt;
       try { evt = JSON.parse(raw.slice(5).trim()); } catch { continue; }
       if (evt.task) onTask?.(evt.task);
+      if (evt.stage) onStage?.(evt.stage);
+      if (evt.activity) onPhase?.(evt.activity);
+      if (evt.report) onReport?.(evt.report);
       if (room && evt.roomReport?.room === room) onRoomReport?.(evt.roomReport);
       if (room && evt.reportEvidence?.room === room && evt.reportEvidence.report?.room === room) {
         onReportEvidence?.(evt.reportEvidence);

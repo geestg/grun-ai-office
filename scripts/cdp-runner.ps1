@@ -8,18 +8,22 @@
 #   {"eval": js}                    nilai ekspresi (returnByValue)
 #   {"clickAt": js}                 klik mouse kiri di {x,y} hasil ekspresi
 #   {"moveTo": js}                  gerakkan mouse (hover) ke {x,y} hasil ekspresi
-#   {"key": "Enter"|"Space"|"Escape"|"Tab"}
+#   {"wheel": js}                   roda mouse di {x,y,by} hasil ekspresi (by = px ke bawah)
+#   {"key": "Enter"|"Space"|"Escape"|"Tab"|"PageDown"|"ArrowLeft"|"ArrowRight"}
 #   {"type": teks}                  sisipkan teks ke elemen yang sedang fokus
 #   {"screenshot": path}         simpan PNG viewport (path Windows)
 #   {"wait": ms}
+#   {"media": "reduce"|"no-preference"}  prefers-reduced-motion
 #   {"viewport": {"w": 1366, "h": 768}}  ukuran viewport (CSS px, skala 1)
 param(
+  [switch]$FailFast,
   [Parameter(Mandatory = $true)][string]$Steps,
   [Parameter(Mandatory = $true)][string]$Out,
+  [string]$ProfileName = ("grun-visual-cdp-" + [guid]::NewGuid().ToString('N')),
   [string]$Chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 )
 $ErrorActionPreference = 'Stop'
-$profileDir = Join-Path $env:TEMP ("grun-visual-cdp-" + [guid]::NewGuid().ToString('N'))
+$profileDir = Join-Path $env:TEMP $ProfileName
 New-Item -ItemType Directory -Path $profileDir | Out-Null
 $chromeArgs = @('--headless=new', '--remote-debugging-port=0', "--user-data-dir=$profileDir", '--window-size=1440,900',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check', 'about:blank')
@@ -65,6 +69,9 @@ $keys = @{
   Space  = @{ key = ' '; code = 'Space'; windowsVirtualKeyCode = 32; text = ' ' }
   Escape = @{ key = 'Escape'; code = 'Escape'; windowsVirtualKeyCode = 27 }
   Tab    = @{ key = 'Tab'; code = 'Tab'; windowsVirtualKeyCode = 9 }
+  PageDown = @{ key = 'PageDown'; code = 'PageDown'; windowsVirtualKeyCode = 34 }
+  ArrowLeft = @{ key = 'ArrowLeft'; code = 'ArrowLeft'; windowsVirtualKeyCode = 37 }
+  ArrowRight = @{ key = 'ArrowRight'; code = 'ArrowRight'; windowsVirtualKeyCode = 39 }
 }
 
 try {
@@ -117,6 +124,12 @@ try {
         Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseMoved'; x = $p.x; y = $p.y } | Out-Null
         $entry.kind = 'move'; $entry.value = $p
       }
+      elseif ($s.wheel) {
+        $p = Eval-Js $s.wheel
+        if ($null -eq $p) { throw 'Titik roda tidak ditemukan' }
+        Send-Cdp 'Input.dispatchMouseEvent' @{ type = 'mouseWheel'; x = $p.x; y = $p.y; deltaX = 0; deltaY = $p.by } | Out-Null
+        $entry.kind = 'wheel'; $entry.value = $p
+      }
       elseif ($s.key) {
         $k = $keys[$s.key]
         if (-not $k) { throw "Tombol tidak dikenal: $($s.key)" }
@@ -135,17 +148,25 @@ try {
         Send-Cdp 'Emulation.setDeviceMetricsOverride' @{ width = [int]$s.viewport.w; height = [int]$s.viewport.h; deviceScaleFactor = 1; mobile = $false } | Out-Null
         $entry.kind = 'viewport'; $entry.value = $s.viewport
       }
+      elseif ($s.media) {
+        Send-Cdp 'Emulation.setEmulatedMedia' @{ features = @(@{ name = 'prefers-reduced-motion'; value = $s.media }) } | Out-Null; $entry.kind = 'media'
+      }
       elseif ($s.wait) { Start-Sleep -Milliseconds ([int]$s.wait); $entry.kind = 'wait' }
       else { throw 'Langkah tidak dikenal' }
     } catch { $entry.error = $_.Exception.Message }
     [void]$results.Add($entry)
+    # Langkah sesudah syarat yang tidak terpenuhi tidak berarti lagi dan hanya menunggu batas waktunya.
+    if ($FailFast -and ($entry.error -or ($s.waitFor -and -not $entry.value))) { break }
   }
 } catch {
   [void]$results.Add([ordered]@{ step = 0; error = "Runner: $($_.Exception.Message)" })
 } finally {
   if ($ws) { try { $ws.Dispose() } catch { } }
   if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
-  Start-Sleep -Milliseconds 500
-  Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  # Proses anak Chrome melepas berkas profil beberapa saat setelah induknya berhenti.
+  for ($i = 0; $i -lt 40 -and (Test-Path $profileDir); $i++) {
+    Start-Sleep -Milliseconds 250
+    Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+  }
   [IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject @($results) -Depth 10), $utf8)
 }

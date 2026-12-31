@@ -6,6 +6,7 @@ use std::{
 };
 
 const FIXTURE: &str = include_str!("../fixtures/sales-production.json");
+pub(crate) const WITA: FixedOffset = FixedOffset::east_opt(8 * 3600).unwrap();
 const OTB_NIGHTS: u64 = 30;
 const SALES_CHANNELS: [&str; 5] = ["Agents & wholesale", "Direct", "Event", "OTA", "Other"];
 
@@ -16,6 +17,7 @@ struct Snapshot {
     stay_date: NaiveDate,
     properties: Vec<Property>,
     bookings: Vec<Booking>,
+    yesterday_production: Option<ProductionSnapshot>,
     last_year_production: Option<ProductionSnapshot>,
 }
 
@@ -24,6 +26,26 @@ struct ProductionSnapshot {
     snapshot_at: DateTime<FixedOffset>,
     coverage: BTreeMap<String, Coverage>,
     bookings: Vec<Booking>,
+}
+
+impl ProductionSnapshot {
+    fn comparable_total(
+        &self,
+        property: &Property,
+        cutoff: DateTime<FixedOffset>,
+    ) -> Option<Production> {
+        if self.snapshot_at != cutoff
+            || property.coverage == Coverage::Kosong
+            || self.coverage.get(&property.name) != Some(&property.coverage)
+        {
+            return None;
+        }
+        let mut total = Production::default();
+        for booking in eligible_bookings(&self.bookings, &property.name, cutoff) {
+            total.add(booking);
+        }
+        Some(total)
+    }
 }
 
 #[derive(Deserialize)]
@@ -135,11 +157,7 @@ impl Production {
     }
 
     fn adr(&self) -> Option<String> {
-        let room_nights = self.room_nights.filter(|&nights| nights > 0)?;
-        Some(format!(
-            "{:.2}",
-            self.revenue_idr? as f64 / room_nights as f64
-        ))
+        adr(self.revenue_idr, self.room_nights)
     }
 
     fn line(&self) -> String {
@@ -156,9 +174,14 @@ impl Production {
     }
 }
 
-pub fn fixture_report() -> Result<String, serde_json::Error> {
+pub(crate) fn adr(revenue_idr: Option<u64>, room_nights: Option<u64>) -> Option<String> {
+    let room_nights = room_nights.filter(|&nights| nights > 0)?;
+    Some(format!("{:.2}", revenue_idr? as f64 / room_nights as f64))
+}
+
+pub(crate) fn fixture_report() -> Result<(DateTime<FixedOffset>, String), serde_json::Error> {
     let snapshot: Snapshot = serde_json::from_str(FIXTURE)?;
-    Ok(render(&snapshot))
+    Ok((snapshot.snapshot_at.with_timezone(&WITA), render(&snapshot)))
 }
 
 fn eligible_bookings<'a>(
@@ -233,16 +256,12 @@ fn write_adr_matrix(
 }
 
 fn render(snapshot: &Snapshot) -> String {
-    let wita = FixedOffset::east_opt(8 * 3600).unwrap();
-    let at = snapshot.snapshot_at.with_timezone(&wita);
+    let at = snapshot.snapshot_at.with_timezone(&WITA);
     let date = at.date_naive();
     let last_stay = date + Days::new(OTB_NIGHTS - 1);
+    let yesterday_at = at - Days::new(1);
     let last_year_at = at - Days::new(364);
-    let last_year = snapshot
-        .last_year_production
-        .as_ref()
-        .filter(|historical| historical.snapshot_at == last_year_at);
-    let prior = snapshot.prior_snapshot_at.with_timezone(&wita);
+    let prior = snapshot.prior_snapshot_at.with_timezone(&WITA);
     let hours = (at - prior).num_seconds() as f64 / 3600.0;
     let pickup_window = if hours > 0.0 && hours % 24.0 == 0.0 {
         Some(format!("{:.0} hari", hours / 24.0))
@@ -255,11 +274,13 @@ fn render(snapshot: &Snapshot) -> String {
         "## Agent 6 · Sales Production & Booking Pace (sintetis)\n\n\
          Tanggal pembuatan booking {date} WITA · snapshot {} WITA.\n\n\
          Periode OTB {OTB_NIGHTS} malam {date}–{last_stay} WITA, dimulai pada tanggal snapshot.\n\n\
+         Pembanding produksi kemarin memakai tanggal pembuatan booking {} WITA.\n\n\
          Pembanding produksi tahun lalu (−364 hari) memakai tanggal pembuatan booking {} WITA.\n\n\
          Revenue booked adalah nilai kamar yang dipesan berdasarkan tanggal pembuatan booking. \
          Room Revenue Finance berdasarkan tanggal posting tidak tersedia dalam laporan ini. \
          Pembatalan dan complimentary dikecualikan dari produksi dan ADR. ADR = revenue booked ÷ room nights.\n\n",
         at.format("%Y-%m-%d %H:%M"),
+        yesterday_at.format("%Y-%m-%d hingga %H:%M"),
         last_year_at.format("%Y-%m-%d hingga %H:%M")
     );
 
@@ -299,15 +320,21 @@ fn render(snapshot: &Snapshot) -> String {
             writeln!(report, "Produksi dan kanal: —").unwrap();
         }
 
-        let comparable = last_year.filter(|historical| {
-            property.coverage != Coverage::Kosong
-                && historical.coverage.get(&property.name) == Some(&property.coverage)
-        });
-        if let Some(historical) = comparable {
-            let mut total = Production::default();
-            for booking in eligible_bookings(&historical.bookings, &property.name, last_year_at) {
-                total.add(booking);
-            }
+        let yesterday = snapshot
+            .yesterday_production
+            .as_ref()
+            .and_then(|historical| historical.comparable_total(property, yesterday_at));
+        match yesterday {
+            Some(total) => writeln!(report, "Produksi kemarin: {}.", total.line()),
+            None => writeln!(report, "Produksi kemarin: tidak tersedia."),
+        }
+        .unwrap();
+
+        let last_year = snapshot
+            .last_year_production
+            .as_ref()
+            .and_then(|historical| historical.comparable_total(property, last_year_at));
+        if let Some(total) = last_year {
             writeln!(report, "Produksi tahun lalu: {}.", total.line()).unwrap();
         } else {
             writeln!(
@@ -364,11 +391,12 @@ mod tests {
     const LAST_YEAR_PRODUCTION: &str = "Produksi tahun lalu: 2 booking | 4 room nights | revenue booked IDR 3600000 | ADR IDR 900000.00";
     const LAST_YEAR_UNAVAILABLE: &str =
         "Produksi tahun lalu: — (data pembanding tidak tersedia atau tidak sebanding)";
+    const YESTERDAY_UNAVAILABLE: &str = "Produksi kemarin: tidak tersedia.";
     const PICKUP_NIGHT: &str = "- 2026-12-24 · Kamar OTB";
 
     #[test]
     fn production_uses_creation_day_wita_snapshot_and_eligible_rows() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         assert!(report.contains(
             "2 booking | 5 room nights | revenue booked IDR 5700000 | ADR IDR 1140000.00"
         ));
@@ -454,7 +482,7 @@ mod tests {
 
     #[test]
     fn otb_occupancy_uses_sellable_capacity_for_each_property_and_stay_date() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         let sections = report.split("\n### ").skip(1);
         for (section, (name, result)) in sections.zip([
             ("Uluwatu", "12 | kapasitas jual 20 | tingkat isi 60%"),
@@ -497,7 +525,7 @@ mod tests {
 
     #[test]
     fn otb_schedule_distinguishes_zero_from_missing_data_per_property() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         let (uluwatu, others) = report.split_once("### Canggu").unwrap();
         let (canggu, ubud) = others.split_once("### Ubud").unwrap();
         assert!(
@@ -568,8 +596,49 @@ mod tests {
     }
 
     #[test]
+    fn yesterday_uses_its_own_snapshot_and_matching_wita_cutoff() {
+        let mut fixture: Snapshot = serde_json::from_str(FIXTURE).unwrap();
+        fixture.prior_snapshot_at = "2026-12-16T10:30:00+08:00".parse().unwrap();
+        let report = render(&fixture);
+        assert!(report.contains("tanggal pembuatan booking 2026-12-16 hingga 10:00 WITA"));
+        let (_, by_property) = report.split_once("### Uluwatu").unwrap();
+        let (uluwatu, rest) = by_property.split_once("### Canggu").unwrap();
+        let (canggu, ubud) = rest.split_once("### Ubud").unwrap();
+        assert!(uluwatu.contains(
+            "Produksi kemarin: 2 booking | 3 room nights | revenue booked IDR 2550000 | ADR IDR 850000.00."
+        ));
+        assert!(uluwatu.contains("pickup 23.50 jam +3 kamar"));
+        assert!(
+            canggu.contains("Produksi kemarin: 0 booking | 0 room nights | revenue booked IDR 0")
+        );
+        assert!(ubud.contains(YESTERDAY_UNAVAILABLE));
+    }
+
+    #[test]
+    fn yesterday_rejects_a_missing_snapshot_or_different_cutoff() {
+        let mut fixture: Snapshot = serde_json::from_str(FIXTURE).unwrap();
+        for wrong_snapshot in ["2026-12-15T10:00:00+08:00", "2026-12-16T09:59:59+08:00"] {
+            let yesterday = fixture.yesterday_production.as_mut().unwrap();
+            yesterday.snapshot_at = wrong_snapshot.parse().unwrap();
+            let report = render(&fixture);
+            assert_eq!(report.matches(YESTERDAY_UNAVAILABLE).count(), 3);
+            assert!(report.contains(LAST_YEAR_PRODUCTION));
+        }
+
+        let mut old_fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
+        old_fixture
+            .as_object_mut()
+            .unwrap()
+            .remove("yesterday_production");
+        let fixture = serde_json::from_value(old_fixture).unwrap();
+        let report = render(&fixture);
+        assert_eq!(report.matches(YESTERDAY_UNAVAILABLE).count(), 3);
+        assert!(report.contains("pickup 1 hari +3 kamar"));
+    }
+
+    #[test]
     fn last_year_matches_weekday_and_wita_cutoff_for_production() {
-        let report = fixture_report().unwrap();
+        let (_, report) = fixture_report().unwrap();
         assert!(report.contains("tanggal pembuatan booking 2025-12-18 hingga 10:00 WITA"));
         let (uluwatu, canggu_onward) = report.split_once("### Canggu").unwrap();
         assert!(uluwatu.contains(LAST_YEAR_PRODUCTION));

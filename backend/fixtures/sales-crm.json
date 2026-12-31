@@ -1,0 +1,17 @@
+{
+  "source": "Fixture sintetis",
+  "events": [
+    ["Client", "Type", "Property", "Stage", "Potential (Rp)", "Arrival", "Departure", "Rooms", "Nights", "Pax", "Via agent", "Owner", "Last contact", "Last from them", "Days quiet", "Ball with", "Next step"],
+    ["Contoh Retret Pagi", "Retreat", "Uluwatu", "Offer sent", "120,000,000", "{+16}", "{+20}", "10", "4", "18", "", "Rani", "{-6}", "{-5}", "5", "Us", "Kirim revisi penawaran sebelum {+2}"],
+    ["Contoh Pernikahan Senja", "Wedding", "Uluwatu", "Inquiry", "240,000,000", "{+140}", "{+143}", "20", "3", "60", "", "", "{-9}", "{-9}", "9", "Us", "Jawab pertanyaan kapasitas"],
+    ["Contoh Grup Kantor", "Corporate", "Canggu", "Tentative", "85,000,000", "{+45}", "{+47}", "12", "2", "24", "", "Bayu", "{-3}", "{-3}", "3", "Client", "Deposit due {+5}"],
+    ["Contoh Retret Yoga", "Retreat", "Canggu", "Offer sent", "150,000,000", "{+90}", "{+95}", "14", "5", "25", "", "Bayu", "{-21}", "{-24}", "21", "Client", "Tanyakan keputusan"],
+    ["Contoh Makan Malam", "Dinner", "Uluwatu", "Inquiry", "0", "{+60}", "{+60}", "", "", "16", "", "Rani", "{-2}", "{-2}", "2", "Client", "Menunggu jumlah tamu"],
+    ["Contoh Reuni Keluarga", "Other", "Uluwatu", "Confirmed", "60,000,000", "{+25}", "{+28}", "8", "3", "14", "", "Rani", "{-1}", "{-1}", "1", "Client", "Konfirmasi jadwal tiba"]
+  ],
+  "agents": [
+    ["Agent", "Tier", "Market", "Stage", "Contract", "Signed", "Est. RN / yr", "Bookings", "Last contact", "Last from them", "Ball with", "Next step + date"],
+    ["Contoh Agen Utara", "A", "Eropa", "Waiting signature", "", "", "", "", "{-4}", "{-4}", "Them", "Kontrak dikirim {-4}"],
+    ["Contoh Agen Selatan", "B", "Australia", "Producing", "", "", "", "", "{-7}", "{-7}", "Them", ""]
+  ]
+}

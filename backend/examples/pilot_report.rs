@@ -169,7 +169,7 @@ fn html(metrics: &Metrics, model: &str, summary: &str) -> String {
             "<section><h2>Angka terverifikasi oleh Rust</h2><dl>",
             "<dt>Baris data</dt><dd>{}</dd><dt>Booking</dt><dd>{}</dd>",
             "<dt>Pendapatan kamar</dt><dd>Rp{revenue}</dd></dl></section>\n",
-            "<section><h2>Ringkasan Ollama</h2><p>{}</p></section>\n",
+            "<section><h2>Ringkasan GPT-6 Luna</h2><p>{}</p></section>\n",
             "<footer><p>Sumber data {} · Diambil {} · Model {}</p></footer></main></html>\n"
         ),
         escape_html(&metrics.start),

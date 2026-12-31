@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, FixedOffset};
 use serde_json::{Value, json};
 use std::{env, ffi::OsStr, fs::File, io::Read, path::Path as FsPath};
 use subtle::ConstantTimeEq;
@@ -36,6 +37,11 @@ async fn read(room: &str, headers: &HeaderMap) -> Result<Value, StatusCode> {
 pub(crate) enum Room {
     Sales,
     Operations,
+}
+
+pub(crate) struct SalesFixture {
+    pub report: Value,
+    pub snapshot_at: DateTime<FixedOffset>,
 }
 
 impl Room {
@@ -74,16 +80,7 @@ impl Room {
 
     fn read_fixture(self, fixture_on: bool, operations_bundled: &str) -> Result<Value, StatusCode> {
         match self {
-            Self::Sales => {
-                let mut report: Value =
-                    serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
-                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                let original = report["report"].as_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-                let booking_pace = sales_production::fixture_report()
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                report["report"] = json!(format!("{original}\n\n{booking_pace}"));
-                Ok(report)
-            }
+            Self::Sales => Self::sales_fixture().map(|fixture| fixture.report),
             Self::Operations => operations_report(
                 fixture_on,
                 env::var_os(OPERATIONS_FIXTURE_FILE).as_deref(),
@@ -91,7 +88,20 @@ impl Room {
             ),
         }
     }
+
+    pub(crate) fn sales_fixture() -> Result<SalesFixture, StatusCode> {
+        let mut report: Value = serde_json::from_str(include_str!("../fixtures/hermes-sales-report.json"))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let original = report["report"].as_str().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+        let (snapshot_at, booking_pace) = sales_production::fixture_report()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        report["report"] = json!(format!("{original}\n\n{booking_pace}"));
+        Ok(SalesFixture { report, snapshot_at })
+    }
 }
+
+/// Data resmi Operations belum boleh dibaca sebelum pemilik proses menjawab Issue #10.
+pub(crate) const OPERATIONS_UNAVAILABLE: &str = "Data Operations belum tersedia. Persetujuan membaca sumber resmi masih menunggu pemilik proses.";
 
 pub(crate) fn fixture_enabled() -> bool {
     env::var("GRUN_HERMES_FIXTURE").as_deref() == Ok("1")

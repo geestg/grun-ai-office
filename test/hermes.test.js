@@ -86,6 +86,18 @@ test('Hermes MCP reads its Rust room fixture and the other room gets HTTP 401', 
   }
 });
 
+test('Ruang Visual tetap terkunci tanpa PIN kantor yang dikonfigurasi', async (t) => {
+  const { base } = await startRust(t, { ACCESS_CODE: '' });
+  const room = 'sales-marketing';
+  assert.equal((await fetch(`${base}/api/office/rooms/${room}/report`)).status, 401);
+  const chat = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room, agentId: 'coordinator', messages: [{ role: 'user', content: 'Laporan fixture' }] }),
+  });
+  assert.equal(chat.status, 401);
+});
+
 test('Operations reads the fixture file named by the env and fails closed on a bad one', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'grun-ops-fixture-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -52,6 +52,8 @@ test('Renderer tabel menjaga pemisah kanal dan meng-escape isi sel', () => {
 
 test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi, dan chat', async (t) => {
   const calls = [];
+  const officePin = '0427';
+  const pinHeader = { 'x-access-code': officePin };
   const roomQuestion = 'Baca laporan ruang uji.';
   const roomNarration = 'Narasi mock: semua sumber lengkap dan nilai uji 987654321.';
   const mock = http.createServer(async (req, res) => {
@@ -128,12 +130,10 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const child = spawn(binary, [], {
     cwd: root,
     env: { ...process.env, PORT: String(port), TASK_DATA_DIR: directory,
-      GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: 'test-secret',
-      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '15',
+      GRUN_RUST_OPENAI_API_KEY: '', GRUN_RUST_OPENAI_MOCK_URL: `http://127.0.0.1:${lunaPort}/v1/chat/completions`, ACCESS_CODE: officePin,
+      RATE_PER_MINUTE: '100', DAILY_MAX_REQUESTS: '24',
       GRUN_HERMES_FIXTURE: '1', GRUN_HERMES_SALES_TOKEN: 's'.repeat(32),
       GRUN_HERMES_OPERATIONS_TOKEN: 'o'.repeat(32),
-      GRUN_OFFICE_SALES_CODE: 'v'.repeat(32),
-      GRUN_OFFICE_OPERATIONS_CODE: 'w'.repeat(32),
       GRUN_HERMES_OPERATIONS_FIXTURE_FILE: join(directory, 'operations-fixture.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -153,7 +153,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     if (attempt === 150) throw new Error(logs);
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer test-secret', 'A2A-Version': '1.0' };
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${officePin}`, 'A2A-Version': '1.0' };
   const post = (path, body, reqHeaders = headers) =>
     fetch(base + path, { method: 'POST', headers: reqHeaders, body: JSON.stringify(body) });
   let messageIndex = 0;
@@ -174,6 +174,23 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     assert.ok(html.includes('<h1>' + brand + '</h1>'));
     assert.ok(html.includes('Fixture sintetis'));
     assert.ok(html.includes('(inklusif, UTC)'));
+    // Baris yang dibaca penggabung laporan LinkedIn di backend.
+    assert.match(html, /<p>Tayangan organik LinkedIn · \d{4}-\d{2}-\d{2} sampai \d{4}-\d{2}-\d{2} /);
+    assert.match(html, /<p>Kelengkapan Lengkap · /);
+    assert.match(html, /<footer><p>Sumber data .+ · Akun \d+<br>/);
+    // Navigasi browser dialihkan ke kantor; fetch dan curl tetap menerima laporan.
+    const open = (requestHeaders) => new Promise((resolve, reject) => {
+      http.get(base + '/api/pilot/linkedin/' + slug, { headers: requestHeaders }, (response) => {
+        response.resume();
+        resolve([response.statusCode, response.headers.location]);
+      }).on('error', reject);
+    });
+    const office = [307, '/#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=' + slug];
+    assert.deepEqual(await open({ 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html,*/*' }), office);
+    assert.deepEqual(await open({ Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }), office);
+    for (const api of [{ Accept: '*/*' }, { Accept: 'text/html' }, { 'Sec-Fetch-Mode': 'cors', Accept: 'text/html,*/*' }]) {
+      assert.deepEqual(await open(api), [200, undefined]);
+    }
   }
   assert.equal((await fetch(base + '/api/pilot/linkedin/unknown')).status, 404);
 
@@ -263,12 +280,13 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.ok(displayedReport.offers.some((offer) => offer.comparison?.status === 'Website unggul'));
 
   assert.equal(calls.length, beforeParity);
-  const roomChat = (room, token) => post('/api/chat', {
+  const hermesAuth = (token) => ({ ...pinHeader, Authorization: `Bearer ${token}` });
+  const roomChat = (room, auth) => post('/api/chat', {
     room, agentId: 'grun-mail', messages: [{ role: 'user', content: roomQuestion }],
-  }, { ...headers, 'X-Access-Code': 'test-secret', Authorization: `Bearer ${token}` });
-  const scopedPrompt = async (room, token, status) => {
+  }, { 'Content-Type': 'application/json', ...auth });
+  const scopedPrompt = async (room, auth, status) => {
     const before = calls.length;
-    const response = await roomChat(room, token);
+    const response = await roomChat(room, auth);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /text\/event-stream/);
     const wire = await response.text();
@@ -304,7 +322,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const opsRoom = 'operations-performance';
   const salesToken = 's'.repeat(32);
   const opsToken = 'o'.repeat(32);
-  const sales = await scopedPrompt(salesRoom, salesToken, 'available');
+  const sales = await scopedPrompt(salesRoom, hermesAuth(salesToken), 'available');
   const salesFixture = JSON.parse(await readFile(
     new URL('../backend/fixtures/hermes-sales-report.json', import.meta.url), 'utf8',
   ));
@@ -335,12 +353,10 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(sales.system, /^Anda Koordinator Sales & Marketing/);
   assert.doesNotMatch(sales.system, /Briefing Operations|Morning Board demo/);
 
-  const visualSales = 'v'.repeat(32);
-  const visualOps = 'w'.repeat(32);
-  const officeReport = (room, code) => fetch(`${base}/api/office/rooms/${room}/report`, {
-    headers: { 'x-access-code': 'test-secret', 'x-office-room-code': code },
+  const officeReport = (room, auth = pinHeader) => fetch(`${base}/api/office/rooms/${room}/report`, {
+    headers: auth,
   });
-  const panelSales = await officeReport(salesRoom, visualSales);
+  const panelSales = await officeReport(salesRoom);
   assert.equal(panelSales.status, 200);
   assert.equal(panelSales.headers.get('cache-control'), 'no-store');
   const panelReport = await panelSales.json();
@@ -350,6 +366,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   assert.match(panelHtml, /<h4>ADR per properti dan kanal \(IDR\)<\/h4>/);
   assert.match(panelHtml, /<th scope="col">Agents &amp; wholesale<\/th>/);
   assert.match(panelHtml, /<th scope="row">Uluwatu<\/th><td>tidak tersedia<\/td><td>1200000\.00<\/td>/);
+  assert.deepEqual((await scopedPrompt(salesRoom, pinHeader, 'available')).context, sales.context);
   const mcp = spawnSync(process.env.PYTHON ?? 'python3', ['-B', 'hermes/report_mcp.py'], {
     env: { ...process.env, GRUN_HERMES_ROOM: salesRoom, GRUN_HERMES_ROOM_TOKEN: salesToken, GRUN_HERMES_RUST_URL: base },
     input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_room_report' } }) + '\n',
@@ -359,18 +376,16 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
   const mcpResult = JSON.parse(mcp.stdout).result;
   assert.ok(!mcpResult.isError);
   assert.deepEqual(JSON.parse(mcpResult.content[0].text), salesReport);
-  for (const [room, code] of [[salesRoom, ''], [opsRoom, visualSales], [salesRoom, visualOps], [salesRoom, salesToken]]) {
-    assert.equal((await officeReport(room, code)).status, 401);
+  const beforeRejected = calls.length;
+  for (const room of [salesRoom, opsRoom]) {
+    for (const auth of [{}, { 'x-access-code': '9427' }, { Authorization: `Bearer ${salesToken}` }]) {
+      assert.equal((await officeReport(room, auth)).status, 401);
+      assert.equal((await roomChat(room, auth)).status, 401);
+    }
   }
-  assert.equal((await officeReport('unknown', visualSales)).status, 404);
-  const noOfficeGate = await fetch(`${base}/api/office/rooms/${salesRoom}/report`, {
-    headers: { 'x-office-room-code': visualSales },
-  });
-  assert.equal(noOfficeGate.status, 401);
-  const hermesWithVisualCode = await fetch(`${base}/api/hermes/rooms/${salesRoom}/report`, {
-    headers: { Authorization: `Bearer ${visualSales}` },
-  });
-  assert.equal(hermesWithVisualCode.status, 401);
+  assert.equal((await officeReport('unknown')).status, 404);
+  const hermesReport = await fetch(`${base}/api/hermes/rooms/${salesRoom}/report`, { headers: pinHeader });
+  assert.equal(hermesReport.status, 401);
 
   const replay = t.mock.method(globalThis, 'fetch', async () => new Response(sales.wire, {
     headers: { 'content-type': 'text/event-stream' },
@@ -387,25 +402,18 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     replay.mock.restore();
   }
 
-  const beforeRejected = calls.length;
-  for (const [room, token] of [[opsRoom, salesToken], [salesRoom, opsToken], [salesRoom, 'test-secret']]) {
-    const rejected = await roomChat(room, token);
+  for (const [room, token] of [[opsRoom, salesToken], [salesRoom, opsToken], [salesRoom, officePin]]) {
+    const rejected = await roomChat(room, hermesAuth(token));
     assert.equal(rejected.status, 401);
     assert.match(rejected.headers.get('content-type'), /application\/json/);
     assert.deepEqual(await rejected.json(), { error: 'Akses ruang ditolak atau tidak tersedia.' });
   }
   assert.equal(calls.length, beforeRejected);
 
-  const deniedVisualChat = await post('/api/chat', {
-    room: opsRoom, agentId: 'coordinator', messages: [{ role: 'user', content: roomQuestion }],
-  }, { ...headers, 'x-office-room-code': visualSales });
-  assert.equal(deniedVisualChat.status, 401);
-  assert.equal(calls.length, beforeRejected);
-
-  const missingPanel = await officeReport(opsRoom, visualOps);
+  const missingPanel = await officeReport(opsRoom);
   assert.equal(missingPanel.status, 503);
   assert.deepEqual(await missingPanel.json(), { roomReport: { room: opsRoom, status: 'unavailable' } });
-  const missing = await scopedPrompt(opsRoom, opsToken, 'unavailable');
+  const missing = await scopedPrompt(opsRoom, hermesAuth(opsToken), 'unavailable');
   assert.deepEqual(missing.context, { room: opsRoom, status: 'unavailable' });
   assert.match(missing.system, /^Anda Koordinator Operations & Performance/);
   assert.doesNotMatch(missing.system, /Morning Board demo|Tayangan organik demo/);
@@ -414,10 +422,10 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     const source = new URL(`../rooms/operations-performance/fixtures/derived/${scenario}.json`, import.meta.url);
     const fixtureText = await readFile(source, 'utf8');
     await writeFile(join(directory, 'operations-fixture.json'), fixtureText);
-    const { system, context } = await scopedPrompt(opsRoom, opsToken, 'available');
+    const { system, context } = await scopedPrompt(opsRoom, hermesAuth(opsToken), 'available');
     const fixture = JSON.parse(fixtureText);
     assert.deepEqual(context, { room: opsRoom, status: 'available', report: fixture }, scenario);
-    const panelOps = await officeReport(opsRoom, visualOps);
+    const panelOps = await officeReport(opsRoom);
     assert.equal(panelOps.status, 200);
     assert.deepEqual(await panelOps.json(), fixture);
     assert.match(system, /^Anda Koordinator Operations & Performance/, scenario);
@@ -428,6 +436,7 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
     const { derived } = context.report;
     assert.equal(derived.rules_status, 'USULAN: belum dikonfirmasi pemilik proses');
     if (scenario === 'lengkap') {
+      assert.deepEqual((await scopedPrompt(opsRoom, pinHeader, 'available')).context, context);
       assert.ok(derived.priority.length > 0);
       assert.equal(context.report.cases.find((item) => item.id === derived.priority[0]).derived.priority_rank, 1);
     } else if (scenario === 'kosong') {
@@ -441,6 +450,69 @@ test('HTTP discovery, A2A multi-turn, delegasi, handoff, pembatalan, persistensi
       assert.ok(Object.values(context.report.sources).some((item) => item.derived.freshness === 'terkini'));
     }
   }
+
+  const askCoordinator = (content, auth = pinHeader) => post('/api/chat', {
+    agentId: 'coordinator', messages: [{ role: 'user', content }],
+  }, { 'Content-Type': 'application/json', ...auth });
+  const reportAnswer = async (text) => {
+    const response = await askCoordinator(text);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const frames = (await response.text()).split('\n')
+      .filter((line) => line.startsWith('data: ')).map((line) => JSON.parse(line.slice(6)));
+    assert.deepEqual(frames.at(-1), { done: true });
+    assert.ok(frames.every((event) => !('error' in event)));
+    // Reporting Desk membaca, lalu hasilnya kembali ke tugas Koordinator.
+    const tasks = frames.flatMap((event) => event.task ?? []);
+    assert.ok(tasks.some((task) => task.agentId === 'reporting-desk' && task.parentTaskId === tasks[0].id));
+    assert.deepEqual([tasks.at(-1).id, tasks.at(-1).state], [tasks[0].id, state('COMPLETED')]);
+    return frames.map((event) => event.t ?? '').join('');
+  };
+  for (const auth of [{}, { 'x-access-code': '9427' }]) {
+    assert.equal((await askCoordinator('Ringkas Sales dan Operations.', auth)).status, 401);
+  }
+  const callsBeforeReportQuestions = calls.length;
+  const todaysPriorities = await reportAnswer('Rangkum prioritas Sales & Marketing hari ini');
+  assert.match(todaysPriorities, /Data Sales & Marketing hari ini tidak tersedia/);
+  assert.match(todaysPriorities, /Snapshot produksi sintetis.*2026-12-17 WITA/);
+  assert.doesNotMatch(todaysPriorities, /Tayangan organik|\d+ booking|ADR IDR/);
+
+  const unavailableOps = await reportAnswer('Bagaimana Operations dan tingkat ulasan?');
+  assert.match(unavailableOps, /\| Tingkat ulasan \|[^\n]+\| belum tersedia \| belum tersedia \| belum tersedia \|/);
+  assert.match(unavailableOps, /Review Database \(sintetis\).*gagal dibaca/);
+
+  await writeFile(join(directory, 'operations-fixture.json'), await readFile(
+    new URL('../rooms/operations-performance/fixtures/derived/lengkap.json', import.meta.url),
+  ));
+  const salesDetails = await reportAnswer('Tampilkan ADR, pickup, dan OTB 30 malam Sales.');
+  assert.match(salesDetails, /Sales & Marketing \(sintetis\)/);
+  assert.doesNotMatch(salesDetails, /Operations & Performance/);
+  assert.match(salesDetails, /\| Uluwatu \| tidak tersedia \| 1200000\.00/);
+  assert.match(salesDetails, /pickup 1 hari \+3 kamar/);
+  assert.match(salesDetails, /pickup: tidak tersedia/i);
+  assert.equal([...salesDetails.matchAll(/^- \d{4}-\d{2}-\d{2} · Kamar OTB /gm)].length, 90);
+
+  const daily = await reportAnswer('Bandingkan produksi snapshot Sales dengan kemarin dan tahun lalu.');
+  assert.match(daily, /Pembanding produksi kemarin.*2026-12-16 hingga 10:00 WITA/);
+  assert.match(daily, /Produksi: 2 booking.*\nProduksi kemarin: 2 booking \| 3 room nights \| revenue booked IDR 2550000 \| ADR IDR 850000\.00/);
+  assert.match(daily, /Produksi tahun lalu: 2 booking \| 4 room nights \| revenue booked IDR 3600000/);
+  assert.match(daily, /### Canggu.*\n\nProduksi: .*\nProduksi kemarin: 0 booking/);
+  assert.match(daily, /### Ubud.*\n\nProduksi: tidak tersedia\.\nProduksi kemarin: tidak tersedia\./);
+  assert.doesNotMatch(daily, /Operations & Performance|#### OTB 30 malam/);
+
+  const opsSummary = await reportAnswer('Ringkas Operations & Performance.');
+  assert.match(opsSummary, /Operations & Performance \(sintetis\)/);
+  assert.match(opsSummary, /GH-UL-001 · kebisingan konstruksi/);
+  assert.match(opsSummary, /Kedatangan: 6/);
+  assert.doesNotMatch(opsSummary, /Sales & Marketing|Tayangan organik/);
+  const combined = await reportAnswer('Ringkas Sales dan Operations dalam satu jawaban.');
+  assert.match(combined, /Sales & Marketing \(sintetis\)[\s\S]*Merek A 12[\s\S]*Operations & Performance \(sintetis\)[\s\S]*GH-UL-001/);
+  assert.doesNotMatch(combined, /#### OTB 30 malam/);
+  await writeFile(join(directory, 'operations-fixture.json'), '{}');
+  const partialSummary = await reportAnswer('Ringkas Sales dan Operations termasuk ADR.');
+  assert.match(partialSummary, /Merek A 12[\s\S]*ADR per properti dan kanal/);
+  assert.match(partialSummary, /Laporan Operations & Performance tidak tersedia/);
+  assert.equal(calls.length, callsBeforeReportQuestions);
 
   await chat('coordinator', 'Satu permintaan terakhir').then((response) => response.text());
   assert.equal((await chat('coordinator', 'melewati batas')).status, 429);

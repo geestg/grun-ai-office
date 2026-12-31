@@ -1,0 +1,131 @@
+# Capability matrix GRÜN AI Office
+
+Keadaan 31 Desember 2026, sudah masuk `main`. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
+
+## Cara membaca
+
+| Kolom | Nilai |
+| --- | --- |
+| Implementasi | **Nyata**: tampil dengan data perusahaan. **Uji**: perhitungan dan tampilannya selesai, tetapi baru berjalan dengan data contoh berlabel. **Belum**: belum ditulis |
+| Akses | **Aktif**, **Sebagian**, atau **Menunggu** beserta nomor permintaannya di [daftar akses](data-access-request.md) |
+| Validasi | Pembanding yang sudah dicocokkan. **Belum** berarti angkanya belum pernah dibandingkan dengan sumber lain |
+
+Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, dan sudah dicocokkan. Kode seperti V1 atau Y2 ada di [definisi metrik](metric-definitions.md). Bentuk grafik mengikuti [kontrak visualisasi](visualization.md).
+
+## Ringkasan
+
+| Modul | Dipakai dengan data nyata | Menunggu |
+| --- | --- | --- |
+| A. Sales Production | Pick Up, Channels, Property × Channel, Day by Day, Live Now, Strength of the Day | MoM dan YoY, jam booking, kapasitas, revenue per malam inap |
+| B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil | Standard pace, revenue, forecast, target |
+| C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
+| D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
+| E. Paid Media dan funnel | Belum ada | Akun iklan, Google Analytics, WhatsApp |
+| F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
+
+Belum ada modul yang selesai seluruhnya.
+
+## A. Sales Production
+
+Sumber resminya Supabase. Tanggal yang belum diizinkan di sana memakai VHP Direct API dengan namanya sendiri.
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pick Up · Sales Production (4), Pick Up (15) | Revenue & Yield | Supabase 22 Des 2026, VHP untuk tanggal lain | V1–V7 | Batang terurut, garis harian | Nyata | Sebagian: A1, G3 | 22 Des cocok sampai kanal. 55 dari 56 hari-properti cocok | Penerimaan rekonsiliasi (G3) |
+| Channels · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V8 | Batang terurut | Nyata | Sebagian: A1, G3 | Jumlah kanal sama dengan total harian | Putuskan pengelompokan kanal (V8) |
+| Property × Channel · Sales Production (4) | Revenue & Yield | Sama | ADR per kanal, V4, V8 | Heatmap | Nyata | Sebagian: A1, G3 | Sama dengan Channels | Putuskan dasar ADR (V4) |
+| Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 55 dari 56 hari-properti cocok | Riwayat 92 hari lewat A2 |
+| MoM dan YoY · Sales Production (4) | Revenue & Yield | `ai_office_sales_daily_v3` | V9, dipotong pada tanggal yang sama | Batang berkelompok, selisih | Uji | Menunggu A1, A2 | Belum | Aktifkan view, lalu cocokkan satu bulan |
+| Room Production · Sales Production (4) | Revenue & Yield | `inhouseGuestList` VHP, nanti `ai_office_room_production_v1` | V11 | Garis | Nyata untuk jumlah kamar. Revenue belum | Sebagian: A2, V11 | In-house 24–30 Des cocok | Putuskan revenue nett atau termasuk pajak |
+| On the Books · Sales Production (4), Pick Up (15) | Revenue & Yield | Daily Forecast VHP yang dicatat manual | V10 | Garis | Nyata untuk kamar, 13 malam Uluwatu | Sebagian: A2, P1 | Out of order-nya cocok 11 dari 13 malam | View `ai_office_on_the_books_v1` |
+| Fill-up Target · Sales Production (4) | Revenue & Yield | Keputusan kapasitas | K1–K3 | Bullet | Uji | Menunggu B | Belum | Satu angka kamar jual per properti |
+| Live Now · Sales Production (4) | Revenue & Yield | `rsvList` VHP hari berjalan | L1 | Batang terurut | Nyata saat ditarik manual, tanpa pembanding jam | Sebagian: G2, E | Satu tarikan ulang menangkap booking baru | Tarikan berkala setelah biaya jelas (G2) |
+| Hour by Hour · Sales Production (4) | Revenue & Yield | Tidak ada. VHP tidak mengirim jam booking | L1 | Garis | Belum | Menunggu E | Belum | Jawaban VHP tentang jam pembuatan |
+| Strength of the Day · Sales Production (4) | Revenue & Yield | VHP, hari penuh | L2 | Batang terurut | Nyata, dengan total hari | Sebagian: G3 | Dihitung dari Pick Up yang sudah cocok | Batas dan jumlah minimum (L2). Pencilan 30 Des menunggu E1 |
+| Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Setara bila selisih paling banyak 2% | Selisih | Nyata, diambil manual | Aktif | Belum dibandingkan ulang | Ambil ulang harga. Laporan menandai umurnya |
+
+## B. Pricing & Yielding
+
+Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, gap, dan forecast belum pernah tampil dengan data nyata.
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Occupancy · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | Y1, K1 | Garis, heatmap | Uji | Menunggu B, P1 | Belum | Kapasitas resmi, lalu view P1 |
+| Room availability · Pricing Cockpit | Paritas Tarif | Daily Forecast VHP | Terisi dan tersedia setelah out of order | Garis | Nyata, 13 malam Uluwatu | Sebagian: P1 | Cocok dengan daftar out of order pada 11 dari 13 malam | Perluas ke 120 malam dan tiga properti |
+| Standard pace · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | Y2 | Garis pembanding | Uji | Menunggu P1 | Belum | Cocokkan beberapa malam dengan Cockpit |
+| Booking pace · Pricing Cockpit | Paritas Tarif | Sama | Y4 | Selisih | Uji | Menunggu P1 | Belum | Sama |
+| Revenue gap · Pricing Cockpit | Paritas Tarif | Sama | Y3 | Selisih per pekan | Uji | Menunggu B, P1 | Belum | Sama |
+| ADR · Pricing Cockpit | Paritas Tarif | Sama | V4 | KPI, batang berkelompok | Uji | Menunggu P1, V4 | Belum | Putuskan pajak dan service |
+| Revenue forecast · Pricing Cockpit | Paritas Tarif | Sama | Y5 | Bullet | Uji | Menunggu P2 | Belum | Metode dan asumsi yang disahkan |
+| Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
+| Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
+
+## C. Social Media
+
+Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperiksa ulang 31 Desember 2026, hanya baca: yang tersambung hanya LinkedIn kedua brand dan satu akun Instagram yang bukan milik perusahaan. Akun Instagram itu tidak dipakai.
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
+| Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
+| Facebook · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih halaman resmi |
+| Pinterest · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih akun resmi |
+| TikTok dan kanal lain · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pastikan akunnya ada |
+
+## D. Guest Analytics
+
+Pencocokan identitas terjadi di dalam database. Aplikasi menolak respons yang memuat kolom pribadi atau kelompok berisi 1 sampai 4 tamu.
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Frekuensi kunjungan · Tamu repeater | Belum ditetapkan | `ai_office_repeat_guest_v1` | T1–T5 | Batang menurut jumlah kunjungan | Uji | Menunggu R1 | Belum | Persetujuan pemilik data tamu |
+| Repeat guest rate · Tamu repeater | Belum ditetapkan | Sama | T5, batas minimum | KPI, garis bulanan | Uji | Menunggu R1 | Belum | Cocokkan dengan pemilik data |
+| Segmentasi asal tamu · Tamu repeater | Belum ditetapkan | Sama | Kelompok sedikitnya lima tamu | Batang terurut | Uji | Menunggu R1 | Belum | Sama |
+| Sumber booking · Tamu repeater | Belum ditetapkan | Sama | Kanal booking terakhir | Batang terurut | Uji | Menunggu R1 | Belum | Sama |
+| Booking mendatang · Tamu repeater | Belum ditetapkan | Sama | Reservasi berstatus aktif | KPI | Uji | Menunggu R1 | Belum | Sama |
+
+## E. Paid Media dan marketing funnel
+
+Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena itu aplikasi tidak menghitung konversi atau atribusi antartahap.
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4 | Belum ada | Belum | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
+| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5 | Belum ada | Belum. Kontrak barisnya siap | Menunggu D | Belum | Akun dan izin `ads_read` |
+| Google Analytics · Sales Production (4) | Belum ditetapkan | `ai_office_web_daily_v1` | G1–G3 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
+| WhatsApp enquiries · Sales Production (4) | Belum ditetapkan | `ai_office_whatsapp_hourly_v1` | W1–W4 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
+| Funnel · Sales Production (4) | Revenue & Yield | Keempat sumber di atas dan VHP | Rasio hanya pada periode dan properti yang sama | Tabel tahap | Nyata untuk booking dan room nights. Tahap lain kosong dengan alasannya | Menunggu A1, D | Belum | Kunci penghubung sebelum atribusi |
+
+## F. Operations dan B2B
+
+| Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Kamar out of order · permintaan manager | Operations | `historyOOO` VHP | Satu kamar dihitung sekali per malam. K2 untuk kapasitas | Garis, batang terurut | Nyata. Canggu dan Ubud masih satu angka | Aktif, ditarik manual | Cocok dengan Daily Forecast pada 11 dari 13 malam | Kode properti dan arti `ind` dari VHP (G2) |
+| Guest Happiness · Morning Board | Operations | `ai_office_guest_happiness_daily_v1` | H1–H6 | Batang berkelompok | Uji | Menunggu A1, Issue #10 | Belum | Keputusan pemilik proses |
+| Kesiapan tim · Morning Board | Operations | Belum ada sumber yang disetujui | Beban per petugas, masih usulan | Batang berkelompok | Uji | Menunggu Issue #10 | Belum | Tentukan sumber jadwal petugas |
+| Prioritas B2B · Pick Up (15), Morning Board | GRÜN Mail dan Revenue & Yield | Sales CRM di Google Sheets | C1, C2 | Batang terurut | Uji | Menunggu C | Belum | Persetujuan pemilik CRM |
+| Tahapan Sales CRM · permintaan manager | GRÜN Mail | Sama | Peluang hidup menurut tahap CRM, tanpa agen | Batang menurut tahap | Uji | Menunggu C | Belum | Cocokkan jumlah per tahap dengan Sheet |
+
+## Roadmap
+
+Urutannya mengikuti jawaban yang paling banyak membuka angka.
+
+1. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
+2. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
+3. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
+4. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
+5. **P1 dan P2:** pace, revenue, forecast, dan target di Pricing & Yielding.
+6. **C, D, S1, S2, dan R1:** Sales CRM, kanal pemasaran, dan Guest Analytics.
+7. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
+
+Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di tabel ini. Baris tidak naik ke **Nyata** hanya karena tampilannya sudah ada.
+
+## Acuan
+
+| Berkas | Dipakai untuk | Catatan |
+| --- | --- | --- |
+| Grün · Sales Production (4) | A, E | Isi dan definisi laporan |
+| Pricing Cockpit Grün | B | Rumus pace, gap, dan forecast |
+| Pick Up GRÜN Uluwatu 30 Desember 2026 (15) | A, F | Keluaran GRÜN AI Office sendiri dengan data contoh. Dipakai sebagai acuan susunan, bukan angka |
+| Tamu repeater Grün Uluwatu | D | Aturan pencocokan. Data tamunya tidak disalin |
+| Grün Morning Board, Brief AI Office Grün (Revised), dan panduan Sales Production | Morning Board dan kategori fungsi | Dari tahap sebelumnya |

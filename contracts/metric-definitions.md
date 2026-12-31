@@ -1,0 +1,146 @@
+# Definisi metrik yang menunggu persetujuan
+
+Status 31 Desember 2026: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
+
+Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
+
+## Didahulukan
+
+V1, V3, V4, V8, V9, dan K1 perlu dijawab sebelum view dibuat, karena jawabannya mengubah angka booking, revenue, atau target di hampir semua bagian laporan.
+
+## VHP
+
+Pemberi keputusan: pemilik data VHP bersama Revenue.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| V1 | Reservasi yang dihitung di Pick Up | Semua status selain `CANCEL RESERVATION`, tanpa complimentary. `TENTATIVE`, `NO SHOW`, dan `ROOM SHARER` ikut terhitung | Apakah ketiga status itu dihitung? | Keluarkan `TENTATIVE` dan `ROOM SHARER`. `NO SHOW` mengikuti aturan penagihan |
+| V2 | Pembatalan | Status terakhir yang dipakai. Booking yang batal hilang dari tanggal booking aslinya, jadi angka hari lampau bisa turun. Jumlah batal tercatat pada tanggal booking, bukan tanggal pembatalan | Apakah angka lampau boleh berubah? | Boleh, dan laporan menyebut waktu pemuatannya. Sumber belum punya tanggal pembatalan |
+| V3 | Tanggal booking | `creation_date` dianggap tanggal WITA | Apakah VHP mencatatnya dalam WITA? | Konfirmasi zona waktu ke VHP |
+| V4 | Revenue booked dan ADR | `total_revenue` reservasi. ADR = revenue dibagi room nights | Apakah nilai ini memuat pajak, service, dan sarapan? | Tetapkan satu basis untuk semua laporan |
+| V5 | Room nights | `nights` × `room_qty`. Jumlah kamar kosong dihitung satu | Apakah pengisian itu benar? | Setuju, bila jumlah kamar memang wajib di VHP |
+| V6 | Reservasi termuat ganda | Hanya pemuatan terakhir. View pilot belum melakukannya | Apakah pemuatan terakhir selalu benar? | Setuju |
+| V7 | Hari lengkap | Lengkap bila ada pemuatan berhasil pada hari WITA sesudahnya | Apakah booking bisa masuk dengan tanggal mundur? | Setuju, bila tidak ada penundaan lebih dari sehari |
+| V8 | Kelompok kanal | Pick Up: Direct termasuk Event, B2B, dan OTA termasuk “Other”. Channels: Direct, Event, OTA, serta Agen & wholesale yang memuat “Other” | Pakai satu atau dua pengelompokan? “Other” masuk ke mana? | Satu pengelompokan, dengan “Other” terpisah |
+| V9 | Pembanding tahun lalu | Channels memakai 52 minggu sebelumnya. Sales by Channels memakai tanggal yang sama | Mana yang resmi? | 52 minggu untuk harian dan mingguan, tanggal yang sama untuk bulan berjalan |
+| V10 | On the Books | Status `GUARANTEED`, `IN HOUSE`, dan `CHECK OUT`, termasuk complimentary | Apakah complimentary dihitung sebagai kamar terisi? | Setuju, karena kamarnya memang terpakai |
+| V11 | Room Production | Status `IN HOUSE` dan `CHECK OUT`. Revenue dibagi rata ke setiap malam. Complimentary ikut di jumlah kamar dan juga ditampilkan terpisah | Apakah sama dengan laporan Room Production di VHP? | Cocokkan satu malam sebelum dipakai |
+
+### Tambahan dari dokumen VHP Direct API
+
+Dibaca dari dokumen V1.0.1 dan [respons nyata 31 Desember 2026](vhp-api.md). Tidak satu pun mengubah aturan di atas.
+
+| Kode | Yang ditemukan | Dampak |
+| --- | --- | --- |
+| V1 | Status berupa kode: 3 Tentative, 9 Cancel Reservation, 10 No Show, 11 dan 13 Room Sharer, 12 Add Bill, 99 Deleted. Kode 2, 4, dan 5 juga ada | Konektor memakai aturan yang sama dengan Supabase, dan menyimpan jumlah per status supaya pilihan lain dapat dihitung. Kode 99 tidak dihitung |
+| V2 | Ada `modified-date` tanpa jam. Tanggal pembatalan tidak ada | Pembatalan hanya terlihat pada tarikan ulang. Respons nyata sama dengan dokumen |
+| V3 | Zona waktu `creation-date` tidak ditulis. Pembagian per harinya sama dengan `creation_date` di Supabase | Masih perlu konfirmasi |
+| V4 | `total-revenue` disebut “actual total revenue”, `expected-revenue` disebut “estimated revenue”. Mata uang dan pajak tidak ditulis. `room_rate` memuat pajak dan service 21% pada satu malam Collective yang diperiksa | Untuk booking yang belum menginap, perlu dipastikan kolom mana yang berarti revenue booked |
+| V11 | `inhouseGuestList` mengirim kamar per malam, yang cocok dengan Supabase, dan `lodging` yang nett | Jumlah kamar sudah ditampilkan. Revenue menunggu keputusan: nett (`lodging`) atau termasuk pajak dan service |
+| K2 | `historyOOO` mengirim baris `ACTIVE` dan `HISTORY`. Kode `ind` 1, 2, dan 3 muncul tanpa arti yang tertulis | Belum dapat mengurangi kapasitas |
+
+## Kapasitas
+
+Pemberi keputusan: pemilik operasional properti.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| K1 | Jumlah kamar jual | Kosong. Acuan berbeda: Uluwatu 67, 66, atau 65, Canggu 15 atau 16, Ubud 3 | Angka resmi dan tanggal berlakunya | Satu angka per properti |
+| K2 | Kamar rusak | Belum dikurangkan | Apakah kamar rusak jangka panjang mengurangi kapasitas? | Kurangi bila tidak dijual selama sebulan atau lebih |
+| K3 | Fill-up Target | 80% kamar jual, diukur terhadap room nights yang terjual per hari booking | Apakah 80% berlaku untuk semua properti dan musim? | Tetapkan per properti |
+
+## Pricing & Yielding
+
+Pemberi keputusan: Revenue. Aturan awalnya mengikuti Pricing Cockpit. Belum ada yang tampil dengan data nyata.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| Y1 | Okupansi on the books | Kamar terjual per malam inap dibagi kamar jual. Status sama dengan V10 | Apakah kamar rusak sementara dihitung tidak tersedia? Acuan tidak menghitungnya mulai H-30 | Ikuti K1 dan K2, satu aturan untuk semua rentang |
+| Y2 | Standard pace | Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari semua malam tahun 2025 | Apakah satu tahun acuan cukup, atau dipisah per musim dan hari? | Setuju untuk awal, lalu pisahkan musim ramai |
+| Y3 | Delta dan gap | Delta = okupansi on the books − pace. Gap room nights = jumlah delta × kamar jual. Gap revenue = gap × ADR yang sudah terjual pada pekan yang sama | Apakah ADR pekan itu dasar yang tepat? | Setuju, dan sebut sebagai perkiraan |
+| Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
+| Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
+
+Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
+
+## Repeat Guest
+
+Pemberi keputusan: pemilik data tamu. Aturannya mengikuti acuan “Tamu repeater Grün Uluwatu”, dan hanya agregat yang boleh sampai ke aplikasi.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| T1 | Inap yang dihitung | Reservasi berbayar di Uluwatu yang tamunya sudah datang sejak 1 Januari 2024 | Apakah properti lain dan complimentary ikut? | Mulai dari Uluwatu berbayar |
+| T2 | Tamu teridentifikasi | Email atau sembilan angka terakhir telepon yang sama berarti tamu yang sama. Email relay OTA tidak dipakai | Setuju? | Setuju |
+| T3 | Kunci bersama | Email atau telepon dengan lebih dari tiga nama atau lebih dari 50 tanggal datang dianggap milik agen | Apakah batasnya tepat? | Setuju, lalu periksa contohnya di database |
+| T4 | Satu kunjungan | Inap bersambung atau berjeda paling lama satu hari | Setuju? | Setuju |
+| T5 | Repeat guest | Sedikitnya dua kunjungan. Selalu disebut batas minimum selama ada inap tanpa identitas. Kelompok di bawah lima tamu digabung atau disembunyikan | Apakah batas lima cukup? | Setuju |
+
+## Live dan per jam
+
+Pemberi keputusan: Revenue. Bagian ini juga menunggu jam booking dari VHP.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| L1 | Live Now | Hari ini dibanding kemarin dan hari yang sama minggu lalu, pada jam yang sama | Apakah kedua pembanding cukup? | Setuju |
+| L2 | Strength of the Day | Kuat bila sedikitnya 10% di atas rata-rata kedua pembanding, lemah bila lebih dari 10% di bawahnya | Batas 10% dan jumlah booking minimum | Tambahkan jumlah minimum, karena properti kecil mudah melewati 10% |
+
+## WhatsApp
+
+Pemberi keputusan: pemilik data WhatsApp.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| W1 | Chat tamu | Kontak bertanda tamu, selain percakapan internal dan keluhan, menurut waktu pesan pertama | Apakah tamu lama yang menghubungi lagi dihitung baru? | Hitung percakapan baru saja |
+| W2 | Permintaan kamar | Percakapan bertipe `room_reservation`, hasil penandaan otomatis | Apakah ketepatan penandaan sudah cukup? | Periksa contoh sebelum dipakai |
+| W3 | Permintaan terkonfirmasi | Tahap `confirmed`, `booked`, atau `post_stay`, atau status `confirmed` | Apakah semuanya berarti booking terjadi? | Sebut “terkonfirmasi di chat” dan jangan jumlahkan dengan booking VHP |
+| W4 | Tanggal yang dikecualikan | 28 November–5 Desember 2026 tidak dipakai sebagai pembanding, karena penandaan mati | Apakah rentangnya tepat? | Setuju |
+
+## Social Media organik
+
+Pemberi keputusan: Marketing.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| M1 | Tayangan, reach, dan engagement | Definisi platformnya sendiri. Tidak dijumlahkan lintas platform, dan reach harian tidak dijumlahkan menjadi reach periode | Setuju? | Setuju |
+| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
+| M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
+| M4 | Pertumbuhan followers | Followers baru organik. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
+
+## Google Analytics dan iklan
+
+Pemberi keputusan: Marketing.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| G1 | Sesi berbayar | Medium iklan, serta kanal Paid, Cross-network, dan Display. Semua sisanya disebut organik | Apakah direct, referral, dan email boleh disebut organik? | Ganti namanya menjadi “tidak berbayar” |
+| G2 | Revenue website | Angka Google Analytics tanpa konversi | Mata uangnya apa? | Tampilkan setelah mata uang dipastikan |
+| G3 | Transaksi website | Transaksi Google Analytics | Apakah boleh disandingkan dengan booking VHP? | Tampilkan terpisah, jangan dijumlahkan |
+| G4 | Konversi Google Ads | Kolom `conversions`, digabung dari semua akun dengan mata uang yang sama | Aksi mana yang dihitung sebagai konversi? | Hanya booking dan permintaan kamar |
+| G5 | Belanja Meta Ads | Kontrak meminta rupiah per tanggal akun | Mata uang, pajak, dan zona waktu akun | Ikuti angka Ads Manager |
+| G6 | Sinyal media sosial di briefing | Perubahan mingguan sedikitnya 20% | Apakah batas ini tepat? | Setuju untuk awal |
+
+## Guest Happiness
+
+Pemberi keputusan: pemilik proses Operations, di Issue #10. Aturan lengkapnya ada di [daftar Operations](../rooms/operations-performance/docs/aturan-untuk-konfirmasi.md). Tabel ini hanya memuat yang memengaruhi view.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| H1 | Pita skor | 9–10 happy, 7–8 not sure, 0–6 unhappy. Tanpa skor berarti not sure | Setuju? (aturan 7.1 dan 4.3) | Setuju |
+| H2 | Asal skor | Kolom `sentiment` di catatan checkout, 1–10 | Apakah diisi dari jawaban tamu atau penilaian staf? (aturan 4.2) | Sebut “skor tamu” hanya bila berasal dari tamu |
+| H3 | Skor dengan insiden terbuka | View mengirim skor asli. Batas 6 dari aturan 7.2 belum diterapkan | Apakah rata-rata memakai skor asli atau skor efektif? | Tampilkan skor asli, dan skor efektif untuk prioritas |
+| H4 | Insiden selesai | View menghitung waktu selesai terisi atau status `DONE` | Aturan 6.1 meminta tiga nama dan bukti penutupan. Mana yang berlaku? | Beri nama “ditandai selesai” sampai buktinya tersedia |
+| H5 | Insiden berat | Tingkat `high` dan `critical` dari penilaian AI | Apakah penilaian AI boleh dipakai di laporan? | Hanya setelah diperiksa manusia |
+| H6 | Ulasan rendah | 6 ke bawah dari 10 atau 3 bintang ke bawah, hanya ulasan penginapan | Setuju? (aturan 5.4) | Setuju |
+
+## Prioritas B2B
+
+Pemberi keputusan: pemilik Sales CRM. Aturan lengkapnya ada di [cakupan Sales CRM](sales-crm-scope.md).
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| C1 | Peluang diam | 14 hari tanpa kontak, atau belum ada kontak tercatat | Apakah batasnya sama untuk event dan travel agent? | Setuju untuk awal |
+| C2 | Urutan tindak lanjut | Giliran kita atau tenggat tiba, lalu perlu ditutup, lalu diam. Kedatangan dalam 30 hari lebih dulu, lalu potensi terbesar | Setuju? | Setuju |
+
+## Setelah diputuskan
+
+Catat jawabannya di Issue #18, atau Issue #10 untuk Guest Happiness, beserta peran pemberi keputusan dan tanggalnya. Aplikasi dan rancangan view lalu disesuaikan sebelum angkanya dibuka.

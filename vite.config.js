@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
       },
       proxy: { '/api': backend, '/.well-known': backend },
     },
-    optimizeDeps: { include: ['three'] },
+    optimizeDeps: { include: ['three', 'three/examples/jsm/utils/BufferGeometryUtils.js', 'motion', 'lenis'] },
     build: { outDir: 'dist', chunkSizeWarningLimit: 900 },
   };
 });

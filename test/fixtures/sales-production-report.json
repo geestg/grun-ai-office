@@ -1,0 +1,454 @@
+{
+  "property": "GRÜN Uluwatu",
+  "period_start": "2026-12-22",
+  "period_end": "2026-12-22",
+  "synthetic": true,
+  "source": "Fixture sintetis",
+  "loaded_at": "2026-12-22 09:00:00 WITA",
+  "status": "parsial",
+  "coverage": null,
+  "totals": {
+    "bookings": 5,
+    "room_nights": 17,
+    "revenue_idr": 2510455,
+    "adr_idr": "147673.82"
+  },
+  "fill": [
+    {
+      "property": "GRÜN Uluwatu",
+      "rooms": null,
+      "need": null,
+      "sold": 17,
+      "percent": null,
+      "last_year": 14
+    },
+    {
+      "property": "GRÜN Canggu",
+      "rooms": null,
+      "need": null,
+      "sold": null,
+      "percent": null,
+      "last_year": null
+    },
+    {
+      "property": "GRÜN Ubud",
+      "rooms": null,
+      "need": null,
+      "sold": null,
+      "percent": null,
+      "last_year": null
+    }
+  ],
+  "capacity_note": "Target delapan puluh persen belum terverifikasi. Jumlah kamar yang dapat dijual berbeda antaracuan dan belum dikonfirmasi.",
+  "channels": [
+    {
+      "label": "OTA",
+      "group": "OTA",
+      "bookings": 4,
+      "room_nights": 15,
+      "revenue_idr": 2160000,
+      "adr_idr": "144000.00",
+      "share": 86,
+      "last_year_idr": 1500000
+    },
+    {
+      "label": "RSV BY WHATSAPP",
+      "group": "Direct",
+      "bookings": 1,
+      "room_nights": 2,
+      "revenue_idr": 350455,
+      "adr_idr": "175227.50",
+      "share": 14,
+      "last_year_idr": 400000
+    }
+  ],
+  "days": [
+    {
+      "date": "2026-12-09",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-10",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-11",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-12",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-13",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-14",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-15",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-16",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-17",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-18",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-19",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-20",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-21",
+      "room_nights": null
+    },
+    {
+      "date": "2026-12-22",
+      "room_nights": 17
+    }
+  ],
+  "gaps": [
+    {
+      "block": "Room Production",
+      "needs": "Perlu kamar terjual dan revenue per malam inap yang sudah lewat. View yang diizinkan hanya memuat tanggal booking."
+    },
+    {
+      "block": "On the books",
+      "needs": "Perlu kamar terisi per tanggal inap."
+    },
+    {
+      "block": "Today, hour by hour",
+      "needs": "VHP mencatat tanggal booking tanpa jam."
+    }
+  ],
+  "channels_failed": false,
+  "snapshot_version": 1,
+  "direct": false,
+  "nights": [],
+  "groups": [
+    {
+      "label": "Direct",
+      "bookings": 1,
+      "room_nights": 2,
+      "revenue_idr": 350455,
+      "adr_idr": "175227.50",
+      "nights_share": 11.8
+    },
+    {
+      "label": "B2B",
+      "bookings": 0,
+      "room_nights": 0,
+      "revenue_idr": 0,
+      "adr_idr": null,
+      "nights_share": 0
+    },
+    {
+      "label": "OTA",
+      "bookings": 4,
+      "room_nights": 15,
+      "revenue_idr": 2160000,
+      "adr_idr": "144000.00",
+      "nights_share": 88.2
+    }
+  ],
+  "comparisons": [
+    {
+      "label": "Periode sebelumnya",
+      "start": "2026-12-21",
+      "end": "2026-12-21",
+      "totals": {
+        "bookings": 6,
+        "room_nights": 20,
+        "revenue_idr": 3000000,
+        "adr_idr": "150000.00"
+      },
+      "room_nights": -15,
+      "revenue": -16,
+      "adr": -2
+    },
+    {
+      "label": "Tahun lalu",
+      "start": "2025-12-23",
+      "end": "2025-12-23",
+      "totals": {
+        "bookings": 4,
+        "room_nights": 14,
+        "revenue_idr": 1900000,
+        "adr_idr": "135714.29"
+      },
+      "room_nights": 21,
+      "revenue": 32,
+      "adr": 9
+    }
+  ],
+  "matrix": [
+    {
+      "property": "GRÜN Uluwatu",
+      "cells": [
+        {
+          "label": "OTA",
+          "adr_idr": "144000.00",
+          "per_day": 15,
+          "thin": false
+        },
+        {
+          "label": "RSV BY WHATSAPP",
+          "adr_idr": "175227.50",
+          "per_day": 2,
+          "thin": false
+        },
+        {
+          "label": "Semua kanal",
+          "adr_idr": "147673.82",
+          "per_day": 17,
+          "thin": false
+        }
+      ]
+    },
+    {
+      "property": "GRÜN Canggu",
+      "cells": [
+        {
+          "label": "OTA",
+          "adr_idr": "98000.00",
+          "per_day": 4,
+          "thin": false
+        },
+        {
+          "label": "Semua kanal",
+          "adr_idr": "98000.00",
+          "per_day": 4,
+          "thin": false
+        }
+      ]
+    },
+    {
+      "property": "GRÜN Ubud",
+      "cells": null
+    }
+  ],
+  "by_channel": {
+    "periods": [
+      [
+        "2025-12-01",
+        "2025-12-21"
+      ],
+      [
+        "2026-11-01",
+        "2026-11-21"
+      ],
+      [
+        "2026-12-01",
+        "2026-12-21"
+      ]
+    ],
+    "rows": [
+      {
+        "label": "RSV BY WHATSAPP",
+        "total": false,
+        "room_nights": [
+          40,
+          30,
+          45
+        ],
+        "revenue_idr": [
+          6000000,
+          4500000,
+          7200000
+        ],
+        "mom_nights": 50,
+        "mom_revenue": 60,
+        "yoy_nights": 13,
+        "yoy_revenue": 20
+      },
+      {
+        "label": "Total Direct",
+        "total": true,
+        "room_nights": [
+          40,
+          30,
+          45
+        ],
+        "revenue_idr": [
+          6000000,
+          4500000,
+          7200000
+        ],
+        "mom_nights": 50,
+        "mom_revenue": 60,
+        "yoy_nights": 13,
+        "yoy_revenue": 20
+      },
+      {
+        "label": "OTA",
+        "total": false,
+        "room_nights": [
+          100,
+          120,
+          90
+        ],
+        "revenue_idr": [
+          12000000,
+          15000000,
+          12600000
+        ],
+        "mom_nights": -25,
+        "mom_revenue": -16,
+        "yoy_nights": -10,
+        "yoy_revenue": 5
+      },
+      {
+        "label": "Total OTA",
+        "total": true,
+        "room_nights": [
+          100,
+          120,
+          90
+        ],
+        "revenue_idr": [
+          12000000,
+          15000000,
+          12600000
+        ],
+        "mom_nights": -25,
+        "mom_revenue": -16,
+        "yoy_nights": -10,
+        "yoy_revenue": 5
+      },
+      {
+        "label": "Total",
+        "total": true,
+        "room_nights": [
+          140,
+          150,
+          135
+        ],
+        "revenue_idr": [
+          18000000,
+          19500000,
+          19800000
+        ],
+        "mom_nights": -10,
+        "mom_revenue": 2,
+        "yoy_nights": -4,
+        "yoy_revenue": 10
+      }
+    ]
+  },
+  "day_average": null,
+  "prices": {
+    "check_in": "2026-12-22",
+    "check_out": "2026-12-23",
+    "properties": [
+      {
+        "property": "Uluwatu",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 1000000,
+        "lowest": [
+          "Penjual A",
+          -12
+        ],
+        "offers": 4
+      },
+      {
+        "property": "Canggu",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 500000,
+        "lowest": [
+          "Penjual A",
+          -8
+        ],
+        "offers": 3
+      },
+      {
+        "property": "Ubud",
+        "checked_at": "2026-12-22 09:05 WITA",
+        "official": 800000,
+        "lowest": [
+          "Penjual B",
+          -5
+        ],
+        "offers": 3
+      }
+    ],
+    "platforms": [
+      {
+        "name": "Penjual A",
+        "prices": [
+          {
+            "amount": 880000,
+            "difference_idr": -120000,
+            "difference_pct": -12.0
+          },
+          {
+            "amount": 460000,
+            "difference_idr": -40000,
+            "difference_pct": -8.0
+          },
+          null
+        ],
+        "average_pct": -10.0
+      },
+      {
+        "name": "Penjual B",
+        "prices": [
+          {
+            "amount": 950000,
+            "difference_idr": -50000,
+            "difference_pct": -5.0
+          },
+          {
+            "amount": 510000,
+            "difference_idr": 10000,
+            "difference_pct": 2.0
+          },
+          {
+            "amount": 760000,
+            "difference_idr": -40000,
+            "difference_pct": -5.0
+          }
+        ],
+        "average_pct": -2.6666666666666665
+      },
+      {
+        "name": "Penjual C",
+        "prices": [
+          {
+            "amount": 1080000,
+            "difference_idr": 80000,
+            "difference_pct": 8.0
+          },
+          null,
+          {
+            "amount": 820000,
+            "difference_idr": 20000,
+            "difference_pct": 2.5
+          }
+        ],
+        "average_pct": 5.25
+      }
+    ]
+  },
+  "charts": {
+    "by_channel": {"baseline": null, "context": {"period": "2026-12-22 · bulan berjalan, tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "grouped", "grid": null, "labels": ["RSV BY WHATSAPP", "Total Direct", "OTA", "Total OTA", "Total"], "measures": [{"label": "Bulan berjalan", "order": [2, 0], "outliers": [], "peak": 2, "series": [{"label": "Bulan berjalan", "shown": ["Rp7.200.000", "Rp7.200.000", "Rp12.600.000", "Rp12.600.000", "Rp19.800.000"], "values": [7200000.0, 7200000.0, 12600000.0, 12600000.0, 19800000.0]}, {"label": "Bulan lalu", "shown": ["Rp4.500.000", "Rp4.500.000", "Rp15.000.000", "Rp15.000.000", "Rp19.500.000"], "values": [4500000.0, 4500000.0, 15000000.0, 15000000.0, 19500000.0]}, {"label": "Tahun lalu", "shown": ["Rp6.000.000", "Rp6.000.000", "Rp12.000.000", "Rp12.000.000", "Rp18.000.000"], "values": [6000000.0, 6000000.0, 12000000.0, 12000000.0, 18000000.0]}], "ticks": null, "unit": "idr"}], "neutral": 0.0, "partial": [], "purpose": "Kanal mana yang berubah dari bulan lalu dan tahun lalu?", "shared": false, "title": "Revenue booked per kanal pada tanggal yang sama"},
+    "changes": {"baseline": {"label": "Periode pembanding", "shown": "0%", "value": 0.0}, "context": {"period": "2026-12-22 · bulan berjalan, tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "diverging", "grid": null, "labels": ["RSV BY WHATSAPP", "Total Direct", "OTA", "Total OTA", "Total"], "measures": [{"label": "MoM revenue", "order": [2, 0], "outliers": [], "peak": 0, "series": [{"label": "MoM revenue", "shown": ["+60%", "+60%", "−16%", "−16%", "+2%"], "values": [60.0, 60.0, -16.0, -16.0, 2.0]}], "ticks": null, "unit": "change"}, {"label": "YoY revenue", "order": [2, 0], "outliers": [], "peak": 0, "series": [{"label": "YoY revenue", "shown": ["+20%", "+20%", "+5%", "+5%", "+10%"], "values": [20.0, 20.0, 5.0, 5.0, 10.0]}], "ticks": null, "unit": "change"}, {"label": "MoM room nights", "order": [2, 0], "outliers": [], "peak": 0, "series": [{"label": "MoM room nights", "shown": ["+50%", "+50%", "−25%", "−25%", "−10%"], "values": [50.0, 50.0, -25.0, -25.0, -10.0]}], "ticks": null, "unit": "change"}, {"label": "YoY room nights", "order": [2, 0], "outliers": [], "peak": 0, "series": [{"label": "YoY room nights", "shown": ["+13%", "+13%", "−10%", "−10%", "−4%"], "values": [13.0, 13.0, -10.0, -10.0, -4.0]}], "ticks": null, "unit": "change"}], "neutral": 0.0, "partial": [], "purpose": "Kanal mana yang naik dan turun?", "shared": false, "title": "Perubahan per kanal"},
+    "channels": {"baseline": null, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "ranking", "grid": null, "labels": ["OTA", "RSV BY WHATSAPP"], "measures": [{"label": "Revenue booked", "order": [0, 1], "outliers": [], "peak": 0, "series": [{"label": "Revenue booked", "shown": ["Rp2.160.000", "Rp350.455"], "values": [2160000.0, 350455.0]}], "ticks": null, "unit": "idr"}, {"label": "Room nights", "order": [0, 1], "outliers": [], "peak": 0, "series": [{"label": "Room nights", "shown": ["15", "2"], "values": [15.0, 2.0]}], "ticks": null, "unit": "count"}, {"label": "Booking", "order": [0, 1], "outliers": [], "peak": 0, "series": [{"label": "Booking", "shown": ["4", "1"], "values": [4.0, 1.0]}], "ticks": null, "unit": "count"}], "neutral": 0.0, "partial": [], "purpose": "Kanal mana yang membawa produksi terbesar?", "shared": false, "title": "Produksi per kanal"},
+    "comparisons": {"baseline": {"label": "Periode pembanding", "shown": "0%", "value": 0.0}, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "diverging", "grid": null, "labels": ["Periode sebelumnya", "Tahun lalu"], "measures": [{"label": "Perubahan revenue", "order": [0, 1], "outliers": [], "peak": 1, "series": [{"label": "Perubahan revenue", "shown": ["−16%", "+32%"], "values": [-16.0, 32.0]}], "ticks": null, "unit": "change"}, {"label": "Perubahan room nights", "order": [0, 1], "outliers": [], "peak": 1, "series": [{"label": "Perubahan room nights", "shown": ["−15%", "+21%"], "values": [-15.0, 21.0]}], "ticks": null, "unit": "change"}, {"label": "Perubahan ADR", "order": [0, 1], "outliers": [], "peak": 1, "series": [{"label": "Perubahan ADR", "shown": ["−2%", "+9%"], "values": [-2.0, 9.0]}], "ticks": null, "unit": "change"}], "neutral": 0.0, "partial": [], "purpose": "Apakah periode ini naik atau turun?", "shared": false, "title": "Perubahan terhadap periode pembanding"},
+    "groups": {"baseline": null, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "ranking", "grid": null, "labels": ["Direct", "B2B", "OTA"], "measures": [{"label": "Room nights", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Room nights", "shown": ["2", "0", "15"], "values": [2.0, 0.0, 15.0]}], "ticks": null, "unit": "count"}, {"label": "Revenue booked", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Revenue booked", "shown": ["Rp350.455", "Rp0", "Rp2.160.000"], "values": [350455.0, 0.0, 2160000.0]}], "ticks": null, "unit": "idr"}, {"label": "Booking", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Booking", "shown": ["1", "0", "4"], "values": [1.0, 0.0, 4.0]}], "ticks": null, "unit": "count"}], "neutral": 0.0, "partial": [], "purpose": "Grup mana yang membawa produksi terbesar?", "shared": false, "title": "Produksi per grup"},
+    "matrix": {"baseline": null, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "heatmap", "grid": {"cells": [[0, 3], [1, null]], "columns": ["GRÜN Uluwatu", "GRÜN Canggu"], "levels": [4, 0, 4, 1, 1], "rows": ["OTA", "RSV BY WHATSAPP"]}, "labels": ["OTA", "RSV BY WHATSAPP", "Semua kanal", "OTA", "Semua kanal"], "measures": [{"label": "Room nights per hari", "order": [0, 1, 3], "outliers": [], "peak": 0, "series": [{"label": "Room nights per hari", "shown": ["15", "2", "17", "4", "4"], "values": [15.0, 2.0, 17.0, 4.0, 4.0]}], "ticks": null, "unit": "decimal"}], "neutral": 0.0, "partial": [], "purpose": "Kanal mana yang kuat di properti mana?", "shared": false, "title": "Room nights per hari menurut kanal dan properti"},
+    "prices": {"baseline": {"label": "Situs Resmi Rp1.000.000", "shown": "0%", "value": 0.0}, "context": {"period": "22 Desember 2026 · tanggal inap WITA", "property": "GRÜN Uluwatu, Canggu, dan Ubud", "retrieved": "dipindai 2026-12-22 09:05 WITA", "source": "Google Hotels via SerpApi", "stale": false, "status": "lengkap"}, "form": "diverging", "grid": null, "labels": ["Situs Resmi", "Penjual A", "Penjual B", "Penjual C"], "measures": [{"label": "Selisih", "order": [1, 2, 3], "outliers": [], "peak": 3, "series": [{"label": "Selisih", "shown": ["0%", "−12%", "−5%", "+8%"], "values": [0.0, -12.0, -5.0, 8.0]}], "ticks": null, "unit": "change"}], "neutral": 2.0, "partial": [], "purpose": "Penjual mana yang tampil lebih murah dari situs resmi?", "shared": false, "title": "Selisih harga tampil terhadap Situs Resmi, inap 22 Desember 2026"}
+  }
+}

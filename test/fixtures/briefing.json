@@ -1,0 +1,372 @@
+{
+  "id": "2026-12-30.1",
+  "date": "2026-12-30",
+  "revision": 1,
+  "created_at": "2026-12-30T08:00:00+08:00",
+  "synthetic": true,
+  "headline": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
+  "text": "Briefing 30 Desember 2026 · data contoh\n\nPick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.\n\n2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027. Balas hari ini. Langkah tercatat: Kirim revisi penawaran sebelum 1 Jan 2027.",
+  "items": [
+    {
+      "topic": "penjualan",
+      "title": "Pick Up Uluwatu",
+      "lead": {
+        "value": "17",
+        "unit": "room nights"
+      },
+      "context": "5 booking · data 22 Des · parsial",
+      "table": {
+        "head": [
+          "Kanal VHP",
+          "Room nights",
+          "Revenue booked",
+          "Porsi"
+        ],
+        "rows": [
+          [
+            "OTA",
+            "15",
+            "Rp2.160.000",
+            "86%"
+          ],
+          [
+            "RSV BY WHATSAPP",
+            "2",
+            "Rp350.455",
+            "14%"
+          ]
+        ]
+      },
+      "headline": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights. Data hari ini belum tersedia.",
+      "finding": "Pick Up terakhir tersedia untuk 22 Desember: 17 room nights dari 5 booking. Data hari ini belum tersedia. Target harian belum terverifikasi.",
+      "action": "Izin baca VHP berhenti di tanggal itu. Tanggal berikutnya memerlukan persetujuan tertulis pemilik VHP.",
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal booking",
+      "period_start": "2026-12-22",
+      "period_end": "2026-12-22",
+      "source": "Fixture sintetis",
+      "time_label": "dimuat",
+      "source_time": "22 Desember 2026 09:00 WITA",
+      "completeness": "parsial",
+      "stale_days": 8,
+      "figures": [
+        {
+          "label": "Booking",
+          "value": "5"
+        },
+        {
+          "label": "Room nights",
+          "value": "17"
+        },
+        {
+          "label": "Revenue booked",
+          "value": "Rp2.510.455"
+        },
+        {
+          "label": "ADR",
+          "value": "Rp147.674"
+        },
+        {
+          "label": "Target room nights per hari",
+          "value": "belum terverifikasi"
+        }
+      ],
+      "note": null,
+      "link": "reporting-desk/sales-production",
+      "sources": [
+        "vhp"
+      ],
+      "weight": 95,
+      "snapshot_version": 1
+    },
+    {
+      "topic": "b2b",
+      "title": "Prioritas B2B",
+      "lead": {
+        "value": "2",
+        "unit": "kontak menunggu tindakan kita"
+      },
+      "context": "Contoh Retret Pagi · menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027",
+      "table": {
+        "head": [
+          "Kontak",
+          "Tindakan"
+        ],
+        "rows": [
+          [
+            "Contoh Retret Pagi",
+            "Balas hari ini. Menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027. Potensi Rp120.000.000, pemilik Rani."
+          ],
+          [
+            "Contoh Pernikahan Senja",
+            "Balas hari ini. Menunggu kita 9 hari, tiba 19 Mei 2027. Potensi Rp240.000.000, pemilik belum tercatat."
+          ],
+          [
+            "Contoh Grup Kantor",
+            "Minta kepastian. Tahap Tentative, tenggat 4 Jan 2027, tiba 13 Feb 2027. Potensi Rp85.000.000, pemilik Bayu."
+          ],
+          [
+            "Contoh Agen Utara",
+            "Minta kepastian. Tahap Waiting signature. Potensi belum tercatat, pemilik belum tercatat."
+          ],
+          [
+            "Contoh Retret Yoga",
+            "Hubungi lagi. Diam 21 hari, tiba 30 Mar 2027. Potensi Rp150.000.000, pemilik Bayu."
+          ]
+        ]
+      },
+      "headline": "2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027.",
+      "finding": "2 kontak B2B menunggu tindakan kita. Paling dulu Contoh Retret Pagi: menunggu kita 5 hari, tenggat 1 Jan 2027, tiba 15 Jan 2027.",
+      "action": "Balas hari ini. Langkah tercatat: Kirim revisi penawaran sebelum 1 Jan 2027.",
+      "owner": "Rani",
+      "property": "GRÜN Canggu, GRÜN Uluwatu",
+      "basis": "tindak lanjut",
+      "period_start": "2026-12-30",
+      "period_end": "2026-12-30",
+      "source": "Fixture sintetis",
+      "time_label": "diubah",
+      "source_time": "30 Desember 2026 07:00 WITA",
+      "completeness": "sesuai isian CRM",
+      "stale_days": null,
+      "figures": [
+        {
+          "label": "Menunggu balasan kita atau jatuh tempo",
+          "value": "2"
+        },
+        {
+          "label": "Perlu ditutup",
+          "value": "2"
+        },
+        {
+          "label": "Diam 14 hari atau lebih",
+          "value": "1"
+        },
+        {
+          "label": "Peluang terbuka",
+          "value": "5"
+        },
+        {
+          "label": "Potensi terbuka yang tercatat",
+          "value": "Rp595.000.000"
+        },
+        {
+          "label": "Peluang tanpa nilai",
+          "value": "1"
+        },
+        {
+          "label": "Peluang tanpa pemilik",
+          "value": "1"
+        },
+        {
+          "label": "Peluang tanpa tenggat",
+          "value": "3"
+        }
+      ],
+      "note": null,
+      "link": "",
+      "sources": [
+        "sales-crm"
+      ],
+      "weight": 92,
+      "snapshot_version": null
+    },
+    {
+      "topic": "yielding",
+      "title": "Harga tampil Uluwatu",
+      "lead": {
+        "value": "2",
+        "unit": "penawaran di bawah Situs Resmi"
+      },
+      "context": "dari 11 untuk inap 30 Des · harga 30 Des",
+      "table": {
+        "head": [
+          "Penjual",
+          "Harga tampil",
+          "Selisih"
+        ],
+        "rows": [
+          [
+            "Penjual A",
+            "Rp900.000",
+            "−10%"
+          ],
+          [
+            "Penjual B",
+            "Rp950.000",
+            "−5%"
+          ]
+        ]
+      },
+      "headline": "2 dari 11 penawaran Uluwatu malam ini tampil di bawah Situs Resmi.",
+      "finding": "2 dari 11 penawaran untuk inap 30 Desember 2026 tampil lebih dari 2% di bawah Situs Resmi. Terendah Penjual A Rp900.000, Situs Resmi Rp1.000.000.",
+      "action": "Cocokkan harga Penjual A dengan booking engine.",
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal inap",
+      "period_start": "2026-12-30",
+      "period_end": "2026-12-30",
+      "source": "Fixture sintetis",
+      "time_label": "diambil",
+      "source_time": "30 Desember 2026 07:30 WITA",
+      "completeness": "lengkap",
+      "stale_days": null,
+      "figures": [
+        {
+          "label": "Penawaran dibandingkan",
+          "value": "11"
+        },
+        {
+          "label": "Di bawah Situs Resmi lebih dari 2%",
+          "value": "2"
+        },
+        {
+          "label": "Terendah, Penjual A",
+          "value": "Rp900.000"
+        },
+        {
+          "label": "Situs Resmi",
+          "value": "Rp1.000.000"
+        }
+      ],
+      "note": null,
+      "link": "rate-parity",
+      "sources": [
+        "google-hotels"
+      ],
+      "weight": 90,
+      "snapshot_version": null
+    },
+    {
+      "topic": "inap",
+      "title": "On the books Uluwatu",
+      "lead": {
+        "value": "42",
+        "unit": "kamar on the books"
+      },
+      "context": "inap 30 Des · 3 kamar di bawah forecast VHP",
+      "table": {
+        "head": [
+          "Malam inap",
+          "On the books",
+          "Forecast VHP",
+          "Selisih"
+        ],
+        "rows": [
+          [
+            "30 Des",
+            "42",
+            "45",
+            "−3"
+          ],
+          [
+            "31 Des",
+            "47",
+            "47",
+            "0"
+          ],
+          [
+            "1 Jan 2027",
+            "44",
+            "44",
+            "0"
+          ],
+          [
+            "2 Jan 2027",
+            "38",
+            "40",
+            "−2"
+          ],
+          [
+            "3 Jan 2027",
+            "31",
+            "31",
+            "0"
+          ],
+          [
+            "4 Jan 2027",
+            "29",
+            "—",
+            "—"
+          ],
+          [
+            "5 Jan 2027",
+            "26",
+            "—",
+            "—"
+          ]
+        ]
+      },
+      "headline": "42 kamar on the books untuk inap 30 Desember 2026, 3 kamar di bawah forecast VHP.",
+      "finding": "42 kamar on the books untuk inap 30 Desember 2026, 3 kamar di bawah forecast VHP.",
+      "action": null,
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal inap",
+      "period_start": "2026-12-30",
+      "period_end": "2027-01-05",
+      "source": "Fixture sintetis",
+      "time_label": "dimuat",
+      "source_time": "30 Desember 2026 07:57 WITA",
+      "completeness": "lengkap",
+      "stale_days": null,
+      "figures": [],
+      "note": "Forecast VHP hanya pembanding. Okupansi tidak dihitung karena kapasitas jual belum disahkan.",
+      "link": "",
+      "sources": [
+        "vhp"
+      ],
+      "weight": 0,
+      "snapshot_version": null
+    },
+    {
+      "topic": "sosial",
+      "title": "LinkedIn organik",
+      "lead": {
+        "value": "300",
+        "unit": "tayangan GRÜN Resorts"
+      },
+      "context": "naik 3% dari 7 hari sebelumnya · 23–29 Des",
+      "table": null,
+      "headline": "Tayangan LinkedIn stabil.",
+      "finding": "Tayangan LinkedIn stabil.",
+      "action": null,
+      "owner": null,
+      "property": "GRÜN Uluwatu",
+      "basis": "tanggal UTC",
+      "period_start": "2026-12-22",
+      "period_end": "2026-12-22",
+      "source": "Fixture sintetis",
+      "time_label": "diambil",
+      "source_time": "22 Desember 2026 09:00 WITA",
+      "completeness": "lengkap",
+      "stale_days": null,
+      "figures": [
+        {
+          "label": "Tayangan GRÜN Resorts, 7 hari",
+          "value": "300"
+        }
+      ],
+      "note": null,
+      "link": "social-media/linkedin/grun-resorts",
+      "sources": [
+        "linkedin"
+      ],
+      "weight": 0,
+      "snapshot_version": null
+    }
+  ],
+  "gaps": [
+    {
+      "title": "Room Production",
+      "reason": "Perlu kamar terjual dan revenue per malam inap yang sudah lewat. View yang diizinkan hanya memuat tanggal booking.",
+      "failed": null
+    }
+  ],
+  "refresh_failed": false,
+  "source_check": "Diperiksa 30 Desember 2026 08:00 WITA. Pemuatan VHP terakhir 22 Desember 2026 09:00 WITA, snapshot Pick Up 22 Desember 2026 v1. Pemuatan berikutnya terlambat.",
+  "source_alert": true,
+  "charts": {
+    "penjualan": {"baseline": null, "context": {"period": "2026-12-22 · tanggal booking WITA", "property": "GRÜN Uluwatu", "retrieved": "2026-12-22 09:00:00 WITA", "source": "Fixture sintetis", "stale": false, "status": "parsial"}, "form": "ranking", "grid": null, "labels": ["Direct", "B2B", "OTA"], "measures": [{"label": "Room nights", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Room nights", "shown": ["2", "0", "15"], "values": [2.0, 0.0, 15.0]}], "ticks": null, "unit": "count"}, {"label": "Revenue booked", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Revenue booked", "shown": ["Rp350.455", "Rp0", "Rp2.160.000"], "values": [350455.0, 0.0, 2160000.0]}], "ticks": null, "unit": "idr"}, {"label": "Booking", "order": [2, 0, 1], "outliers": [], "peak": 2, "series": [{"label": "Booking", "shown": ["1", "0", "4"], "values": [1.0, 0.0, 4.0]}], "ticks": null, "unit": "count"}], "neutral": 0.0, "partial": [], "purpose": "Grup mana yang membawa produksi terbesar?", "title": "Produksi per grup"}
+  }
+}

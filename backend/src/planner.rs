@@ -74,6 +74,7 @@ pub async fn plan(
     luna: &Luna,
     agent: &Agent,
     messages: &[ChatMessage],
+    task: &str,
     cancel: &CancellationToken,
 ) -> Result<Plan> {
     let request = &messages.last().expect("tugas memiliki pesan").content;
@@ -154,6 +155,7 @@ pub async fn plan(
                 tokens: 600,
                 format: Some(format),
                 cancel,
+                task,
             },
             None,
         )

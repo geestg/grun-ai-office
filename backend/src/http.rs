@@ -6,6 +6,7 @@ use crate::{
     roster::{self, Agent},
     runtime::{ApiError, ApiResult, Runtime, emit},
     store::{Message, Phase, Task},
+    supabase_sales::SalesSource,
 };
 use axum::{
     Json, Router,
@@ -15,7 +16,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{
-        Html, IntoResponse, Response, Sse,
+        Html, IntoResponse, Redirect, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{get, post},
@@ -39,6 +40,7 @@ struct App {
     config: Arc<Config>,
     runtime: Arc<Runtime>,
     limits: Arc<Mutex<Limits>>,
+    shelf: Arc<Mutex<crate::modules::Shelf>>,
 }
 
 struct Limits {
@@ -56,11 +58,22 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
             prune_at: Instant::now(),
             daily: None,
         })),
+        shelf: Arc::default(),
     };
     let api = Router::new()
         .route("/config", get(config_endpoint))
         .route("/hermes/rooms/{room}/report", get(crate::hermes::report))
         .route("/office/rooms/{room}/report", get(office_report))
+        .route("/office/briefing", get(open_briefing).post(refresh_briefing))
+        .route("/office/briefing/{id}", get(briefing_version))
+        .route("/office/sales-production", get(sales_production))
+        .route("/office/notifications", get(notifications))
+        .route("/office/feed", get(feed))
+        .route("/office/modules/{id}", get(module))
+        .route("/office/modules/{id}/{file}", get(module_file))
+        .route("/office/reports", get(reports))
+        .route("/office/reports/{id}", get(report))
+        .route("/office/reports/{id}/{file}", get(report_file))
         .route("/pilot/linkedin/{brand}", get(pilot_linkedin))
         .route("/verify", get(verify))
         .route("/chat", post(chat))
@@ -85,8 +98,27 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
     access_log::wrap(router, access)
 }
 
-async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
-    use grun_ai_office::{linkedin_export, linkedin_report};
+/// Alamat yang dibuka langsung di browser. Peramban tidak mengirim `Sec-Fetch-*` lewat HTTP biasa
+/// di luar loopback, jadi `Accept` menjadi cadangan. `fetch` dan curl tidak termasuk.
+fn browser_navigation(headers: &HeaderMap) -> bool {
+    let value = |name| {
+        headers
+            .get(name)
+            .and_then(|value: &HeaderValue| value.to_str().ok())
+    };
+    match value("sec-fetch-mode") {
+        Some(mode) => mode == "navigate",
+        None => value("accept").is_some_and(|accept| accept.starts_with("text/html,")),
+    }
+}
+
+async fn pilot_linkedin(
+    State(state): State<App>,
+    Path(brand): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    use grun_ai_office::{linkedin, linkedin_export, linkedin_report};
 
     let Some(index) = linkedin_report::PAGES
         .iter()
@@ -94,18 +126,53 @@ async fn pilot_linkedin(Path(brand): Path<String>) -> Response {
     else {
         return error(StatusCode::NOT_FOUND, "Laporan pilot tidak ditemukan.");
     };
-    let reports = linkedin_export::demo()
-        .and_then(|snapshot| Ok(serde_json::from_value(snapshot)?))
-        .and_then(|snapshot| linkedin_report::render_reports(&snapshot));
-    match reports {
-        Ok(reports) => {
-            Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
-        }
-        Err(_) => error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Fixture laporan pilot tidak valid.",
-        ),
+    // Laporan dibaca di Social Media pada halaman Koordinator; pemanggil API tetap menerima HTML yang sama.
+    if browser_navigation(&headers) {
+        let mut response =
+            Redirect::temporary(&format!("/#ruang-koordinator/fungsi/social-media?platform=linkedin&brand={brand}")).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", HeaderValue::from_static("no-store"));
+        return response;
     }
+    let render = |snapshot: Value| linkedin_report::render_reports(&serde_json::from_value(snapshot)?);
+    let html = |reports: Vec<(String, String)>| {
+        Html(reports.into_iter().nth(index).expect("laporan per merek").1).into_response()
+    };
+    // Fixture hanya untuk mode fixture. Data nyata yang gagal dibaca tidak diganti angka contoh.
+    if crate::hermes::fixture_enabled() {
+        return match linkedin_export::demo().and_then(render) {
+            Ok(reports) => html(reports),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Fixture laporan pilot tidak valid."),
+        };
+    }
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    if let Some(id) = query.get("briefing") {
+        return match stored_briefing(&state, id).await {
+            Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.linkedin.map(render) {
+                Some(Ok(reports)) => html(reports),
+                _ => error(StatusCode::NOT_FOUND, "Briefing ini tidak memuat LinkedIn."),
+            }),
+            Err(response) => response,
+        };
+    }
+    if linkedin::api_key().is_none() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Sumber LinkedIn belum terhubung.");
+    }
+    let read = tokio::task::spawn_blocking(|| {
+        crate::sources::linkedin_snapshot(crate::sources::linkedin_week(Utc::now()))
+    });
+    let mut response = match read.await.map_err(anyhow::Error::from).and_then(|read| read).and_then(render) {
+        Ok(reports) => html(reports),
+        Err(cause) => {
+            eprintln!("LinkedIn: {cause}");
+            error(StatusCode::SERVICE_UNAVAILABLE, "Data LinkedIn belum dapat dibaca dari Windsor.ai.")
+        }
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -133,29 +200,16 @@ async fn check_origin(State(state): State<App>, request: Request, next: Next) ->
     response
 }
 
-const VISUAL_ROOM_CODE_HEADER: &str = "x-office-room-code";
-
 impl App {
-    fn authorize_visual_room(&self, id: &str, headers: &HeaderMap) -> Result<Room, StatusCode> {
-        let room = Room::parse(id)?;
-        let codes = self.config.visual_room_codes.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        let expected = match room {
-            Room::Sales => &codes[0],
-            Room::Operations => &codes[1],
-        };
-        let presented = headers.get(VISUAL_ROOM_CODE_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
-        if bool::from(expected.as_bytes().ct_eq(presented.as_bytes())) {
-            Ok(room)
-        } else {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-    }
-
     fn authorization_error(&self, headers: &HeaderMap) -> Option<Response> {
-        let stored = &self.config.access_code;
-        if stored.is_empty() {
+        if self.config.access_code.is_empty() {
             return None;
         }
+        self.office_pin_error(headers)
+    }
+
+    fn office_pin_error(&self, headers: &HeaderMap) -> Option<Response> {
+        let stored = &self.config.access_code;
         let bearer = headers
             .get("authorization")
             .and_then(|value| value.to_str().ok())
@@ -168,7 +222,7 @@ impl App {
             .filter(|token| !token.is_empty())
             .or(bearer)
             .unwrap_or_default();
-        if bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
+        if !stored.is_empty() && bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
             return None;
         }
         let mut response = error(
@@ -261,23 +315,24 @@ async fn verify(State(state): State<App>, headers: HeaderMap) -> Response {
         .unwrap_or_else(|| Json(json!({"ok": true})).into_response())
 }
 
-// Derived from the fixture-only office route in PR #15. The office gate and
-// the Visual room capability are both checked before the fixture is read.
 async fn office_report(
     State(state): State<App>,
     Path(id): Path<String>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(response) = state.authorization_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
-    let room = match state.authorize_visual_room(&id, &headers) {
+    let room = match Room::parse(&id) {
         Ok(room) => room,
         Err(status) => return error(status, "Akses ruang ditolak atau tidak tersedia."),
     };
     if !crate::hermes::fixture_enabled() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "Mode fixture sintetis belum aktif.");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            if room.id() == Room::Operations.id() { crate::hermes::OPERATIONS_UNAVAILABLE } else { "Laporan ruang belum tersedia." },
+        );
     }
     let mut response = match tokio::task::spawn_blocking(move || room.chat_fixture()).await {
         Ok(Ok(report)) => Json(report).into_response(),
@@ -285,6 +340,376 @@ async fn office_report(
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"roomReport": {"room": room.id(), "status": "unavailable"}})),
         ).into_response(),
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn open_briefing(state: State<App>, peer: ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    produce_briefing(state, peer, headers, false).await
+}
+
+async fn refresh_briefing(state: State<App>, peer: ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    produce_briefing(state, peer, headers, true).await
+}
+
+async fn produce_briefing(
+    State(state): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    refresh: bool,
+) -> Response {
+    use crate::briefing::Collected;
+
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    let Some(sources) = state.runtime.sources() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Briefing belum tersedia.");
+    };
+    let briefings = state.runtime.briefings.clone();
+    if briefings.follows() {
+        // Membuka atau memperbarui halaman hanya menyamakan salinan dengan briefing resmi.
+        let sales = state.config.sales_source.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let direct = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_item(direct, Utc::now().fixed_offset()));
+            let chart = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_chart(direct, Utc::now().fixed_offset()));
+            Ok(briefings.followed(Utc::now())?.map(|(stored, official)| (stored, official, direct, chart)))
+        }).await;
+        return match result {
+            Ok(Ok(Some((stored, official, direct, chart)))) => stored_response(Ok(Ok(stored)), |stored| {
+                let mut public = stored.public();
+                public["official"] = official;
+                if let Some(direct) = &direct {
+                    public["direct"] = json!(direct);
+                    if let Some(chart) = chart {
+                        public["charts"]["langsung"] = chart;
+                    }
+                }
+                Json(public).into_response()
+            }),
+            Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "Belum ada briefing resmi yang tersimpan."),
+            Ok(Err(cause)) => stored_response(Ok(Err(cause)), |_| unreachable!("hanya galat")),
+            Err(cause) => stored_response(Err(cause), |_| unreachable!("hanya galat")),
+        };
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+        let collect = |date| Collected::read(&sources, &briefings.snapshots, date, now);
+        if refresh { briefings.refresh(now, collect) } else { briefings.open(now, collect) }
+    });
+    stored_response(result.await, |stored| Json(stored.public()).into_response())
+}
+
+/// Versi tersimpan yang sama untuk panel mana pun yang dibuka dari briefing.
+async fn stored_briefing(state: &App, id: &str) -> Result<crate::briefing::Stored, Response> {
+    if crate::briefing::ensure_id(id).is_err() {
+        return Err(error(StatusCode::BAD_REQUEST, "ID briefing tidak valid."));
+    }
+    let (briefings, id) = (state.runtime.briefings.clone(), id.to_owned());
+    match tokio::task::spawn_blocking(move || briefings.get(&id)).await {
+        Ok(Ok(Some(stored))) => Ok(stored),
+        Ok(Ok(None)) => Err(error(StatusCode::NOT_FOUND, "Versi briefing ini sudah tidak tersimpan.")),
+        _ => Err(error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibaca.")),
+    }
+}
+
+fn stored_response(
+    result: Result<anyhow::Result<crate::briefing::Stored>, tokio::task::JoinError>,
+    render: impl FnOnce(crate::briefing::Stored) -> Response,
+) -> Response {
+    let mut response = match result {
+        Ok(Ok(stored)) => render(stored),
+        Ok(Err(cause)) => {
+            eprintln!("Briefing: {cause:#}");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibuat.")
+        }
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Briefing tidak dapat dibuat."),
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn briefing_version(
+    State(state): State<App>,
+    Path(id): Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    match stored_briefing(&state, &id).await {
+        Ok(stored) => stored_response(Ok(Ok(stored)), |stored| Json(stored.public()).into_response()),
+        Err(response) => response,
+    }
+}
+
+/// Pembacaan berkas tersimpan di balik PIN. Sumber data tidak dipanggil, jadi tidak ikut batas per menit.
+async fn stored<T: Send + 'static>(
+    state: &App,
+    headers: &HeaderMap,
+    read: impl FnOnce(Arc<Runtime>) -> anyhow::Result<T> + Send + 'static,
+    render: impl FnOnce(T) -> Response,
+) -> Response {
+    if let Some(response) = state.office_pin_error(headers) {
+        return response;
+    }
+    let runtime = state.runtime.clone();
+    let mut response = match tokio::task::spawn_blocking(move || read(runtime)).await {
+        Ok(Ok(found)) => render(found),
+        cause => {
+            if let Ok(Err(cause)) = cause {
+                eprintln!("Penyimpanan laporan: {cause:#}");
+            }
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Laporan tersimpan tidak dapat dibaca.")
+        }
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn notifications(State(state): State<App>, headers: HeaderMap) -> Response {
+    let sales = state.config.sales_source.clone();
+    let read = move |runtime: Arc<Runtime>| {
+        let mut found = crate::briefing::notices(&runtime.briefings.recent()?);
+        found.extend(sales.as_deref().and_then(SalesSource::direct).map(crate::vhp::Direct::notices).unwrap_or_default());
+        found.extend(runtime.reports.list()?.iter().take(30).map(crate::reports::Document::notice));
+        found.sort_by_key(|notice| std::cmp::Reverse(notice.at));
+        found.truncate(60);
+        Ok(found)
+    };
+    stored(&state, &headers, read, |found| Json(json!({"notifications": found})).into_response()).await
+}
+
+async fn reports(State(state): State<App>, headers: HeaderMap) -> Response {
+    let read = |runtime: Arc<Runtime>| Ok(runtime.reports.list()?.iter().map(crate::reports::Document::card).collect::<Vec<_>>());
+    stored(&state, &headers, read, |found| Json(json!({"reports": found})).into_response()).await
+}
+
+/// Isi halaman Koordinator: Morning Board, hasil terjadwal setiap agen, dan laporan yang diminta, terbaru
+/// lebih dulu. Hanya dari berkas tersimpan. Penjadwal dan agen tetap satu-satunya yang membaca sumber.
+async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
+    let read = |runtime: Arc<Runtime>| {
+        let recent = runtime.briefings.recent()?;
+        let mut entries: Vec<_> = crate::briefing::outcomes(&recent).iter()
+            .map(|found| (found.document.created_at(), found.document.entry(found.agent, Some(found.checked_at)))).collect();
+        entries.extend(runtime.reports.list()?.iter().map(|document| (document.created_at(), document.entry(document.agent(), None))));
+        entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let reports: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
+        let tasks = runtime.last_tasks()?;
+        let agents: Vec<_> = roster::agents().filter(|agent| agent.id != "coordinator").map(|agent| {
+            let id = agent.id.as_str();
+            // Reporting Desk menerbitkan laporan yang diminta, dari agen mana pun datanya.
+            let mine = |entry: &&Value| if id == crate::reporting::DESK { entry["scheduled"] == false } else { entry["agent"] == id };
+            let latest = reports.iter().find(mine);
+            let reason = latest.is_none().then(|| crate::briefing::unavailable(&recent, id).or_else(|| crate::reports::unavailable(id).map(str::to_owned)));
+            json!({"agent": id, "report": latest.map(|entry| &entry["id"]), "reason": reason, "task": tasks.get(id)})
+        }).collect();
+        Ok(json!({"reports": reports, "agents": agents, "functions": crate::modules::reasons(), "checked_at": recent.first().map(|stored| stored.checked_at)}))
+    };
+    stored(&state, &headers, read, |found| Json(found).into_response()).await
+}
+
+/// Laporan yang diterbitkan Reporting Desk, atau hasil terjadwal dari versi briefing tersimpan.
+fn stored_document(runtime: &Runtime, id: &str) -> anyhow::Result<Option<crate::reports::Document>> {
+    match runtime.reports.get(id)? {
+        Some(document) => Ok(Some(document)),
+        None => runtime.briefings.document(id),
+    }
+}
+
+const NO_REPORT: &str = "Laporan tidak ditemukan.";
+
+async fn report(State(state): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    stored(&state, &headers, move |runtime| stored_document(&runtime, &id), |found| match found {
+        Some(document) => Json(document.public()).into_response(),
+        None => error(StatusCode::NOT_FOUND, NO_REPORT),
+    })
+    .await
+}
+
+fn file_kind(file: &str) -> Option<(&'static str, &'static str)> {
+    match file {
+        "laporan.pdf" => Some(("application/pdf", "pdf")),
+        "laporan.html" => Some(("text/html; charset=utf-8", "html")),
+        _ => None,
+    }
+}
+
+fn rendered(document: &crate::reports::Document, extension: &str) -> Vec<u8> {
+    if extension == "pdf" { crate::reports::pdf(document) } else { crate::reports::html(document).into_bytes() }
+}
+
+fn download(kind: &'static str, name: &str, body: Vec<u8>) -> Response {
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert("content-type", HeaderValue::from_static(kind));
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        headers.insert("content-disposition", value);
+    }
+    response
+}
+
+/// `laporan.pdf` atau `laporan.html`, dirender dari dokumen tersimpan yang sama.
+async fn report_file(State(state): State<App>, Path((id, file)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    let Some((kind, extension)) = file_kind(&file) else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
+    let read = move |runtime: Arc<Runtime>| Ok(stored_document(&runtime, &id)?.map(|document| (document.file_name(extension), rendered(&document, extension))));
+    stored(&state, &headers, read, |found| match found {
+        Some((name, body)) => download(kind, &name, body),
+        None => error(StatusCode::NOT_FOUND, NO_REPORT),
+    })
+    .await
+}
+
+const NO_MODULE: &str = "Fungsi ini tidak dikenal.";
+
+/// Satu analisis menurut filternya. Hasil yang masih baru dipakai lagi tanpa membaca sumber.
+async fn analysis(state: &App, id: &str, query: HashMap<String, String>, download: bool, ip: IpAddr) -> Result<Arc<crate::modules::Module>, Response> {
+    use crate::modules::{self, Shelf};
+
+    let key = Shelf::key(id, &query);
+    if let Some(found) = state.shelf.lock().expect("mutex analisis").get(&key, download) {
+        return Ok(found);
+    }
+    let now = Utc::now().fixed_offset();
+    let found = if let Some(version) = query.get("versi").filter(|_| id == "sales-pick-up") {
+        let briefing = stored_briefing(state, version).await?;
+        tokio::task::spawn_blocking(move || Ok(Some(modules::stored(&briefing, now)))).await
+    } else {
+        if let Some(response) = state.rate_error(ip) {
+            return Err(response);
+        }
+        let Some(sources) = state.runtime.sources() else {
+            return Err(error(StatusCode::SERVICE_UNAVAILABLE, "Analisis belum tersedia."));
+        };
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || modules::read(&sources, &id, &query, now)).await
+    };
+    let found = match found.map_err(anyhow::Error::from).and_then(|found| found) {
+        Ok(Some(found)) => Arc::new(found),
+        Ok(None) => return Err(error(StatusCode::NOT_FOUND, NO_MODULE)),
+        Err(cause) => {
+            eprintln!("Analisis {id}: {cause:#}");
+            return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "Analisis tidak dapat dibuat."));
+        }
+    };
+    if let Some(document) = found.document() {
+        // Angka yang tampil di layar dikenali sebelum pesan manajer dikirim ke Luna.
+        for source in &document.sources {
+            state.runtime.remember_panel(document.markdown(true), *source);
+        }
+    }
+    state.shelf.lock().expect("mutex analisis").put(key, found.clone());
+    Ok(found)
+}
+
+async fn module(
+    State(state): State<App>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    let mut response = match analysis(&state, &id, query, false, peer.ip()).await {
+        Ok(found) => Json(found.public(&id)).into_response(),
+        Err(response) => response,
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+/// PDF atau HTML dari dokumen yang sedang tampil, dengan filter yang sama.
+async fn module_file(
+    State(state): State<App>,
+    Path((id, file)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(response) = state.office_pin_error(&headers) {
+        return response;
+    }
+    let Some((kind, extension)) = file_kind(&file) else { return error(StatusCode::NOT_FOUND, NO_REPORT) };
+    let mut response = match analysis(&state, &id, query, true, peer.ip()).await {
+        Ok(found) => match found.document() {
+            Some(document) => download(kind, &document.file_name(extension), rendered(document, extension)),
+            None => error(StatusCode::NOT_FOUND, "Analisis ini belum punya data untuk diunduh."),
+        },
+        Err(response) => response,
+    };
+    response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Selisih harga tampil properti yang dipilih, dari laporan harga yang sama dengan agen Rate Parity.
+fn price_chart(prices: Option<&crate::google_hotels::PriceCheck>, property: Option<&str>) -> Option<Value> {
+    let today = Utc::now().with_timezone(&crate::sales_production::WITA).date_naive();
+    prices?.document(None, today)?.chart_named(property?.trim_start_matches("GRÜN "))
+}
+
+/// Blok Sales Production untuk panel Reporting Desk, dengan cakupan dan perhitungan yang sama dengan chat.
+async fn sales_production(
+    State(state): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    use crate::sales_blocks::{self, Blocks};
+
+    if let Some(response) = state.office_pin_error(&headers).or_else(|| state.rate_error(peer.ip())) {
+        return response;
+    }
+    if let Some(id) = query.get("briefing") {
+        return match stored_briefing(&state, id).await {
+            Ok(stored) => stored_response(Ok(Ok(stored)), |stored| match stored.sales {
+                Some(mut report) => {
+                    let chart = price_chart(stored.prices.as_ref().and_then(crate::google_hotels::PriceCheck::stored).as_ref(), report["property"].as_str());
+                    report["charts"] = sales_blocks::charts::panel(&report);
+                    report["charts"]["prices"] = chart.into();
+                    report["prices"] = stored.prices.into();
+                    Json(report).into_response()
+                }
+                None => error(StatusCode::NOT_FOUND, "Briefing ini tidak memuat Sales Production."),
+            }),
+            Err(response) => response,
+        };
+    }
+    let value = |name| query.get(name).map_or("", String::as_str);
+    let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+    let (property, range) = match sales_blocks::panel_selection(value("property"), value("period"))
+        .and_then(|selection| {
+            selection.range(now).map(|range| (selection.property, range)).ok_or("Periode Sales Production tidak valid.")
+        }) {
+        Ok(selected) => selected,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    let source = state.config.sales_source.clone();
+    let hotels = state.config.google_hotels_snapshots.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        // Price check memakai tanggal inap malam ini, tidak mengikuti periode booking yang dipilih.
+        let prices = hotels.and_then(|directory| crate::google_hotels::PriceCheck::read(&directory, now.date_naive()));
+        (sales_blocks::read(source.as_deref(), property, range, now, Blocks::ALL), prices)
+    });
+    let mut response = match report.await {
+        Ok((report, prices)) => {
+            if let Some(text) = report.shown() {
+                state.runtime.remember_panel(text, crate::consent::Source::Vhp);
+            }
+            if let Some(prices) = &prices {
+                state.runtime.remember_panel(prices.figures(), crate::consent::Source::GoogleHotels);
+            }
+            let mut report = json!(report);
+            report["charts"] = sales_blocks::charts::panel(&report);
+            report["charts"]["prices"] = price_chart(prices.as_ref(), Some(property.label())).into();
+            report["prices"] = json!(prices);
+            Json(report).into_response()
+        }
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Laporan Sales Production tidak dapat dibuat."),
     };
     response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
     response
@@ -352,16 +777,37 @@ fn clean_messages(raw: &Value) -> Vec<ChatMessage> {
     messages
 }
 
+/// Laporan yang sedang dibuka pengirim: versi tersimpan menurut ID, atau analisis fungsi menurut filternya.
+/// `Err` berisi alasan fungsi itu belum punya data.
+async fn open_document(state: &App, body: &Value, ip: IpAddr) -> Option<Result<crate::reports::Document, String>> {
+    let context = &body["context"];
+    if let Some(id) = context["report"].as_str().or_else(|| body["report"].as_str()) {
+        let (runtime, id) = (state.runtime.clone(), id.to_owned());
+        let found = tokio::task::spawn_blocking(move || stored_document(&runtime, &id)).await.ok()?;
+        return found.inspect_err(|error| eprintln!("Laporan yang dibahas: {error:#}")).ok()?.map(Ok);
+    }
+    let id = context["module"].as_str()?;
+    let query = reqwest::Url::parse(&format!("http://filter/?{}", context["query"].as_str().unwrap_or_default())).ok()?;
+    let query: HashMap<String, String> = query.query_pairs().into_owned().take(6).collect();
+    let found = analysis(state, id, query, true, ip).await.ok()?;
+    found.reason().map(|reason| Err(reason.to_owned())).or_else(|| found.document().cloned().map(Ok))
+}
+
 async fn chat(
     State(state): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    if let Some(response) = state
-        .authorization_error(&headers)
-        .or_else(|| state.rate_error(peer.ip()))
-    {
+    // Authorization identifies a Hermes room request. The browser sends only the office PIN.
+    let office_room = !headers.contains_key("authorization")
+        && body.as_ref().is_ok_and(|Json(body)| body.get("room").is_some());
+    let denied = if office_room {
+        state.office_pin_error(&headers)
+    } else {
+        state.authorization_error(&headers)
+    };
+    if let Some(response) = denied.or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
     let Json(body) = match body {
@@ -371,7 +817,31 @@ async fn chat(
     let Some(agent) = body["agentId"].as_str().and_then(roster::find) else {
         return error(StatusCode::BAD_REQUEST, "Agen tidak ditemukan.");
     };
-    let messages = clean_messages(&body["messages"]);
+    let mut messages = clean_messages(&body["messages"]);
+    // Sumber perusahaan hanya dibaca di belakang PIN kantor, juga sebagai konteks pertanyaan.
+    let subject = match agent.id == "coordinator" && body.get("taskId").is_none() && state.office_pin_error(&headers).is_none() {
+        true => open_document(&state, &body, peer.ip()).await,
+        false => None,
+    };
+    let mut known = None;
+    let subject = match subject {
+        Some(Err(reason)) => {
+            // Pertanyaan tentang fungsi yang belum punya data dijawab dengan alasannya, bukan dengan dugaan.
+            known = messages.last().filter(|m| m.role == "user" && crate::reports::asks_here(&m.content)).map(|_| (format!("Data untuk tampilan ini belum tersedia. {reason}"), Vec::new()));
+            None
+        }
+        found => found.and_then(Result::ok),
+    };
+    if let Some(document) = &subject
+        && let Some(last) = messages.last_mut().filter(|m| m.role == "user")
+    {
+        let now = Utc::now().fixed_offset();
+        match crate::reports::Request::revision(document, &last.content, now) {
+            Some(request) => last.content = request,
+            None if !document.is_briefing() => known = document.answer(&last.content, now).map(|text| (text, document.sources.clone())),
+            None => {}
+        }
+    }
     let Some(last) = messages.last().filter(|m| m.role == "user") else {
         return error(StatusCode::BAD_REQUEST, "Pesan kosong.");
     };
@@ -379,8 +849,8 @@ async fn chat(
         let Some(room) = room.as_str() else {
             return error(StatusCode::BAD_REQUEST, "Ruang tidak valid.");
         };
-        let authorized = if headers.contains_key(VISUAL_ROOM_CODE_HEADER) {
-            state.authorize_visual_room(room, &headers)
+        let authorized = if office_room {
+            Room::parse(room)
         } else {
             crate::hermes::authorize_room(room, &headers)
         };
@@ -432,6 +902,17 @@ async fn chat(
         });
         return chat_stream(rx);
     }
+    let price_check = last.content.split_whitespace().next() == Some("/harga-tampil");
+    let now = Utc::now().fixed_offset();
+    let document = agent.id == "coordinator" && crate::reports::Request::parse(&last.content, now).is_some();
+    let asks_report = agent.id == "coordinator" && body.get("taskId").is_none()
+        && (document || price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
+    // Tanpa PIN kantor yang terpasang, sumber perusahaan tidak dibaca sama sekali.
+    if asks_report
+        && let Some(response) = state.office_pin_error(&headers)
+    {
+        return response;
+    }
     let mut message = Message::new("ROLE_USER", last.content.clone());
     if let Some(id) = body.get("taskId") {
         let Some(text) = id.as_str().filter(|text| text.chars().count() <= 128) else {
@@ -444,11 +925,39 @@ async fn chat(
     if let Some(response) = state.daily_error() {
         return response;
     }
+    // Pertanyaan lanjutan memakai versi briefing yang terakhir tampil di percakapan pengirim.
+    let briefing = subject.as_ref().filter(|document| document.is_briefing()).map(|document| document.id()).or(body["briefing"].as_str());
+    let prepared = match briefing {
+        _ if known.is_some() => known,
+        Some(id) if agent.id == "coordinator" && message.task_id.is_none() && !document => {
+            let (briefings, id, request) =
+                (state.runtime.briefings.clone(), id.to_owned(), last.content.clone());
+            let found = tokio::task::spawn_blocking(move || {
+                let stored = briefings.get(&id)?;
+                let latest = briefings.recent()?.into_iter().next();
+                let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+                anyhow::Ok(stored.zip(latest).and_then(|(stored, latest)| {
+                    stored.b2b_answer(&request).or_else(|| stored
+                        .briefing
+                        .answer(&latest.briefing, &request))
+                        .or_else(|| stored.report(&request, now))
+                }))
+            });
+            found.await.ok().and_then(|found| {
+                found.inspect_err(|error| eprintln!("Briefing: {error:#}")).ok()
+            }).flatten()
+        }
+        _ => None,
+    };
+    // Luna hanya diberi tahu judul, periode, dan versi yang sedang dibuka, tanpa isinya.
+    if let Some(document) = subject.as_ref().filter(|_| prepared.is_none()) {
+        messages.insert(messages.len() - 1, ChatMessage::new("user", format!("Laporan yang sedang saya buka: {}.", document.subject())));
+    }
     let (tx, rx) = mpsc::channel(32);
     let events = Some(tx);
     let task = match state
         .runtime
-        .submit(agent, message, Some(messages), events.clone())
+        .submit(agent, message, Some(messages), prepared, events.clone())
     {
         Ok(task) => task,
         Err(ApiError(code, text)) => {
@@ -499,10 +1008,7 @@ async fn rpc(
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    if let Some(response) = state
-        .authorization_error(&headers)
-        .or_else(|| state.rate_error(peer.ip()))
-    {
+    if let Some(response) = state.authorization_error(&headers).or_else(|| state.rate_error(peer.ip())) {
         return response;
     }
     let Some(agent) = roster::find(&agent) else {
@@ -562,7 +1068,7 @@ async fn rpc(
         if let Some(response) = state.daily_error() {
             return response;
         }
-        let task = match state.runtime.submit(agent, message, None, None) {
+        let task = match state.runtime.submit(agent, message, None, None, None) {
             Ok(task) => task,
             Err(cause) => return reply(Err(cause)),
         };

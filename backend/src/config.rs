@@ -1,19 +1,28 @@
+use crate::{consent::Consent, supabase_sales::SalesSource};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
-use std::{collections::HashSet, env, path::PathBuf};
+use std::{collections::HashSet, env, path::PathBuf, sync::Arc};
 
 pub struct Config {
     pub port: u16,
     pub access_code: String,
-    pub visual_room_codes: Option<[String; 2]>,
     pub origins: HashSet<String>,
     pub public_url: String,
     pub luna_url: Url,
     pub luna_key: Option<String>,
+    pub consent: Consent,
     pub max_tokens: u32,
     pub rate_limit: usize,
     pub daily_limit: usize,
     pub task_dir: PathBuf,
+    /// Penyimpanan tugas kantor yang menerbitkan briefing terjadwal. Bila diisi, kantor ini hanya menyalinnya.
+    pub(crate) official_briefings: Option<PathBuf>,
+    pub(crate) sales_source: Option<Arc<SalesSource>>,
+    pub(crate) google_hotels_snapshots: Option<PathBuf>,
+    /// Catatan Daily Forecast VHP milik operator, berkas privat di luar repo.
+    pub(crate) vhp_forecast: Option<PathBuf>,
+    /// ID Google Sheets Sales CRM. Hanya diisi setelah pemilik CRM menyetujui pembacaannya.
+    pub(crate) sales_crm: Option<String>,
 }
 
 impl Config {
@@ -57,36 +66,43 @@ impl Config {
             luna_key.is_none() || mock.is_none(),
             "Gunakan kredensial Rust atau endpoint mock secara terpisah."
         );
+        ensure!(
+            mock.is_none() || crate::hermes::fixture_enabled(),
+            "Endpoint mock hanya untuk tes dengan GRUN_HERMES_FIXTURE=1."
+        );
         let luna_url = match mock {
             Some(url) => mock_url(&url)?,
             None => Url::parse(LUNA_ENDPOINT)?,
         };
         let access_code = env::var("ACCESS_CODE").unwrap_or_default();
-        let visual_codes = [
-            env::var("GRUN_OFFICE_SALES_CODE").unwrap_or_default(),
-            env::var("GRUN_OFFICE_OPERATIONS_CODE").unwrap_or_default(),
-        ];
-        let hermes_codes = [
-            env::var("GRUN_HERMES_SALES_TOKEN").unwrap_or_default(),
-            env::var("GRUN_HERMES_OPERATIONS_TOKEN").unwrap_or_default(),
-        ];
-        let visual_room_codes = (visual_codes[0] != visual_codes[1]
-            && visual_codes.iter().all(|code| {
-                code.len() >= 32 && code.bytes().all(|b| b.is_ascii_graphic())
-                    && code != &access_code && !hermes_codes.contains(code)
-            })).then_some(visual_codes);
+        let task_dir = PathBuf::from(setting("TASK_DATA_DIR", "data/tasks"));
+        let official_briefings = env::var_os("GRUN_BRIEFING_OFFICIAL_DIR").filter(|path| !path.is_empty()).map(PathBuf::from);
+        let real = |path: &PathBuf| path.canonicalize().unwrap_or_else(|_| path.clone());
+        ensure!(
+            official_briefings.as_ref().is_none_or(|path| real(path) != real(&task_dir)),
+            "GRUN_BRIEFING_OFFICIAL_DIR harus penyimpanan kantor lain, bukan TASK_DATA_DIR sendiri."
+        );
         Ok(Self {
             port,
             origins,
             public_url: public_url.trim_end_matches('/').into(),
             access_code,
-            visual_room_codes,
             luna_url,
             luna_key,
+            consent: Consent::parse(&setting("GRUN_LUNA_APPROVED_SOURCES", ""))?,
             max_tokens: positive("MAX_TOKENS", 1500)?,
             rate_limit: positive("RATE_PER_MINUTE", 15)?,
             daily_limit: positive("DAILY_MAX_REQUESTS", 300)?,
-            task_dir: PathBuf::from(setting("TASK_DATA_DIR", "data/tasks")),
+            task_dir,
+            official_briefings,
+            sales_source: SalesSource::from_env()?.map(Arc::new),
+            google_hotels_snapshots: env::var_os("GRUN_GOOGLE_HOTELS_SNAPSHOTS")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
+            vhp_forecast: env::var_os("GRUN_VHP_FORECAST")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
+            sales_crm: Some(setting("GRUN_SALES_CRM_SHEET", "")).filter(|id| !id.is_empty()),
         })
     }
     pub fn luna_configured(&self) -> bool {
@@ -123,7 +139,7 @@ fn mock_url(input: &str) -> Result<Url> {
             && url.path() == "/v1/chat/completions"
             && url.query().is_none()
             && url.fragment().is_none(),
-        "Endpoint mock harus menggunakan HTTP loopback"
+        "GRUN_RUST_OPENAI_MOCK_URL harus berupa HTTP loopback dengan path /v1/chat/completions"
     );
     Ok(url)
 }
@@ -133,7 +149,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mock_requires_a_loopback_chat_endpoint() {
+    fn test_mock_requires_a_loopback_chat_path() {
         assert!(mock_url("http://127.0.0.1:3002/v1/chat/completions").is_ok());
         assert!(mock_url("https://api.example.com/v1/chat/completions").is_err());
         assert!(mock_url("http://127.0.0.1:3002/v1/chat/completions?forward=x").is_err());

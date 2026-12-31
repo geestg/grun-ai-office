@@ -1,11 +1,13 @@
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate, Weekday};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
+/// Baris acuan laporan. Selisihnya terhadap dirinya sendiri nol, jadi tidak ikut digambar.
+const OFFICIAL: &str = "Situs Resmi";
 const LABEL: &str = "Perbandingan harga tampil Google Hotels";
-const PROPERTIES: [&str; 3] = ["Uluwatu", "Canggu", "Ubud"];
+pub(crate) const PROPERTIES: [&str; 3] = ["Uluwatu", "Canggu", "Ubud"];
 
 #[derive(Deserialize)]
 pub struct Snapshot {
@@ -15,7 +17,7 @@ pub struct Snapshot {
     response: Value,
 }
 
-fn wita() -> FixedOffset {
+pub(crate) fn wita() -> FixedOffset {
     FixedOffset::east_opt(8 * 3600).unwrap()
 }
 
@@ -53,6 +55,7 @@ struct Quote {
     currency: String,
     taxes: &'static str,
     basis: &'static str,
+    displayed: bool,
 }
 
 fn displayed_currency(text: &str) -> Option<&str> {
@@ -102,6 +105,8 @@ fn quotes(offer: &Value, currency: &str) -> Vec<Quote> {
                     currency,
                     taxes,
                     basis,
+                    displayed: suffix == "display_price"
+                        && price(rate, "extracted_display_price").is_some(),
                 });
             }
         }
@@ -217,17 +222,18 @@ fn comparison(offer: &Offer, official: &BTreeMap<&str, &Quote>) -> Option<Value>
     None
 }
 
-fn report(snapshot: &Snapshot) -> Result<Value> {
+fn report(snapshot: &Snapshot, synthetic: bool) -> Result<Value> {
     ensure!(
         PROPERTIES.contains(&snapshot.property.as_str()),
         "Properti tidak didukung"
     );
-    let response = &snapshot.response;
+    let raw = &snapshot.response;
+    let response = raw.get("property_details").unwrap_or(raw);
     ensure!(
-        response["search_metadata"]["status"] == "Success" && response.get("error").is_none(),
+        raw["search_metadata"]["status"] == "Success" && raw.get("error").is_none(),
         "Snapshot SerpApi gagal"
     );
-    let parameters = &response["search_parameters"];
+    let parameters = &raw["search_parameters"];
     let check_in = snapshot.check_in.to_string();
     let check_out = snapshot
         .check_in
@@ -249,6 +255,30 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
                 || parameters["children"] == "0"),
         "Parameter snapshot tidak sesuai"
     );
+    let updated = if synthetic {
+        snapshot.fetched_at
+    } else {
+        let hotel = field(response, "name").context("Identitas hotel tidak tersedia")?;
+        let normalized = hotel.to_lowercase().replace('ü', "u");
+        let property = snapshot.property.to_ascii_lowercase();
+        ensure!(
+            normalized == format!("grun {property}")
+                || normalized == format!("grun resort {property}")
+                || matches!(
+                    (property.as_str(), normalized.as_str()),
+                    ("canggu", "grun canggu garden - treehouse boutique")
+                        | ("ubud", "grun ubud - treehouse studio")
+                ),
+            "Identitas hotel berbeda dari properti yang diminta"
+        );
+        let metadata = &raw["search_metadata"];
+        DateTime::parse_from_rfc3339(
+            field(metadata, "processed_at")
+                .or_else(|| field(metadata, "created_at"))
+                .context("Waktu pembaruan Google Hotels tidak tersedia")?,
+        )
+        .context("Waktu pembaruan Google Hotels tidak valid")?
+    };
     let mut offers = Vec::new();
     for seller in entries(&response["featured_prices"]).chain(entries(&response["prices"])) {
         if entries(&seller["rooms"]).next().is_none() {
@@ -266,6 +296,11 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
         if !quotes(seller, field(seller, "currency").unwrap_or("IDR")).is_empty() {
             add_offer(&mut offers, seller, &Value::Null, seller);
         }
+    }
+    if !synthetic {
+        return Ok(display_report(
+            snapshot, updated, check_in, check_out, &offers,
+        ));
     }
     let (official, official_price_conflict) = official_prices(&offers);
     let has_official = offers
@@ -299,13 +334,494 @@ fn report(snapshot: &Snapshot) -> Result<Value> {
         "synthetic": true, "property": snapshot.property, "check_in": check_in, "check_out": check_out,
         "nights": 1, "rooms": 1, "adults": 2, "children": 0, "currency": "IDR", "market": "ID",
         "fetched_at_wita": snapshot.fetched_at.with_timezone(&wita()).to_rfc3339(),
-        "source": "Google Hotels via SerpApi", "snapshot_id": response["search_metadata"]["id"],
+        "source": "Google Hotels via SerpApi", "snapshot_id": raw["search_metadata"]["id"],
         "official_price_conflict": official_price_conflict, "offers": listings,
     }))
 }
 
+fn shown(offer: &Offer) -> Option<Quote> {
+    let displayed = offer
+        .prices
+        .iter()
+        .find(|price| price.displayed)
+        .or_else(|| offer.prices.first())?;
+    let mut result = displayed.clone();
+    if displayed.displayed {
+        let explicit = offer.prices.iter().filter(|price| {
+            price.taxes != "unknown"
+                && price.basis == displayed.basis
+                && price.currency == displayed.currency
+        });
+        if let Some(known) = explicit
+            .clone()
+            .find(|price| price.amount == displayed.amount)
+        {
+            result.taxes = known.taxes;
+        } else if explicit.count() == 0 && displayed.currency == "IDR" {
+            // This path is only used for validated gl=id snapshots. SerpApi documents display_price as tax-inclusive in this market.
+            result.taxes = "included";
+        }
+    }
+    Some(result)
+}
+
+fn display_report(
+    snapshot: &Snapshot,
+    updated: DateTime<FixedOffset>,
+    check_in: String,
+    check_out: String,
+    offers: &[Offer],
+) -> Value {
+    let mut visible = Vec::<(&Offer, Quote)>::new();
+    for offer in offers {
+        let Some(quote) = shown(offer) else { continue };
+        if !visible.iter().any(|(existing, price)| {
+            existing.seller.eq_ignore_ascii_case(&offer.seller)
+                && existing.official == offer.official
+                && *price == quote
+                && ["room", "rate_id", "rate_plan_id"]
+                    .iter()
+                    .all(|key| existing.conditions.get(key) == offer.conditions.get(key))
+                && existing.conditions.as_object().is_some_and(|terms| {
+                    terms.iter().all(|(key, value)| {
+                        offer.conditions.get(key).is_none_or(|other| other == value)
+                    })
+                })
+        }) {
+            visible.push((offer, quote));
+        }
+    }
+    // Prefer the seller's own displayed summary where a seller also has room-rate detail.
+    let is_summary = |offer: &Offer| offer.conditions.get("room").is_none();
+    let official_summary = visible
+        .iter()
+        .any(|(offer, _)| offer.official && is_summary(offer));
+    let mut official = visible
+        .iter()
+        .filter(|(offer, _)| offer.official && (!official_summary || is_summary(offer)))
+        .map(|(_, quote)| quote);
+    let reference = official
+        .next()
+        .filter(|quote| {
+            official.all(|other| {
+                other.amount == quote.amount
+                    && other.currency == quote.currency
+                    && other.taxes == quote.taxes
+            })
+        })
+        .cloned();
+    let listings: Vec<_> = visible.into_iter().map(|(offer, price)| {
+        let comparison = reference.as_ref().filter(|reference| !offer.official && comparable(&price, reference))
+            .map(|reference| {
+                let (status, difference_pct) = crate::parity::classify(price.amount, reference.amount);
+                json!({
+                    "difference_idr": (price.amount as i128 - reference.amount as i128) as f64 / 100.0,
+                    "difference_pct": difference_pct, "status": status,
+                })
+            });
+        json!({"seller": offer.seller, "official": offer.official, "conditions": offer.conditions,
+            "amount": price.amount as f64 / 100.0, "currency": price.currency, "comparison": comparison})
+    }).collect();
+    json!({
+        "title": LABEL, "synthetic": false, "property": snapshot.property,
+        "check_in": check_in, "check_out": check_out,
+        "checked_at_wita": updated.with_timezone(&wita()).to_rfc3339(),
+        "snapshot_id": snapshot.response["search_metadata"]["id"],
+        "offers": listings,
+    })
+}
+
+pub(crate) fn captured(directory: &Path, property: &str, check_in: NaiveDate) -> Result<Value> {
+    let path = directory.join(format!("{property}-{check_in}.json"));
+    let snapshot: Snapshot = serde_json::from_reader(fs::File::open(path)?)?;
+    ensure!(
+        snapshot.property == property && snapshot.check_in == check_in,
+        "Cakupan snapshot berbeda"
+    );
+    report(&snapshot, false)
+}
+
+/// Harga satu platform di satu properti, dengan selisih terhadap Situs Resmi pada pemindaian yang sama.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub(crate) struct Price {
+    amount: f64,
+    difference_idr: Option<f64>,
+    difference_pct: Option<f64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Platform {
+    name: String,
+    /// Urutannya sama dengan `PriceCheck::properties`.
+    prices: Vec<Option<Price>>,
+    average_pct: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Scan {
+    pub(crate) property: &'static str,
+    checked_at: Option<String>,
+    official: Option<f64>,
+    /// Platform termurah dan selisihnya terhadap Situs Resmi.
+    pub(crate) lowest: Option<(String, f64)>,
+    /// Jumlah penawaran yang tampil saat dipindai.
+    offers: usize,
+}
+
+impl Scan {
+    /// Sudah dipindai, tetapi Google tidak menampilkan satu harga pun.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.checked_at.is_some() && self.offers == 0
+    }
+}
+
+/// Price check menurut acuan: satu harga per platform untuk ketiga properti pada satu malam.
+#[derive(Serialize)]
+pub(crate) struct PriceCheck {
+    check_in: NaiveDate,
+    check_out: NaiveDate,
+    pub(crate) properties: Vec<Scan>,
+    platforms: Vec<Platform>,
+}
+
+/// Pecahan panjang dapat bergeser saat JSON dibaca kembali, lalu harga yang sama terbaca sebagai perubahan.
+fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+impl PriceCheck {
+    /// `None` bila tidak satu pun properti punya harga tersimpan untuk malam itu.
+    pub(crate) fn read(directory: &Path, check_in: NaiveDate) -> Option<Self> {
+        let scans = PROPERTIES.map(|property| captured(directory, property, check_in).ok());
+        Self::build(check_in, &scans)
+    }
+
+    /// Price check dari versi briefing tersimpan. `None` bila bentuknya tidak dikenali.
+    pub(crate) fn stored(value: &Value) -> Option<Self> {
+        let date = |key: &str| value[key].as_str()?.parse().ok();
+        let properties = value["properties"].as_array()?.iter().map(|scan| {
+            Some(Scan {
+                property: PROPERTIES.into_iter().find(|name| scan["property"] == *name)?,
+                checked_at: scan["checked_at"].as_str().map(str::to_owned),
+                official: scan["official"].as_f64(),
+                lowest: serde_json::from_value(scan["lowest"].clone()).ok()?,
+                offers: scan["offers"].as_u64()? as usize,
+            })
+        }).collect::<Option<Vec<_>>>()?;
+        let platforms = serde_json::from_value(value["platforms"].clone()).ok()?;
+        Some(Self { check_in: date("check_in")?, check_out: date("check_out")?, properties, platforms })
+    }
+
+    fn build(check_in: NaiveDate, scans: &[Option<Value>; 3]) -> Option<Self> {
+        let mut platforms = Vec::<Platform>::new();
+        let mut properties = Vec::new();
+        for (index, (property, report)) in PROPERTIES.into_iter().zip(scans).enumerate() {
+            let offers = || report.iter().flat_map(|report| entries(&report["offers"])).filter(|offer| offer["currency"] == "IDR");
+            for offer in offers().filter(|offer| offer["official"] != true) {
+                let (Some(name), Some(amount)) = (field(offer, "seller"), offer["amount"].as_f64()) else { continue };
+                let at = platforms.iter().position(|known| known.name.eq_ignore_ascii_case(name)).unwrap_or_else(|| {
+                    platforms.push(Platform { name: name.into(), prices: vec![None; PROPERTIES.len()], average_pct: None });
+                    platforms.len() - 1
+                });
+                // Harga ringkas penjual lebih dulu, seperti daftar "All options". Tarif per kamar hanya
+                // dipakai bila penjual itu tidak punya harga ringkas.
+                let rooms = |offer: &Value| offer["conditions"].get("room").is_some();
+                if rooms(offer) && offers().any(|other| {
+                    other["official"] != true && !rooms(other) && field(other, "seller").is_some_and(|other| other.eq_ignore_ascii_case(name))
+                }) {
+                    continue;
+                }
+                let price = &mut platforms[at].prices[index];
+                if price.is_none_or(|known| amount < known.amount) {
+                    *price = Some(Price {
+                        amount,
+                        difference_idr: offer["comparison"]["difference_idr"].as_f64().map(hundredths),
+                        difference_pct: offer["comparison"]["difference_pct"].as_f64().map(hundredths),
+                    });
+                }
+            }
+            let lowest = platforms
+                .iter()
+                .filter_map(|known| Some((known.name.clone(), known.prices[index]?.difference_pct?)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            // Harga resmi yang saling bertentangan tidak punya pembanding, jadi tidak ditampilkan sebagai acuan.
+            let official = lowest.as_ref().and_then(|_| {
+                offers()
+                    .filter(|offer| offer["official"] == true)
+                    .min_by_key(|offer| offer["conditions"].get("room").is_some())?["amount"]
+                    .as_f64()
+            });
+            let checked_at = report.as_ref().and_then(|report| {
+                let at = DateTime::parse_from_rfc3339(field(report, "checked_at_wita")?).ok()?;
+                Some(at.format("%Y-%m-%d %H:%M WITA").to_string())
+            });
+            properties.push(Scan { property, checked_at, official, lowest, offers: offers().count() });
+        }
+        if platforms.is_empty() {
+            return None;
+        }
+        for platform in &mut platforms {
+            let gaps: Vec<_> = platform.prices.iter().flatten().filter_map(|price| price.difference_pct).collect();
+            platform.average_pct = (!gaps.is_empty()).then(|| hundredths(gaps.iter().sum::<f64>() / gaps.len() as f64));
+        }
+        platforms.sort_by(|a, b| a.average_pct.unwrap_or(f64::MAX).total_cmp(&b.average_pct.unwrap_or(f64::MAX)));
+        Some(Self { check_in, check_out: check_in + Days::new(1), properties, platforms })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn night(&self) -> NaiveDate {
+        self.check_in
+    }
+
+    /// Laporan harga tampil untuk satu properti atau ketiganya. `None` bila tidak ada harga yang bisa ditampilkan.
+    pub(crate) fn document(&self, only: Option<crate::sales_scope::Property>, today: NaiveDate) -> Option<crate::reports::Document> {
+        use crate::{briefing::day, consent::Source, reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown}};
+        use serde_json::json;
+
+        let named = |scan: &Scan| only.is_none_or(|property| property.label().ends_with(scan.property));
+        let label = only.map_or("GRÜN Uluwatu, Canggu, dan Ubud", |property| property.label());
+        let mut out = Document::new(Kind::Prices, label, "tanggal inap WITA", self.check_in, self.check_in);
+        out.sources = vec![Source::GoogleHotels];
+        for (index, scan) in self.properties.iter().enumerate().filter(|(_, scan)| named(scan)) {
+            let mut rows: Vec<_> = self.platforms.iter().filter_map(|platform| Some((platform.name.as_str(), platform.prices[index]?))).collect();
+            rows.sort_by(|a, b| a.1.amount.total_cmp(&b.1.amount));
+            let checked = scan.checked_at.as_deref().and_then(|at| at.get(..10)?.parse::<NaiveDate>().ok());
+            let age = checked.map_or(0, |checked| (today - checked).num_days());
+            if rows.is_empty() {
+                let reason = if scan.checked_at.is_some() { "Google Hotels tidak menampilkan harga saat dipindai." } else { "Belum ada harga tersimpan untuk malam ini." };
+                out.missing.push(Missing { title: format!("Harga {}", scan.property), reason: reason.into() });
+            } else {
+                let below: Vec<_> = rows.iter().filter(|(_, price)| price.difference_pct.is_some_and(|gap| gap < -2.0)).collect();
+                if scan.official.is_none() {
+                    out.missing.push(Missing { title: format!("Harga Situs Resmi {}", scan.property), reason: "Belum ada harga resmi yang sebanding, jadi selisih tidak dihitung.".into() });
+                } else {
+                    // Jumlahnya juga menjadi angka laporan, supaya kalimat di bawah dapat dicocokkan.
+                    out.kpis.push(Kpi { label: format!("Di bawah Situs Resmi, {}", scan.property), unit: Unit::Count, value: json!(below.len()) });
+                    out.findings.push(format!("{}: {} platform tampil lebih dari 2% di bawah Situs Resmi.", scan.property, below.len()));
+                }
+                if let Some((name, price)) = below.first() {
+                    let gap = shown(&json!(price.difference_pct), Unit::Change).unwrap_or_default();
+                    out.findings.push(format!("Terendah di {}: {name}, {gap} terhadap Situs Resmi.", scan.property));
+                    out.recommendations.push(format!("Cocokkan harga {name} untuk {} dengan booking engine, termasuk syarat pembatalannya.", scan.property));
+                }
+                let official = scan.official.map(|amount| vec![json!(OFFICIAL), json!(amount), json!(0), json!("acuan")]);
+                let table = Table::new(
+                    &[("Platform", Unit::Text), ("Harga tampil", Unit::Idr), ("Selisih", Unit::Change), ("Status", Unit::Text)],
+                    official.into_iter().chain(rows.iter().map(|(name, price)| {
+                        let status = match price.difference_pct {
+                            None => "tanpa pembanding",
+                            Some(gap) if gap < -2.0 => "di bawah Situs Resmi",
+                            Some(gap) if gap > 2.0 => "di atas Situs Resmi",
+                            Some(_) => "setara",
+                        };
+                        vec![json!(name), json!(price.amount), json!(price.difference_pct), json!(status)]
+                    })).collect(),
+                );
+                out.sections.push(Section::new(scan.property, table)
+                    .chart(match scan.official {
+                        // Harga tampil, bukan paritas tarif: syarat pembatalan dan kamarnya belum dicocokkan.
+                        Some(official) if rows.iter().any(|(_, price)| price.difference_pct.is_some()) => ChartSpec::diverging(
+                            &format!("Selisih harga tampil terhadap Situs Resmi, inap {}", day(self.check_in)), "Penjual mana yang tampil lebih murah dari situs resmi?", &[2],
+                            &format!("Situs Resmi {}", shown(&json!(official), Unit::Idr).unwrap_or_default()),
+                        ).neutral(2.0).skip(OFFICIAL),
+                        _ => ChartSpec::ranking(&format!("Harga tampil per malam, inap {}", day(self.check_in)), "Berapa harga tampil setiap penjual?", &[1]),
+                    })
+                    .note("1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Setara berarti selisihnya paling banyak 2%."));
+            }
+            if age > 0 {
+                out.missing.push(Missing { title: format!("Kesegaran harga {}", scan.property), reason: format!("Harga diambil {age} hari lalu.") });
+            }
+            out.origins.push(Origin {
+                name: "Google Hotels via SerpApi".into(),
+                agent: "Rate Parity".into(),
+                time: scan.checked_at.as_ref().map(|at| format!("dipindai {at}")),
+                status: if rows.is_empty() || scan.official.is_none() || age > 0 { PARTIAL } else { COMPLETE }.into(),
+                scope: format!("Harga tampil {}", scan.property),
+            });
+        }
+        if out.sections.is_empty() {
+            return None;
+        }
+        if out.findings.is_empty() {
+            out.findings.push("Harga tampil tersedia, tetapi belum ada harga Situs Resmi yang sebanding.".into());
+        }
+        if out.recommendations.is_empty() {
+            out.recommendations.push("Pertahankan harga situs resmi dan pindai ulang besok.".into());
+        }
+        if out.missing.iter().any(|gap| gap.title.starts_with("Kesegaran")) {
+            out.recommendations.push("Ambil ulang harga sebelum mengubah rate.".into());
+        }
+        out.settle();
+        Some(out)
+    }
+
+    /// Harga yang tampil di panel, untuk penjaga pesan ke Luna.
+    pub(crate) fn figures(&self) -> String {
+        self.platforms.iter().flat_map(|platform| platform.prices.iter().flatten())
+            .fold(self.markdown(), |mut out, price| {
+                writeln!(out, "- Harga: {:.0}", price.amount).unwrap();
+                out
+            })
+    }
+
+    pub(crate) fn markdown(&self) -> String {
+        // Dibulatkan lebih dulu, supaya selisih kecil tertulis 0% tanpa tanda.
+        let signed = |gap: f64| match gap.round() as i64 {
+            0 => "0%".to_owned(),
+            gap => format!("{gap:+}%"),
+        };
+        let percent = |value: Option<f64>| value.map_or_else(|| "—".to_owned(), signed);
+        let mut out = format!(
+            "## Price check Google Hotels\n\nInap {} sampai {} WITA · 1 kamar · 2 dewasa · harga tampil termasuk pajak dan biaya.\n\n",
+            self.check_in, self.check_out
+        );
+        for scan in &self.properties {
+            let Some(checked) = &scan.checked_at else {
+                writeln!(out, "- {}: data belum tersedia.", scan.property).unwrap();
+                continue;
+            };
+            if scan.is_empty() {
+                writeln!(out, "- {}: Google Hotels tidak menampilkan harga. Dipindai {checked}.", scan.property).unwrap();
+                continue;
+            }
+            let official = scan.official.map_or_else(|| "harga belum sebanding".to_owned(), |price| format!("IDR {price:.0}"));
+            let lowest = scan.lowest.as_ref().map_or_else(String::new, |(name, gap)| format!(", termurah {name} {}", signed(*gap)));
+            writeln!(out, "- {}: Situs Resmi {official}{lowest}. Dipindai {checked}.", scan.property).unwrap();
+        }
+        writeln!(out, "\n| Platform | {} | Rata-rata |\n| --- | --- | --- | --- | --- |", PROPERTIES.join(" | ")).unwrap();
+        for platform in &self.platforms {
+            let prices: Vec<_> = platform.prices.iter()
+                .map(|price| price.map_or_else(|| "—".to_owned(), |price| match price.difference_pct {
+                    Some(gap) => signed(gap),
+                    None => format!("IDR {:.0}", price.amount),
+                }))
+                .collect();
+            writeln!(out, "| {} | {} | {} |", platform.name.replace(['\n', '\r'], " ").replace('|', "\\|"), prices.join(" | "), percent(platform.average_pct)).unwrap();
+        }
+        out.push_str("\nPersentase adalah selisih harga platform terhadap Situs Resmi. Rata-rata memakai properti yang punya harga.\n");
+        out
+    }
+}
+
+pub(crate) fn coordinator(request: &str, directory: Option<&Path>, today: NaiveDate) -> String {
+    let args: Vec<_> = request.split_whitespace().skip(1).collect();
+    if args == ["cakupan"] {
+        let dates: Vec<_> = dates(today).collect();
+        let last = dates.last().unwrap_or(&today);
+        let checked_at = chrono::Utc::now()
+            .with_timezone(&wita())
+            .format("%Y-%m-%d %H:%M:%S WITA");
+        let mut answer = format!(
+            "## Cakupan price check Google Hotels\n\nPeriode inap {today}–{last} WITA · pemeriksaan cakupan {checked_at}.\n"
+        );
+        for property in PROPERTIES {
+            let count = directory.map_or(0, |dir| {
+                dates
+                    .iter()
+                    .filter(|&&date| {
+                        captured(dir, property, date).is_ok_and(|result| {
+                            result["checked_at_wita"]
+                                .as_str()
+                                .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                                .is_some_and(|at| at.date_naive() == today)
+                                && result["offers"]
+                                    .as_array()
+                                    .is_some_and(|offers| !offers.is_empty())
+                        })
+                    })
+                    .count()
+            });
+            writeln!(
+                answer,
+                "- {property} · {count}/{} tanggal memiliki snapshot berisi harga dari hari ini.",
+                dates.len()
+            )
+            .unwrap();
+        }
+        return answer;
+    }
+    if let ["semua", rest @ ..] = args.as_slice() {
+        let date = match rest {
+            [] => Ok(today),
+            [date] => date.parse::<NaiveDate>(),
+            _ => "".parse(),
+        };
+        return match date {
+            Ok(date) => directory.and_then(|directory| PriceCheck::read(directory, date)).map_or_else(
+                || format!("Price check Google Hotels · inap {date} WITA · data belum tersedia."),
+                |check| check.markdown(),
+            ),
+            Err(_) => "Gunakan tanggal inap YYYY-MM-DD.".into(),
+        };
+    }
+    let [property, date] = args.as_slice() else {
+        return "Gunakan /harga-tampil Uluwatu YYYY-MM-DD, /harga-tampil semua, atau /harga-tampil cakupan.".into();
+    };
+    let Some(property) = PROPERTIES
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(property))
+        .copied()
+    else {
+        return "Properti yang tersedia untuk price check adalah Uluwatu, Canggu, dan Ubud.".into();
+    };
+    let Ok(date) = date.parse::<NaiveDate>() else {
+        return "Gunakan tanggal inap YYYY-MM-DD.".into();
+    };
+    let unavailable = || {
+        format!("Google Hotels via SerpApi · {property} · inap {date} WITA · data belum tersedia.")
+    };
+    let Some(report) = directory.and_then(|directory| captured(directory, property, date).ok())
+    else {
+        return unavailable();
+    };
+    let Some(offers) = report["offers"]
+        .as_array()
+        .filter(|offers| !offers.is_empty())
+    else {
+        return unavailable();
+    };
+    let mut out = format!(
+        "## {LABEL} · {property}\n\nSumber Google Hotels via SerpApi · inap {date}–{} WITA · pembaruan {} · snapshot {}.\n\n1 kamar · 2 dewasa · 1 malam · IDR · filter bawaan.\n\n| Penjual | Harga tampil | Selisih Rp | Selisih % | Status |\n| --- | --- | --- | --- | --- |\n",
+        field(&report, "check_out").unwrap_or(""),
+        field(&report, "checked_at_wita").unwrap_or(""),
+        field(&report, "snapshot_id").unwrap_or(""),
+    );
+    for offer in offers {
+        let seller = field(offer, "seller")
+            .unwrap_or("")
+            .replace(['\n', '\r'], " ")
+            .replace('|', "\\|");
+        let seller = if offer["official"] == true {
+            format!("{seller} (Situs Resmi)")
+        } else {
+            seller
+        };
+        let seller = field(&offer["conditions"], "room").map_or(seller.clone(), |room| {
+            let room = room.replace(['\n', '\r'], " ").replace('|', "\\|");
+            format!("{} · {room}", seller)
+        });
+        let amount = offer["amount"].as_f64().unwrap_or_default();
+        let currency = field(offer, "currency").unwrap_or("IDR");
+        let comparison = &offer["comparison"];
+        let delta = comparison["difference_idr"]
+            .as_f64()
+            .map_or(String::new(), |n| format!("{n:+.2}"));
+        let percent = comparison["difference_pct"]
+            .as_f64()
+            .map_or(String::new(), |n| format!("{n:+.2}%"));
+        let status = field(comparison, "status").unwrap_or("");
+        writeln!(
+            out,
+            "| {seller} | {currency} {amount:.2} | {delta} | {percent} | {status} |"
+        )
+        .unwrap();
+    }
+    out.push_str("\nSelisih dan status tersedia bila ada harga Situs Resmi yang sebanding, dengan basis pajak dan biaya terkonfirmasi.");
+    out
+}
+
 pub fn replay(input: &str) -> Result<Value> {
-    report(&serde_json::from_str(input)?)
+    report(&serde_json::from_str(input)?, true)
 }
 
 pub fn plan(start: NaiveDate) -> Value {
@@ -322,8 +838,86 @@ mod tests {
     }
 
     #[test]
+    fn compares_only_the_displayed_price_and_deduplicates_promotional_copy() {
+        let mut snapshot = fixture();
+        snapshot.response["name"] = json!("Grün Uluwatu");
+        snapshot.response["search_metadata"]["processed_at"] = json!("2026-12-22T06:00:00Z");
+        let offer = |seller, displayed, after: Option<u64>, before: Option<u64>| {
+            json!({
+                "source": seller, "total_rate": {
+                    "extracted_display_price": displayed, "extracted_after_taxes_fees": after,
+                    "extracted_before_taxes_fees": before,
+                }
+            })
+        };
+        let mut official = offer("Grün Uluwatu", 1000000, Some(1000000), Some(900000));
+        official["official"] = json!(true);
+        let edge = offer("Ambang", 980000, Some(980000), Some(850000));
+        let mut promoted = edge.clone();
+        promoted["benefits"] = json!("Teks promosi penjual");
+        snapshot.response["featured_prices"] = json!([promoted]);
+        snapshot.response["prices"] = json!([
+            official,
+            edge,
+            offer("Bawah", 979999, Some(979999), Some(850000)),
+            offer("Atas", 1020001, Some(1020001), Some(900000)),
+            offer("Pajak berbeda", 950000, Some(1045000), Some(950000)),
+            {"source": "Basis tak diketahui", "total_rate": {"extracted_lowest": 950000}},
+            offer("Basis pasar ID", 1005000, None, None),
+        ]);
+        let report = report(&snapshot, false).unwrap();
+        let offers = report["offers"].as_array().unwrap();
+        assert_eq!(offers.len(), 7);
+        let find = |seller| offers.iter().find(|row| row["seller"] == seller).unwrap();
+        assert_eq!(find("Ambang")["comparison"]["status"], "Parity");
+        assert_eq!(find("Ambang")["comparison"]["difference_idr"], -20000.0);
+        assert_eq!(find("Bawah")["comparison"]["status"], "Undercut");
+        assert_eq!(find("Atas")["comparison"]["status"], "Website unggul");
+        assert!(find("Basis tak diketahui")["comparison"].is_null());
+        assert_eq!(find("Basis pasar ID")["comparison"]["status"], "Parity");
+        assert_eq!(find("Pajak berbeda")["amount"], 950000.0);
+        // A seller's displayed pre-tax amount cannot use the official after-tax reference.
+        assert!(find("Pajak berbeda")["comparison"].is_null());
+    }
+
+    #[test]
+    fn the_price_check_compares_each_property_with_its_own_website() {
+        let offer = |seller: &str, room: Option<&str>, amount: f64, gap: Option<f64>| {
+            let conditions = room.map_or_else(|| json!({}), |room| json!({"room": room}));
+            json!({"seller": seller, "official": gap.is_none(), "conditions": conditions, "currency": "IDR", "amount": amount,
+                "comparison": gap.map(|gap| json!({"difference_idr": 0.0, "difference_pct": gap}))})
+        };
+        let scan = |offers: Vec<Value>| Some(json!({"checked_at_wita": "2026-12-30T13:10:00+08:00", "offers": offers}));
+        let night = "2026-12-30".parse().unwrap();
+        let check = PriceCheck::build(night, &[
+            scan(vec![offer("Grün", None, 1000.0, None), offer("Agoda", None, 900.0, Some(-10.0)),
+                offer("Agoda", Some("Cube"), 500.0, Some(-50.0)), offer("Trip.com", None, 1100.0, Some(10.0))]),
+            scan(vec![offer("Grün", None, 500.0, None), offer("agoda", None, 400.0, Some(-20.0)), offer("Klook", Some("Studio"), 450.0, Some(-10.0))]),
+            None,
+        ]).unwrap();
+        let rows: Vec<_> = check.platforms.iter().map(|row| (row.name.as_str(), row.average_pct)).collect();
+        assert_eq!(rows, [("Agoda", Some(-15.0)), ("Klook", Some(-10.0)), ("Trip.com", Some(10.0))]);
+        assert_eq!(check.platforms[0].prices[0].unwrap().amount, 900.0, "harga ringkas, bukan tarif satu kamar");
+        assert_eq!(check.properties[1].lowest, Some(("Agoda".into(), -20.0)));
+        assert_eq!((check.properties[0].official, check.properties[2].official), (Some(1000.0), None));
+        let text = check.markdown();
+        assert!(text.contains("| Agoda | -10% | -20% | — | -15% |") && text.contains("- Ubud: data belum tersedia."), "{text}");
+        assert!(PriceCheck::build(night, &[None, None, None]).is_none());
+        // Briefing membandingkan harga baru dengan harga yang pernah disimpan sebagai JSON.
+        for step in 1..400 {
+            let gap = |part: i32| Some(-100.0 / 7.0 * f64::from(step * part) / 13.0);
+            let check = PriceCheck::build(night, &[scan(vec![offer("Agoda", None, 900.0, gap(1))]), scan(vec![offer("Agoda", None, 800.0, gap(3))]), None]);
+            let fresh = json!(check);
+            assert_eq!(serde_json::from_str::<Value>(&fresh.to_string()).unwrap(), fresh);
+        }
+        let partial = PriceCheck::build(night, &[scan(vec![]), scan(vec![offer("Grün", None, 500.0, None), offer("Agoda", None, 400.0, Some(-20.0))]), None]).unwrap();
+        assert!(partial.properties[0].is_empty() && !partial.properties[1].is_empty() && !partial.properties[2].is_empty());
+        assert!(partial.markdown().contains("- Uluwatu: Google Hotels tidak menampilkan harga. Dipindai 2026-12-30 13:10 WITA."));
+    }
+
+    #[test]
     fn deduplicates_sections_but_keeps_distinct_rates_and_exact_boundaries() {
-        let result = report(&fixture()).unwrap();
+        let result = report(&fixture(), true).unwrap();
         let offers = result["offers"].as_array().unwrap();
         let find = |seller: &str| offers.iter().find(|o| o["seller"] == seller).unwrap();
         assert_eq!(offers.len(), 10);
@@ -375,14 +969,14 @@ mod tests {
             .push(json!({
                 "source": "Display only", "total_rate": {"extracted_display_price":950000}
             }));
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         for offer in entries(&result["offers"]) {
             assert!(!offer["prices"].as_array().unwrap().is_empty());
             assert!(offer["comparison"].is_null());
             assert_eq!(offer["reason"], "Pembanding Situs Resmi tidak tersedia");
         }
         snapshot.response["search_parameters"]["adults"] = json!(3);
-        assert!(report(&snapshot).is_err());
+        assert!(report(&snapshot, true).is_err());
     }
 
     #[test]
@@ -394,7 +988,7 @@ mod tests {
                 "total_rate": {"extracted_after_taxes_fees": 100}
             }]}]
         }]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let offer = entries(&result["offers"])
             .find(|offer| offer["seller"] == "USD seller")
             .unwrap();
@@ -408,13 +1002,13 @@ mod tests {
         let mut snapshot = fixture();
         snapshot.response["featured_prices"][0]["rate_per_night"] =
             json!({"extracted_before_taxes_fees": 900_000});
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], false);
         assert_eq!(result["offers"][1]["comparison"]["status"], "Parity");
 
         snapshot.response["featured_prices"][0]["rate_per_night"]["extracted_after_taxes_fees"] =
             json!(900_000);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], true);
         let official = &result["offers"][0];
         assert_eq!(official["price_conflict"], true);
@@ -434,7 +1028,7 @@ mod tests {
             {"name": "Cabin", "rates": [{"free_cancellation": true}]},
             {"name": "Villa"}
         ]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let official = entries(&result["offers"])
             .filter(|offer| offer["official"] == true)
             .collect::<Vec<_>>();
@@ -452,7 +1046,7 @@ mod tests {
 
         snapshot.response["featured_prices"][0]["total_rate"] =
             json!({"extracted_before_taxes_fees": 1_000_000});
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let booking = entries(&result["offers"])
             .find(|offer| offer["seller"] == "Booking.com")
             .unwrap();
@@ -469,7 +1063,7 @@ mod tests {
                 "source": "Situs Resmi",
                 "total_rate": { "extracted_after_taxes_fees": 995_000 }
             }));
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         assert_eq!(result["official_price_conflict"], true);
         assert_eq!(
             entries(&result["offers"])
@@ -491,7 +1085,7 @@ mod tests {
                 "rates": [{ "total_rate": { "extracted_after_taxes_fees": 990_000 } }]
             }]
         }]);
-        let result = report(&snapshot).unwrap();
+        let result = report(&snapshot, true).unwrap();
         let partner = entries(&result["offers"])
             .filter(|offer| offer["seller"] == "Hotel Partner")
             .collect::<Vec<_>>();

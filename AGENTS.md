@@ -14,8 +14,8 @@
 ## Alur koordinasi antar-laptop
 
 
-- **Pembagian kerja:** Asus menjalankan Sales & Marketing serta Operations & Performance melalui dua profil Hermes terpisah. Lenovo mengembangkan AI Office Visual dua lantai untuk kedua ruang dengan backend Rust dan kontrak data bersama.
+- **Pembagian kerja:** Asus menjalankan AI Office. Lenovo menjalankan Hermes Agent. Keduanya mengerjakan Sales & Marketing, Operations & Performance, dan seluruh acuan proyek.
 - **Pull Request:** setiap laptop mencatat perubahan, hasil tes, dan batasan di PR pekerjaannya.
 - **GitHub Issue:** keputusan yang membutuhkan Glen atau pemilik proses dicatat sebagai Issue, misalnya izin memakai data nyata pada Tahap 4.
 - **Acuan bersama:** `main` adalah acuan bersama. File progres gabungan diringkas saat milestone tercapai.
-- **Saat mulai kerja:** baca `origin/main` serta PR dan Issue yang relevan. Lenovo memulai branch Visual dari SHA fondasi yang sudah lulus uji kedua profil Hermes di Asus dan tercatat di Issue #12.
+- **Saat mulai kerja:** baca `origin/main` serta PR dan Issue yang relevan.

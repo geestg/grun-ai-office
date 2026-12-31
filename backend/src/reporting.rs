@@ -46,9 +46,12 @@ impl Period {
 
 pub fn requested_by(agent: &str, request: &str) -> Option<Option<Period>> {
     let request = request.to_lowercase();
-    let starts_with_command = request.split_whitespace().next() == Some(COMMAND);
-    let reporting =
-        starts_with_command || request.contains("reporting desk") || request.contains(DESK);
+    let command = request.split_whitespace().next().filter(|word| word.starts_with('/'));
+    // "/handoff reporting-desk ..." dan "/tim ..." adalah pembagian tugas, bukan laporan perusahaan.
+    let reporting = match command {
+        Some(command) => command == COMMAND,
+        None => request.contains("reporting desk") || request.contains(DESK),
+    };
     (agent == DESK || (agent == "coordinator" && reporting)).then(|| Period::parse(&request))
 }
 
