@@ -49,6 +49,9 @@ impl SalesReport {
         if self.status != COMPLETE {
             gap("Pemuatan VHP", "Sumber belum menyatakan seluruh tanggal periode ini lengkap, jadi angkanya masih bisa berubah.");
         }
+        if self.direct {
+            gap("Penerimaan rekonsiliasi VHP", super::DIRECT_NOTE);
+        }
         if self.channels.is_none() {
             gap("Rincian kanal", if self.channels_failed { "Rincian kanal gagal dibaca dari Supabase." } else { "Total kanal belum cocok dengan angka harian pada pemuatan yang sama, jadi rinciannya ditahan." });
         }
@@ -115,6 +118,41 @@ impl SalesReport {
         });
         out.settle();
         Ok(out)
+    }
+
+    /// Room Production dari malam inap yang sudah ditarik. `None` bila belum ada satu pun.
+    pub(crate) fn room_production(&self) -> Option<Document> {
+        let (first, last) = (self.nights.first()?, self.nights.last()?);
+        let mut out = Document::new(Kind::RoomProduction, self.property, "tanggal inap", self.period_start, self.period_end);
+        out.synthetic = self.synthetic;
+        out.sources = vec![Source::Vhp];
+        let sum = |of: fn(&super::StayNight) -> u64| self.nights.iter().map(of).sum::<u64>();
+        let (rooms, free) = (sum(|night| night.rooms), sum(|night| night.complimentary));
+        for (label, value) in [("Room nights in-house", rooms), ("Complimentary", free)] {
+            out.kpis.push(Kpi { label: label.into(), unit: Unit::Count, value: json!(value) });
+        }
+        let asked = length(DateRange { start: self.period_start, end: self.period_end });
+        let absent = asked - self.nights.len() as u64;
+        if absent > 0 {
+            out.missing.push(Missing { title: "Malam tanpa data".into(), reason: format!("{absent} dari {asked} malam belum ditarik dari VHP.") });
+        }
+        out.missing.push(Missing { title: "Room revenue".into(), reason: "VHP mengirim lodging nett. Basis revenue untuk laporan ini menunggu keputusan definisi V11.".into() });
+        out.findings.push(format!("{} room nights in-house pada {} malam inap, {} di antaranya complimentary.",
+            text(rooms, Unit::Count), text(self.nights.len(), Unit::Count), text(free, Unit::Count)));
+        out.recommendations.push("Cocokkan satu malam dengan laporan Room Production di VHP sebelum dipakai untuk keputusan.".into());
+        out.sections.push(Section::new("Kamar in-house per malam", Table::new(
+            &[("Tanggal inap", Unit::Text), ("Kamar in-house", Unit::Count), ("Complimentary", Unit::Count)],
+            self.nights.iter().map(|night| vec![json!(night.date.to_string()), json!(night.rooms), json!(night.complimentary)]).collect(),
+        ).with_total(Some(vec![json!("Total"), json!(rooms), json!(free)]))).days("Kamar in-house per tanggal inap", 1).note(super::NIGHTS_NOTE));
+        out.origins.push(Origin {
+            name: super::DIRECT.into(),
+            agent: "Revenue & Yield".into(),
+            time: self.nights.iter().map(|night| night.checked_at).min().map(|at| format!("dibaca {}", at.format("%Y-%m-%d %H:%M WITA"))),
+            status: PARTIAL.into(),
+            scope: format!("Kamar in-house {} untuk malam {} sampai {}", self.property, first.date, last.date),
+        });
+        out.settle();
+        Some(out)
     }
 
     fn findings(&self, out: &mut Document, totals: &Metrics, kind: Kind) {

@@ -158,7 +158,7 @@ impl Client {
         }
         let expires_at = expiry(text("sessionExpiredAt"));
         if expires_at.is_none() {
-            eprintln!("VHP {}: waktu kedaluwarsa sesi tidak terbaca, jadi sesi ini tidak disimpan.", self.account.id());
+            eprint!("VHP {}: waktu kedaluwarsa sesi tidak terbaca, jadi sesi dipakai sampai server menolaknya. Bentuk responsnya:\n{}", self.account.id(), shape(&response));
         }
         Ok((text("sessionToken").to_owned(), expires_at))
     }
@@ -179,13 +179,43 @@ impl Client {
         let mut token = self.token(None)?;
         for renewed in [false, true] {
             let body = endpoint.body(&self.login.username, &token, start, end);
-            match self.retry(&endpoint.path(), &body, REPORT_SECONDS)?.and_then(|response| list(endpoint, response)) {
+            match self.retry(&endpoint.path(), &body, REPORT_SECONDS)?.and_then(|response| {
+                let form = shape(&response);
+                list(endpoint, response).inspect_err(|failure| if matches!(failure, Failure::Invalid(_)) {
+                    eprint!("Bentuk respons {}:\n{form}", endpoint.id());
+                })
+            }) {
                 Err(Failure::Session) if !renewed => token = self.token(Some(&token))?,
                 found => return found.map_err(|failure| anyhow::anyhow!("VHP {} {}: server {}.", self.account.id(), endpoint.id(), failure.explain())),
             }
         }
         unreachable!("putaran kedua selalu kembali")
     }
+}
+
+/// Bentuk teks tanpa isinya: huruf menjadi `a` dan angka menjadi `9`.
+pub(super) fn pattern(text: &str) -> String {
+    text.chars().take(40).map(|c| if c.is_numeric() { '9' } else if c.is_alphabetic() { 'a' } else { c }).collect()
+}
+
+/// Nama kolom, tipe, dan pola isi satu respons, sampai ke objek di dalamnya. Token hanya disebut panjangnya.
+fn shape(response: &Value) -> String {
+    let mut out = String::new();
+    for (name, value) in response.as_object().into_iter().flatten() {
+        let found = match value {
+            Value::String(text) if name.to_lowercase().contains("token") => format!("teks {} karakter", text.chars().count()),
+            Value::String(text) => {
+                format!("teks {} karakter, pola \"{}\"", text.chars().count(), pattern(text))
+            }
+            Value::Null => "null".into(),
+            Value::Bool(_) => "boolean".into(),
+            Value::Number(number) => format!("angka {} digit", number.to_string().len()),
+            Value::Array(list) => format!("daftar {} isi", list.len()),
+            Value::Object(fields) => format!("objek {} kolom\n  {}", fields.len(), shape(value).trim_end().replace('\n', "\n  ")),
+        };
+        out += &format!("  {name}: {found}\n");
+    }
+    out
 }
 
 /// Daftar baris dari respons laporan yang sesinya diterima.
@@ -286,6 +316,15 @@ mod tests {
         }
         assert_eq!(Failure::Network(28).wait(1, unit), Some(Duration::from_secs(4)));
         assert_eq!(Failure::Tls.wait(0, unit), None);
+    }
+
+    #[test]
+    fn the_login_shape_hides_every_value() {
+        let out = shape(&json!({"sessionToken": "Rahasia-77", "sessionExpiredAt": "31 Des 2026", "messageResult": "Halo Budi", "lain": 778899, "kosong": null}));
+        for part in ["sessionToken: teks 10 karakter\n", "pola \"99 aaa 9999\"", "pola \"aaaa aaaa\"", "lain: angka 6 digit", "kosong: null"] {
+            assert!(out.contains(part), "{part}\n{out}");
+        }
+        assert!(!["Rahasia", "Budi", "7788", "Des"].iter().any(|value| out.contains(value)), "{out}");
     }
 
     #[test]

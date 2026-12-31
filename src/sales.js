@@ -52,6 +52,7 @@ function summary(r) {
       ? el('dl', { className: 'totals' }, ...rows.flatMap(([label, value]) => [el('dt', { textContent: label }), el('dd', { textContent: value })]))
       : el('p', { textContent: r.status === 'gagal dibaca' ? 'Supabase gagal dibaca. Coba muat ulang.' : `Produksi: ${EMPTY}.` }),
     ...(r.coverage ? [note(r.coverage)] : []),
+    ...(r.direct ? [note('Dibaca langsung dari VHP untuk tanggal di luar cakupan Supabase. Sumber resmi tetap Supabase sampai rekonsiliasinya diterima.')] : []),
     ...(r.groups ? [table(['Grup', 'Room nights', 'Revenue booked'], r.groups.map((row) => [
       name(row.label),
       cell(number(row.room_nights), row.nights_share === null ? '—' : `${number(row.nights_share)}%`),
@@ -164,7 +165,7 @@ function channels(r) {
         cell(number(row.room_nights), `ADR ${rupiah(row.adr_idr)}`),
         cell(rupiah(row.revenue_idr), row.share === null ? '—' : `${number(row.share)}%`, row.last_year_idr !== null && `Tahun lalu ${rupiah(row.last_year_idr)}`)))),
       el('tfoot', {}, el('tr', {}, el('th', { scope: 'row', textContent: 'Total' }), el('td', { textContent: number(r.totals.room_nights) }), el('td', { textContent: rupiah(r.totals.revenue_idr) })))),
-    note('Total kanal cocok dengan view harian pada pemuatan yang sama.'),
+    note(r.direct ? 'Total kanal dihitung dari bacaan VHP yang sama.' : 'Total kanal cocok dengan view harian pada pemuatan yang sama.'),
   ];
 }
 
@@ -183,6 +184,13 @@ function dayByDay(r) {
     ...(target === null ? [] : [note(`Garis putus-putus: target ${number(target)} per hari.`)]),
     ...(r.day_average === null ? [] : [note(`Rata-rata ${number(r.day_average)} room nights per hari.`)]),
     ...(known.length < r.days.length ? [note(`Arsir: ${r.days.length - known.length} dari ${r.days.length} tanggal, ${EMPTY}.`)] : []),
+  ];
+}
+
+function roomNights(r) {
+  return [
+    table(['Tanggal inap', 'Kamar in-house', 'Complimentary'], r.nights.map((night) => [name(day(night.date)), cell(number(night.rooms)), cell(number(night.complimentary))])),
+    note('Dari daftar tamu in-house VHP, termasuk complimentary. Revenue per malam menunggu keputusan definisi V11.'),
   ];
 }
 
@@ -209,6 +217,7 @@ export function createSales({ onNeedCode, onAsk, onLatest }) {
       ...block('Price check Google Hotels', ...prices(r)),
       ...(r.by_channel ? block('Sales by Channels', ...byChannel(r)) : []),
       ...block('Day by day', ...dayByDay(r)),
+      ...(r.nights?.length ? block('Room Production', ...roomNights(r)) : []),
       ...r.gaps.flatMap((gap) => block(gap.block, el('p', { textContent: `Data belum tersedia. ${gap.needs}` }))),
     );
   }

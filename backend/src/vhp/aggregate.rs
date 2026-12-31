@@ -2,6 +2,7 @@
 //! kamar, atau data tamu yang keluar dari sini. Definisinya sama dengan contracts/sales-production-access.review.sql,
 //! supaya hasilnya dapat dibandingkan dengan Supabase.
 
+use super::Account;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,32 @@ impl Basis {
             Self::Stay => "tanggal inap",
         }
     }
+}
+
+/// Tipe kamar per properti di akun Collective. Respons VHP tidak menyebut properti, dan ketiga daftar ini tidak
+/// beririsan. Terbukti dari Supabase: jumlah harian per properti sama untuk 24–30 Desember 2026.
+const COLLECTIVE: [(&str, &[&str]); 3] = [
+    ("GRÜN Canggu", &["THA", "THB", "THC", "THCP", "THF", "THSP", "HFS", "HFSB", "TS", "TSS", "SNP", "CLV", "FVC"]),
+    ("GRÜN Ubud", &["THE", "SE", "SSE"]),
+    ("Villa Canggu", &["VBK", "VBTR"]),
+];
+
+fn property(account: Account, room_type: &str) -> Option<&'static str> {
+    if account == Account::Uluwatu {
+        return Some("GRÜN Uluwatu");
+    }
+    let find = |code: &str| COLLECTIVE.iter().find(|(_, codes)| codes.contains(&code)).map(|(name, _)| *name);
+    // inhouseGuestList menambahkan satu huruf jenis tempat tidur, misalnya THAD untuk THA.
+    find(room_type).or_else(|| find(room_type.get(..room_type.len().checked_sub(1)?)?))
+}
+
+/// Baris per properti. `None` bila ada tipe kamar yang belum dipetakan: properti tidak pernah ditebak.
+pub(super) fn split(account: Account, rows: &[Value]) -> Option<BTreeMap<&'static str, Vec<Value>>> {
+    let mut found = BTreeMap::<_, Vec<_>>::new();
+    for row in rows {
+        found.entry(property(account, &label(row, "room-type", ""))?).or_default().push(row.clone());
+    }
+    Some(found)
 }
 
 /// Booking, room nights, revenue.
@@ -301,12 +328,19 @@ pub(super) fn in_house(rows: &[Value], start: NaiveDate, end: NaiveDate) -> Resu
     }).collect())
 }
 
-/// Kamar yang tercatat OOO atau off-market pada tiap tanggal, tanggal akhir ikut dihitung.
+/// Kamar yang tercatat OOO atau off-market pada tiap tanggal, tanggal akhir ikut dihitung. Laporan ini juga memuat
+/// baris `HISTORY`, catatan yang sudah dilepas dengan rencana tanggal akhir lamanya. Hanya baris `ACTIVE` yang dihitung,
+/// jadi hasilnya hanya sah untuk malam ini dan sesudahnya.
 pub(super) fn out_of_order(rows: &[Value], start: NaiveDate, end: NaiveDate) -> Result<BTreeMap<NaiveDate, Figures>> {
     let mut periods = Vec::new();
     for row in rows {
         let room = label(row, "roomno", "");
         ensure!(!room.is_empty(), "Baris OOO tanpa nomor kamar tidak dapat dihitung.");
+        match label(row, "rec-type", "").as_str() {
+            "ACTIVE" => {}
+            "HISTORY" => continue,
+            _ => bail!("Baris OOO dengan rec-type yang belum dikenal tidak dapat dihitung."),
+        }
         periods.push((room, whole(row, "ind", Some(0))?, date(row, "from-date")?, date(row, "to-date")?));
     }
     Ok(start.iter_days().take_while(|date| *date <= end).map(|date| {
@@ -394,11 +428,28 @@ mod tests {
 
     #[test]
     fn a_room_out_of_order_twice_counts_once() {
-        let period = |room: &str, ind: i64, from: &str, to: &str| json!({"roomno": room, "ind": ind, "from-date": from, "to-date": to, "reason": "x"});
-        let rows = [period("101", 1, "2026-12-20", "2026-12-24"), period("101", 2, "2026-12-24", "2026-12-25"), period("102", 1, "2026-12-01", "2026-12-02")];
+        let period = |room: &str, ind: i64, from: &str, to: &str| json!({"rec-type": "ACTIVE", "roomno": room, "ind": ind, "from-date": from, "to-date": to, "reason": "x"});
+        let mut released = period("103", 0, "2026-12-01", "2027-12-31");
+        released["rec-type"] = json!("HISTORY");
+        let rows = [released.clone(), period("101", 1, "2026-12-20", "2026-12-24"), period("101", 2, "2026-12-24", "2026-12-25"), period("102", 1, "2026-12-01", "2026-12-02")];
         let days = out_of_order(&rows, d("2026-12-24"), d("2026-12-26")).unwrap();
         assert_eq!(days[&d("2026-12-24")], Figures::OutOfOrder { rooms: 1, by_type: BTreeMap::from([("1".into(), 1), ("2".into(), 1)]) });
         assert!(days[&d("2026-12-26")].is_zero());
+        released["rec-type"] = json!("LAIN");
+        assert!(out_of_order(&[released], d("2026-12-24"), d("2026-12-24")).is_err());
+    }
+
+    #[test]
+    fn collective_rows_are_split_by_known_room_types_only() {
+        let row = |kind: &str| json!({"room-type": kind});
+        let found = split(Account::Collective, &[row("THA"), row("THAD"), row("THCP"), row("SSED"), row("VBK")]).unwrap();
+        assert_eq!(found.iter().map(|(name, rows)| (*name, rows.len())).collect::<Vec<_>>(), [("GRÜN Canggu", 3), ("GRÜN Ubud", 1), ("Villa Canggu", 1)]);
+        for unknown in ["BARU", "", "É"] {
+            assert!(split(Account::Collective, &[row("THA"), row(unknown)]).is_none(), "{unknown}");
+        }
+        assert_eq!(split(Account::Uluwatu, &[row("BARU")]).unwrap()["GRÜN Uluwatu"].len(), 1);
+        let codes: Vec<_> = COLLECTIVE.iter().flat_map(|(_, codes)| *codes).collect();
+        assert_eq!(codes.iter().collect::<BTreeSet<_>>().len(), codes.len(), "satu tipe hanya di satu properti");
     }
 
     #[test]

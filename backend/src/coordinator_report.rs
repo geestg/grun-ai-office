@@ -189,6 +189,8 @@ impl ReportQuestion {
                             && !source.is_some_and(SalesSource::has_period_fixture)
                         {
                             self.pilot(&mut answer, source, now);
+                        } else if let Some(text) = sales_blocks::from_direct(source, selection.property, range, now) {
+                            answer = text;
                         } else {
                             supabase_sales::answer_period(
                                 &mut answer,

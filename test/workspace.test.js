@@ -153,6 +153,9 @@ test('Angka Morning Board hanya bergerak untuk temuan dengan cakupan yang sama',
   assert.deepEqual(leads(board('31'), board('34')), [['penjualan', '31']]);
   assert.deepEqual([leads(null, board('34')), leads(board('31'), board('31')), leads(board('31'), { ...board('34'), synthetic: true })], [[], [], []]);
   for (const scope of [{ property: 'GRÜN Canggu' }, { period_end: '2026-12-23' }, { basis: 'tanggal inap' }, { lead: { value: '34', unit: 'booking' } }, { lead: null }]) assert.deepEqual(leads(board('31'), board('34', scope)), [], JSON.stringify(scope));
+  // Pick Up dari VHP langsung ikut bergerak, dan munculnya pertama kali bukan perubahan.
+  const beside = (value) => ({ ...board('31'), direct: { ...board(value).items[0], topic: 'langsung' } });
+  assert.deepEqual([leads(beside('4'), beside('7')), leads(board('31'), beside('7')), leads(beside('4'), board('31'))], [[['langsung', '4']], [], []]);
 });
 
 test('Koneksi yang diam tanpa pernah ditutup berakhir sebagai galat, dan tanda hidup menjaganya', async (t) => {

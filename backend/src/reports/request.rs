@@ -215,7 +215,7 @@ impl Request {
             (Some(one), None) => Some(one),
             _ => None,
         };
-        if let Some(property) = property.filter(|_| sales(kind) || kind == Kind::Prices) {
+        if let Some(property) = property.filter(|_| sales(kind) || matches!(kind, Kind::Prices | Kind::RoomProduction)) {
             out += &format!(" {}", property.label());
         }
         // Periode hanya diteruskan ke laporan dengan dasar tanggal yang sama. Yang tidak jelas ditanyakan.
@@ -248,13 +248,15 @@ impl Request {
         let sales = matches!(kind, Kind::SalesProduction | Kind::PickUp | Kind::Channels);
         if self.several && kind != Kind::Prices {
             asks.push("Satu laporan memuat satu properti. Uluwatu, Canggu, atau Ubud?".into());
-        } else if sales && self.property.is_none() {
+        } else if (sales || kind == Kind::RoomProduction) && self.property.is_none() {
             asks.push("Untuk properti mana: Uluwatu, Canggu, atau Ubud?".into());
         }
         const EXAMPLE: &str = "Contohnya kemarin, 7 hari, bulan lalu, atau 1 sampai 7 Desember 2026.";
         let default = match kind {
             Kind::Linkedin => Some(crate::sources::linkedin_week(now.to_utc())),
             Kind::SalesProduction | Kind::PickUp | Kind::Channels | Kind::Prices => None,
+            // Malam terakhir yang sudah lewat.
+            Kind::RoomProduction => Some(DateRange::day(today - Days::new(1))),
             _ => Some(DateRange::day(today)),
         };
         let range = match self.range {

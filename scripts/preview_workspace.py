@@ -24,7 +24,8 @@ shared = preview.environment
 
 
 def environment():
-    return {**shared(), "GRUN_BRIEFING_OFFICIAL_DIR": str(OFFICIAL)}
+    # Agregat VHP yang sudah ditarik scripts/vhp.py. Server hanya membacanya; kredensial VHP tidak diberikan.
+    return {**shared(), "GRUN_BRIEFING_OFFICIAL_DIR": str(OFFICIAL), "GRUN_VHP_DATA_DIR": str(preview.SERVICE / "vhp")}
 
 
 if __name__ == "__main__":

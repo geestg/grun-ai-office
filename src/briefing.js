@@ -77,10 +77,12 @@ function createBubble({ onOpen }) {
 
 // Angka utama yang boleh bergerak ke nilai barunya: temuan, properti, periode, dasar tanggal, dan satuannya sama.
 const SCOPE = ['property', 'basis', 'period_start', 'period_end'];
+// Pick Up dari simpanan VHP langsung tampil di papan yang sama, tetapi bukan isi briefing resminya.
+const entries = (briefing) => [...briefing.items, briefing.direct].filter(Boolean);
 export function leads(before, after) {
   if (!before || before.synthetic !== after.synthetic) return [];
-  return after.items.flatMap((entry) => {
-    const old = before.items.find((item) => item.topic === entry.topic);
+  return entries(after).flatMap((entry) => {
+    const old = entries(before).find((item) => item.topic === entry.topic);
     const same = old?.lead && entry.lead && old.lead.unit === entry.lead.unit && SCOPE.every((key) => old[key] === entry[key]);
     return same && old.lead.value !== entry.lead.value ? [[entry.topic, old.lead.value]] : [];
   });
@@ -131,7 +133,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
 
   function topicView(topic) {
     return { key: `papan:${topic}`, name: 'Temuan', draw() {
-      const entry = last.items.find((found) => found.topic === topic);
+      const entry = entries(last).find((found) => found.topic === topic);
       if (!entry) return { title: 'Morning Board', content: [el('p', { textContent: 'Temuan ini tidak ada lagi di briefing terbaru.' })] };
       const time = entry.source_time ? `${entry.time_label} ${entry.source_time}` : 'waktu sumber belum tersedia';
       const range = entry.period_start === entry.period_end
@@ -157,7 +159,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
     } };
   }
   const wholeView = { key: 'papan', name: 'Morning Board', draw() {
-    const rows = last.items.map((entry) => {
+    const rows = entries(last).map((entry) => {
       const row = el('button', { type: 'button', className: 'row' }, el('span', { className: 'row-text' }, el('span', { className: 'row-title', textContent: entry.title }), el('span', { className: 'finding', textContent: entry.headline, title: entry.headline })));
       row.insertAdjacentHTML('beforeend', icon('arrow-right'));
       row.dataset.focus = entry.topic;
@@ -194,7 +196,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
     all.setAttribute('aria-haspopup', 'dialog');
     all.addEventListener('click', () => reader.open(wholeView, { from: () => board.querySelector('.board-foot') }));
     board.dataset.id = briefing.id;
-    const top = ranked(briefing.items);
+    const top = [...ranked(briefing.items), briefing.direct].filter(Boolean);
     board.replaceChildren(
       ...(dated ? [el('p', { className: 'board-date' }, el('time', { dateTime: briefing.date, textContent: dateLabel(briefing.date) }), ...(briefing.synthetic ? [' · data contoh'] : []))] : []),
       ...(alert ? [el('p', { className: 'stale', textContent: alert })] : []),

@@ -1,7 +1,7 @@
 //! Konektor baca-saja ke VHP REST API V1.0.1. Dua akun, Uluwatu dan Collective, masing-masing dengan server,
 //! kredensial, dan sesi sendiri. Respons memuat data tamu, jadi hanya kolom yang dibutuhkan metrik yang dibaca,
-//! dan hanya agregatnya yang disimpan. Belum ada agen atau briefing yang memakai hasilnya: itu menunggu
-//! rekonsiliasi. Lihat contracts/vhp-api.md.
+//! dan hanya agregatnya yang disimpan. Agen dan halaman hanya membaca simpanan itu (modul `live`), untuk tanggal dan
+//! properti di luar cakupan Supabase. Lihat contracts/vhp-api.md.
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
@@ -15,12 +15,16 @@ use std::{
 
 mod aggregate;
 mod client;
+mod live;
 mod probe;
 mod pull;
 mod reconcile;
 mod session;
 
 use client::Client;
+pub(crate) use live::Direct;
+#[cfg(test)]
+pub(crate) use live::tests as samples;
 
 /// Data yang ditarik dan catatan pemakaiannya. Kredensial dan sesi ada di direktori `GRUN_VHP_ENV_FILE`.
 const DATA_DIR: &str = "GRUN_VHP_DATA_DIR";
@@ -87,7 +91,8 @@ impl Endpoint {
         match self {
             Self::Reservations => ["resDetail", "res-detail"],
             Self::Inhouse => ["inhouseList", "inhouse-list"],
-            Self::OutOfOrder => ["oooList", "output-list"],
+            // Dokumen menulis `oooList`; kedua server mengirim `outputList`.
+            Self::OutOfOrder => ["outputList", "output-list"],
             Self::Journal => ["foJournal", "fo-journal"],
         }
     }
@@ -243,11 +248,12 @@ fn status(settings: &Settings, now: DateTime<FixedOffset>) -> Result<String> {
     Ok(out)
 }
 
-/// Waktu kedaluwarsa dari respons, `dd-mm-yyyy hh:mm:ss`. Zona waktunya tidak ditulis di dokumen, jadi dibaca sebagai
-/// UTC+9, zona paling timur di Indonesia: sesi diperbarui paling banyak beberapa jam lebih awal, tidak pernah terlambat.
+/// Waktu kedaluwarsa dari respons. Dokumen menulis `dd-mm-yyyy hh:mm:ss`, server mengirim `dd-mm-yyyyThh:mm:ssZ`.
+/// Belum terbukti apakah `Z` berarti UTC atau waktu Indonesia yang diberi akhiran, jadi dibaca sebagai UTC, batas yang
+/// paling akhir. Sesi yang masih berlaku tidak dibuang, dan yang habis lebih awal diketahui dari penolakan server.
 fn expiry(text: &str) -> Option<DateTime<Utc>> {
-    let local = chrono::NaiveDateTime::parse_from_str(text.trim(), "%d-%m-%Y %H:%M:%S").ok()?;
-    Some(local.and_local_timezone(FixedOffset::east_opt(9 * 3600)?).single()?.to_utc())
+    let text = text.trim().trim_end_matches('Z').replacen('T', " ", 1);
+    Some(chrono::NaiveDateTime::parse_from_str(&text, "%d-%m-%Y %H:%M:%S").ok()?.and_utc())
 }
 
 #[cfg(test)]
@@ -302,8 +308,10 @@ mod tests {
     }
 
     #[test]
-    fn the_documented_expiry_is_read_early_rather_than_late() {
-        assert_eq!(expiry("31-12-2026 10:00:00").unwrap().to_rfc3339(), "2026-12-31T01:00:00+00:00");
+    fn the_expiry_is_the_latest_possible_reading() {
+        for text in ["31-12-2026 10:00:00", "31-12-2026T10:00:00Z"] {
+            assert_eq!(expiry(text).unwrap().to_rfc3339(), "2026-12-31T10:00:00+00:00");
+        }
         for bad in ["2026-12-31 10:00:00", "", "31-13-2026 10:00:00"] {
             assert!(expiry(bad).is_none(), "{bad}");
         }

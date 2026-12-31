@@ -12,7 +12,7 @@ import { binary, wita } from './support/office.js';
 
 const PASSWORD = 'pa$$ "kata" #sandi';
 const GUEST = 'Tamu Rahasia';
-const LISTS = { rsvList: ['resDetail', 'res-detail'], inhouseGuestList: ['inhouseList', 'inhouse-list'], historyOOO: ['oooList', 'output-list'], foJournal: ['foJournal', 'fo-journal'] };
+const LISTS = { rsvList: ['resDetail', 'res-detail'], inhouseGuestList: ['inhouseList', 'inhouse-list'], historyOOO: ['outputList', 'output-list'], foJournal: ['foJournal', 'fo-journal'] };
 
 const reservation = (number, extra = {}) => ({ 'reservation-number': number, 'reservation-line-nr': 1, 'guest-name': GUEST, 'email-address': 'tamu@example.com',
   'creation-date': wita(-1), 'modified-date': '', 'arrival-date': wita(3), 'departure-date': wita(5), nights: 2, 'room-qty': 1, 'reservation-status': 1,
@@ -36,8 +36,9 @@ async function setup(t) {
       if (state.reject || request.password !== PASSWORD) { send({ sessionToken: '', sessionExpiredAt: '', messageResult: `Salah untuk ${request.username} ${request.password}` }); return; }
       const token = `token-rahasia-${state.logins}`;
       state.valid.add(token);
-      const [year, month, day, clock] = new Date(Date.now() + (state.life + 9) * 3600e3).toISOString().slice(0, 19).split(/[-T]/);
-      send({ sessionToken: token, sessionExpiredAt: `${day}-${month}-${year} ${clock}`, messageResult: '' });
+      // Bentuk dari server VHP yang sebenarnya: tanggal di depan, dengan T dan Z.
+      const [year, month, day, clock] = new Date(Date.now() + (state.life ?? 0) * 3600e3).toISOString().slice(0, 19).split(/[-T]/);
+      send({ sessionToken: token, sessionExpiredAt: state.life === null ? 'Besok 2027' : `${day}-${month}-${year}T${clock}Z`, messageResult: '' });
       return;
     }
     const name = path.split('/').at(-1);
@@ -77,7 +78,7 @@ async function setup(t) {
 
 test('sesi dipakai ulang antarproses, diperbarui saat ditolak, dan terpisah per akun', async (t) => {
   const { state, file, config, account, run } = await setup(t);
-  assert.match((await run('--vhp-check', 'uluwatu')).out, /autentikasi berhasil. Sesi berlaku sampai/);
+  assert.match((await run('--vhp-check', 'uluwatu')).out, /autentikasi berhasil. Sesi dari login .+ paling lambat/);
   await run('--vhp-check', 'uluwatu');
   assert.equal(state.logins, 1);
   assert.equal((await stat(join(config, 'vhp-session-uluwatu.json'))).mode & 0o777, 0o600);
@@ -90,12 +91,19 @@ test('sesi dipakai ulang antarproses, diperbarui saat ditolak, dan terpisah per 
   assert.equal(state.logins, 3, 'akun lain punya sesinya sendiri');
   await run('--vhp-check', 'uluwatu');
   assert.equal(state.logins, 3);
-  // Sesi yang hampir habis tidak dipakai lagi.
-  state.life = 0.05;
+  // Sesi yang waktunya sudah lewat menurut VHP tidak dicoba lagi.
+  state.life = -1;
   state.valid.clear();
   await run('--vhp-probe', 'uluwatu', 'rsvList', wita(-1));
   await run('--vhp-check', 'uluwatu');
   assert.equal(state.logins, 5);
+  // Tanpa waktu yang terbaca, sesi tetap disimpan dan dipakai sampai server menolaknya. Bentuk responsnya tampil tanpa isinya.
+  state.life = null;
+  await writeFile(file, account('ULUWATU'), { mode: 0o600 });
+  assert.match((await run('--vhp-check', 'uluwatu')).out, /pola "aaaaa 9999"[^]*sessionToken: teks \d+ karakter[^]*dipakai sampai server menolaknya/);
+  await run('--vhp-check', 'uluwatu');
+  await run('--vhp-probe', 'uluwatu', 'rsvList', wita(-1));
+  assert.equal(state.logins, 6);
 });
 
 test('login yang ditolak tidak diulang dan alasannya tidak membawa kredensial', async (t) => {
@@ -201,11 +209,13 @@ test('penjadwal hanya menarik yang lolos pilot, melanjutkan setelah terputus, da
   assert.deepEqual([state.logins, state.reports.length], [0, 0]);
   const guest = { 'inhouse-date': wita(-1), 'room-number': '101', 'room-type': 'DLX', lodging: '1,500,000.00', compliment: '0', 'last-name': GUEST };
   state.rows.inhouseGuestList = [guest];
-  state.rows.historyOOO = [{ roomno: '102', ind: 1, 'from-date': wita(-1), 'to-date': wita(1), reason: 'AC' }];
+  state.rows.historyOOO = [{ 'rec-type': 'ACTIVE', roomno: '102', ind: 1, 'from-date': wita(-1), 'to-date': wita(1), reason: 'AC' },
+    { 'rec-type': 'HISTORY', roomno: '103', ind: 0, 'from-date': wita(-9), 'to-date': wita(9), reason: 'AC' }];
   await run('--vhp-probe', 'uluwatu', 'rsvList', wita(-1));
   await run('--vhp-probe', 'uluwatu', 'inhouseGuestList', wita(-1));
-  await run('--vhp-probe', 'uluwatu', 'historyOOO', wita(-1));
-  assert.deepEqual([(await day(wita(-1), 'inhouseGuestList')).figures.lodging, (await day(wita(-1), 'historyOOO')).figures.rooms], [1500000, 1]);
+  assert.match((await run('--vhp-probe', 'uluwatu', 'historyOOO', wita(-1))).out, /malam yang sudah lewat tidak dapat dihitung/);
+  await run('--vhp-probe', 'uluwatu', 'historyOOO', wita(0));
+  assert.deepEqual([(await day(wita(-1), 'inhouseGuestList')).figures.lodging, (await day(wita(0), 'historyOOO')).figures.rooms], [1500000, 1]);
 
   // Server menggantung di tengah penarikan, lalu prosesnya mati paksa.
   state.reports.length = 0;
@@ -222,7 +232,7 @@ test('penjadwal hanya menarik yang lolos pilot, melanjutkan setelah terputus, da
   state.reports.length = 0;
   state.fail = [{ code: 404 }];
   assert.notEqual((await run('--vhp-sync')).code, 0);
-  assert.deepEqual(state.reports.map(({ path }) => path.split('/').at(-1)), ['rsvList', 'historyOOO'], 'in-house kemarin baru saja diperiksa');
+  assert.deepEqual(state.reports.map(({ path }) => path.split('/').at(-1)), ['rsvList'], 'in-house kemarin dan OOO hari ini baru saja diperiksa');
   assert.equal(typeof (await day(wita(-1))).failed_at, 'string');
   state.reports.length = 0;
   assert.equal((await run('--vhp-sync')).code, 0);

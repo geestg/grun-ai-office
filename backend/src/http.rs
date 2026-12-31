@@ -6,6 +6,7 @@ use crate::{
     roster::{self, Agent},
     runtime::{ApiError, ApiResult, Runtime, emit},
     store::{Message, Phase, Task},
+    supabase_sales::SalesSource,
 };
 use axum::{
     Json, Router,
@@ -365,11 +366,18 @@ async fn produce_briefing(
     let briefings = state.runtime.briefings.clone();
     if briefings.follows() {
         // Membuka atau memperbarui halaman hanya menyamakan salinan dengan briefing resmi.
-        let result = tokio::task::spawn_blocking(move || briefings.followed(Utc::now())).await;
+        let sales = state.config.sales_source.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let direct = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_item(direct, Utc::now().fixed_offset()));
+            Ok(briefings.followed(Utc::now())?.map(|(stored, official)| (stored, official, direct)))
+        }).await;
         return match result {
-            Ok(Ok(Some((stored, official)))) => stored_response(Ok(Ok(stored)), |stored| {
+            Ok(Ok(Some((stored, official, direct)))) => stored_response(Ok(Ok(stored)), |stored| {
                 let mut public = stored.public();
                 public["official"] = official;
+                if let Some(direct) = &direct {
+                    public["direct"] = json!(direct);
+                }
                 Json(public).into_response()
             }),
             Ok(Ok(None)) => error(StatusCode::NOT_FOUND, "Belum ada briefing resmi yang tersimpan."),
@@ -454,8 +462,10 @@ async fn stored<T: Send + 'static>(
 }
 
 async fn notifications(State(state): State<App>, headers: HeaderMap) -> Response {
-    let read = |runtime: Arc<Runtime>| {
+    let sales = state.config.sales_source.clone();
+    let read = move |runtime: Arc<Runtime>| {
         let mut found = crate::briefing::notices(&runtime.briefings.recent()?);
+        found.extend(sales.as_deref().and_then(SalesSource::direct).map(crate::vhp::Direct::notices).unwrap_or_default());
         found.extend(runtime.reports.list()?.iter().take(30).map(crate::reports::Document::notice));
         found.sort_by_key(|notice| std::cmp::Reverse(notice.at));
         found.truncate(60);

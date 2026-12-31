@@ -19,7 +19,7 @@ const KINDS_SHOWN = 5;
 const FINDINGS = 3;
 const WARM_MS = 900; // sesudah kedatangannya selesai
 const KEY_SEEN = 'grun-ai-office.results.v1';
-export const TOPIC_AGENT = { penjualan: 'revenue-yield', inap: 'revenue-yield', b2b: 'revenue-yield', yielding: 'rate-parity', sosial: 'social-media', tamu: 'reporting-desk' };
+export const TOPIC_AGENT = { penjualan: 'revenue-yield', inap: 'revenue-yield', b2b: 'revenue-yield', yielding: 'rate-parity', sosial: 'social-media', tamu: 'reporting-desk', langsung: 'revenue-yield' };
 const TICKING = ['Booking', 'Room nights', 'Revenue booked', 'ADR'];
 const TASKS = { TASK_STATE_COMPLETED: 'selesai', TASK_STATE_FAILED: 'belum berhasil', TASK_STATE_CANCELED: 'dibatalkan', TASK_STATE_INPUT_REQUIRED: 'menunggu keterangan', TASK_STATE_WORKING: 'sedang dikerjakan', TASK_STATE_SUBMITTED: 'masuk antrean' };
 const $ = (id) => document.getElementById(id);

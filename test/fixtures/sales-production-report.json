@@ -136,6 +136,8 @@
   ],
   "channels_failed": false,
   "snapshot_version": 1,
+  "direct": false,
+  "nights": [],
   "groups": [
     {
       "label": "Direct",

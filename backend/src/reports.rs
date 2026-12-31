@@ -89,7 +89,6 @@ impl Kind {
     fn missing(self) -> Option<&'static str> {
         Some(match self {
             Self::OnTheBooks => sales_blocks::ON_THE_BOOKS.needs,
-            Self::RoomProduction => sales_blocks::ROOM_PRODUCTION.needs,
             Self::Hours => sales_blocks::HOURS.needs,
             Self::GuestHappiness => crate::hermes::OPERATIONS_UNAVAILABLE,
             Self::Audience => "Agregat percakapan WhatsApp dan sesi situs sudah ada di database, tetapi role pembaca aplikasi belum diberi akses.",
@@ -561,6 +560,14 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
             match report.document(order.kind) {
                 Ok(draft) => draft,
                 Err(reason) => return gone(reason),
+            }
+        }
+        Kind::RoomProduction => {
+            let property = order.property.context("Properti laporan belum dipilih.")?;
+            let report = sales_blocks::read(sources.sales.as_deref(), property, order.range, now, Blocks::ROOMS);
+            match report.room_production() {
+                Some(draft) => draft,
+                None => return gone(sales_blocks::ROOM_PRODUCTION.needs.into()),
             }
         }
         Kind::Prices => {

@@ -23,7 +23,7 @@ pub(super) fn agent(topic: Topic) -> &'static str {
         Topic::Yielding => "rate-parity",
         Topic::Sosial => "social-media",
         Topic::Tamu => "reporting-desk",
-        Topic::Penjualan | Topic::Inap | Topic::B2b => "revenue-yield",
+        Topic::Penjualan | Topic::Inap | Topic::B2b | Topic::Langsung => "revenue-yield",
     }
 }
 

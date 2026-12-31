@@ -1,10 +1,11 @@
-//! Sesi per akun, dipakai ulang antarproses sampai waktu kedaluwarsa dari VHP. Disimpan di direktori konfigurasi
-//! privat dengan mode 0600, terpisah dari data yang ditarik.
+//! Sesi per akun, dipakai ulang antarproses sampai waktu kedaluwarsa dari VHP. Bila VHP tidak menyebut waktunya, sesi
+//! dipakai sampai server menolaknya: masa berlakunya tidak ditebak, dan tidak ada login ulang yang tidak perlu.
+//! Disimpan di direktori konfigurasi privat dengan mode 0600, terpisah dari data yang ditarik.
 
 use super::{Account, Login};
 use crate::snapshots::write_json;
 use anyhow::{Context, Result};
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,15 +14,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Sesi diganti sedikit sebelum habis, supaya tidak putus di tengah penarikan.
-const EARLY_MINUTES: i64 = 5;
-
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Session {
     /// Server dan username pemilik sesi, sebagai sidik. Sesi milik akun lain tidak pernah dipakai.
     owner: u64,
     pub(super) token: String,
-    pub(super) expires_at: DateTime<Utc>,
+    pub(super) signed_in_at: DateTime<Utc>,
+    /// Batas paling akhir. `None` bila VHP tidak mengirim waktu yang terbaca.
+    pub(super) expires_at: Option<DateTime<Utc>>,
 }
 
 fn owner(login: &Login) -> u64 {
@@ -63,7 +63,8 @@ impl Sessions {
 
     fn stored(&self, login: &Login, now: DateTime<Utc>) -> Option<Session> {
         let session: Session = serde_json::from_slice(&fs::read(self.folder.join(name(self.account))).ok()?).ok()?;
-        (session.owner == owner(login) && now + TimeDelta::minutes(EARLY_MINUTES) < session.expires_at).then_some(session)
+        let expired = session.expires_at.is_some_and(|end| end <= now);
+        (session.owner == owner(login) && !expired).then_some(session)
     }
 
     /// Token yang masih berlaku. `rejected` adalah token yang baru saja ditolak server, jadi tidak dipakai lagi.
@@ -80,21 +81,17 @@ impl Sessions {
             return Ok(session.token);
         }
         let (token, expires_at) = sign_in()?;
-        // Tanpa waktu kedaluwarsa yang terbaca, sesi hanya dipakai proses ini. Masa berlakunya tidak ditebak.
-        match expires_at {
-            Some(expires_at) => write_json(&self.folder, &name(self.account), &Session { owner: owner(login), token: token.clone(), expires_at })?,
-            None => {
-                let _ = fs::remove_file(self.folder.join(name(self.account)));
-            }
-        }
+        write_json(&self.folder, &name(self.account), &Session { owner: owner(login), token: token.clone(), signed_in_at: now, expires_at })?;
         Ok(token)
     }
 }
 
 /// Keadaan sesi untuk status, tanpa tokennya.
 pub(super) fn describe(folder: &Path, account: Account, login: &Login, now: DateTime<Utc>) -> String {
+    let wita = |time: DateTime<Utc>| time.with_timezone(&crate::sales_production::WITA).format("%d-%m-%Y %H:%M WITA");
     match Sessions::new(folder.into(), account).stored(login, now) {
-        Some(session) => format!("berlaku sampai {}", session.expires_at.with_timezone(&crate::sales_production::WITA).format("%d-%m-%Y %H:%M WITA")),
+        Some(session @ Session { expires_at: Some(end), .. }) => format!("dari login {}, dipakai sampai server menolaknya, paling lambat {}", wita(session.signed_in_at), wita(end)),
+        Some(session) => format!("dari login {}, dipakai sampai server menolaknya", wita(session.signed_in_at)),
         None => "belum ada atau sudah habis".into(),
     }
 }
@@ -102,6 +99,7 @@ pub(super) fn describe(folder: &Path, account: Account, login: &Login, now: Date
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeDelta;
 
     fn login(username: &str) -> Login {
         Login { base: "https://a.vhp-node1.com/X/rest/vhp".parse().unwrap(), username: username.into(), password: "p".into() }
@@ -118,15 +116,17 @@ mod tests {
         };
         assert_eq!(take(&uluwatu, "a", None, now, "satu"), "satu");
         assert_eq!(take(&uluwatu, "a", None, now + hour / 2, "dua"), "satu", "dipakai ulang");
-        assert_eq!(take(&uluwatu, "a", None, now + TimeDelta::minutes(56), "dua"), "dua", "diganti sebelum habis");
+        assert_eq!(take(&uluwatu, "a", None, now + hour, "dua"), "dua", "sudah habis");
         assert_eq!(take(&uluwatu, "a", Some("dua"), now + hour, "tiga"), "tiga", "ditolak server");
         assert_eq!(take(&uluwatu, "b", None, now + hour, "empat"), "empat", "username lain");
         assert_eq!(take(&Sessions::new(folder.path().into(), Account::Collective), "b", None, now + hour, "lima"), "lima");
         assert_eq!(take(&uluwatu, "b", None, now + hour, "x"), "empat");
-        // Kedaluwarsa yang tidak terbaca: dipakai sekali, tidak disimpan.
+        // Kedaluwarsa yang tidak terbaca: dipakai sampai server menolaknya, bukan sampai batas yang ditebak.
         assert_eq!(uluwatu.token(&login("b"), Some("empat"), now + hour, || Ok(("enam".into(), None))).unwrap(), "enam");
-        assert!(!folder.path().join("vhp-session-uluwatu.json").exists());
-        assert!(uluwatu.token(&login("b"), None, now, || anyhow::bail!("ditolak")).is_err());
+        assert_eq!(take(&uluwatu, "b", None, now + hour * 100, "x"), "enam");
+        assert!(describe(folder.path(), Account::Uluwatu, &login("b"), now).contains("dipakai sampai server menolaknya"));
+        assert_eq!(take(&uluwatu, "b", Some("enam"), now + hour * 100, "tujuh"), "tujuh");
+        assert!(uluwatu.token(&login("b"), Some("tujuh"), now, || anyhow::bail!("ditolak")).is_err());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

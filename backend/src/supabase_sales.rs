@@ -1,4 +1,4 @@
-use crate::sales_production::{WITA, adr};
+use crate::{sales_production::{WITA, adr}, vhp::Direct};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, FixedOffset, NaiveDate};
@@ -32,6 +32,8 @@ pub(crate) struct SalesSource {
     endpoint: Url,
     v3_endpoint: Option<Url>,
     credentials: Option<Credentials>,
+    /// Simpanan VHP langsung, untuk tanggal dan properti di luar cakupan view.
+    direct: Option<Direct>,
 }
 
 enum Credentials {
@@ -144,6 +146,9 @@ impl SalesSource {
                 .context("View v3 memerlukan profil Supabase RO.")?;
             source.configure_v3(&view)?;
         }
+        if let Some(source) = source.as_mut() {
+            source.direct = Direct::from_env()?;
+        }
         Ok(source)
     }
 
@@ -245,7 +250,18 @@ impl SalesSource {
             endpoint,
             v3_endpoint: None,
             credentials,
+            direct: None,
         })
+    }
+
+    /// Sumber tanpa server, untuk memeriksa simpanan VHP langsung.
+    #[cfg(test)]
+    pub(crate) fn only_direct(direct: Direct) -> Self {
+        Self { direct: Some(direct), ..Self::new("http://127.0.0.1:9", PILOT_VIEW, None).unwrap() }
+    }
+
+    pub(crate) fn direct(&self) -> Option<&Direct> {
+        self.direct.as_ref()
     }
 
     pub(crate) fn refresh_session(&self) -> Result<()> {

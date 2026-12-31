@@ -31,10 +31,12 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+mod direct;
 mod document;
 mod notice;
 mod official;
 mod results;
+pub(crate) use direct::direct_item;
 pub(crate) use notice::{Notice, notices};
 pub(crate) use results::{outcomes, unavailable};
 
@@ -59,6 +61,8 @@ pub enum Topic {
     Tamu,
     B2b,
     Sosial,
+    /// Pick Up dari simpanan VHP langsung. Hanya ditampilkan di samping briefing, tidak pernah menjadi isinya.
+    Langsung,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -1069,6 +1073,7 @@ impl Briefing {
                 Topic::Tamu => &["tamu", "guest", "happiness", "unhappy", "insiden"],
                 Topic::B2b => &["b2b", "crm", "pipeline"],
                 Topic::Sosial => &["linkedin", "tayangan"],
+                Topic::Langsung => &[],
             })
         };
         let asks = lower.trim_end().ends_with('?') || has(&DATA);

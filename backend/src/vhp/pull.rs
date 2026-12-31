@@ -2,7 +2,7 @@
 //! Versi naik hanya bila angkanya berubah, dan kegagalan tidak pernah mengganti angka terakhir yang sah.
 //! Tidak ada bagian di sini yang menerbitkan atau membaca briefing.
 
-use super::{Account, Endpoint, Login, Settings, aggregate::{self, Basis, Figures, Reservations}, client::Client, probe, profile};
+use super::{Account, Endpoint, Login, Settings, aggregate::{self, Basis, Figures, Reservations, Totals}, client::Client, probe, profile};
 use crate::snapshots::write_json;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Days, FixedOffset, NaiveDate};
@@ -30,6 +30,33 @@ pub(super) struct Stored {
     pub(super) complete: bool,
     pub(super) synthetic: bool,
     pub(super) figures: Figures,
+    /// Angka yang sama per properti. Kosong bila propertinya tidak dapat dipastikan.
+    #[serde(default)]
+    pub(super) properties: BTreeMap<String, Figures>,
+    /// Perubahan angka terakhir antara dua pembacaan nyata.
+    #[serde(default)]
+    pub(super) changed: Option<Change>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Change {
+    pub(super) at: DateTime<FixedOffset>,
+    /// Booking, room nights, dan revenue sebelum dan sesudahnya, hanya untuk properti yang berubah.
+    pub(super) totals: BTreeMap<String, [Totals; 2]>,
+}
+
+impl Change {
+    fn between(old: &BTreeMap<String, Figures>, new: &BTreeMap<String, Figures>, at: DateTime<FixedOffset>) -> Option<Self> {
+        const NONE: Totals = [0; 3];
+        let totals = |figures: Option<&Figures>| match figures {
+            Some(Figures::PickUp { totals, .. }) => *totals,
+            _ => NONE,
+        };
+        // Simpanan tanpa rincian properti bukan titik awal yang dapat dibandingkan.
+        let names = old.keys().chain(new.keys()).filter(|_| !old.is_empty() && !new.is_empty());
+        let totals: BTreeMap<_, _> = names.map(|name| (name.clone(), [totals(old.get(name)), totals(new.get(name))])).filter(|(_, [old, new])| old != new).collect();
+        (!totals.is_empty()).then_some(Self { at, totals })
+    }
 }
 
 /// `None` hanya bila berkasnya memang belum ada. Berkas yang rusak adalah kegagalan, bukan awal yang baru.
@@ -56,7 +83,7 @@ fn days(start: NaiveDate, end: NaiveDate) -> impl Iterator<Item = NaiveDate> {
 
 /// Menghitung dan menyimpan. Seluruh rentang lolos pemeriksaan dulu, baru ada berkas yang ditulis.
 pub(super) fn keep(client: &Client, endpoint: Endpoint, start: NaiveDate, end: NaiveDate, rows: &[Value], basis: Option<Basis>, now: DateTime<FixedOffset>) -> Result<String> {
-    let found: BTreeMap<_, _> = match endpoint {
+    let compute = |rows: &[Value]| -> Result<BTreeMap<NaiveDate, Figures>> { Ok(match endpoint {
         Endpoint::Reservations => {
             let list = Reservations::read(rows)?;
             let basis = basis.context("Dasar tanggal filter rsvList belum terbukti. Jalankan pilot lebih dulu.")?;
@@ -65,13 +92,24 @@ pub(super) fn keep(client: &Client, endpoint: Endpoint, start: NaiveDate, end: N
                 Basis::Creation => days(start, end).map(|date| (date, list.pick_up(date))).collect(),
                 Basis::Stay => days(start, end).map(|date| (date, list.on_the_books(date))).collect(),
                 // Daftar kedatangan tidak memuat tamu yang datang lebih awal, dan tidak lengkap per tanggal booking.
-                Basis::Arrival => return Ok("  Filter kedatangan tidak cukup untuk Pick Up maupun On the books, jadi tidak ada angka yang disimpan.\n".into()),
+                Basis::Arrival => BTreeMap::new(),
             }
         }
         Endpoint::Inhouse => aggregate::in_house(rows, start, end)?,
-        Endpoint::OutOfOrder => aggregate::out_of_order(rows, start, end)?,
+        Endpoint::OutOfOrder => {
+            let today = now.date_naive();
+            ensure!(end >= today, "historyOOO hanya memuat kamar yang masih ditutup, jadi malam yang sudah lewat tidak dapat dihitung.");
+            aggregate::out_of_order(rows, start.max(today), end)?
+        }
         Endpoint::Journal => anyhow::bail!("foJournal hanya untuk pilot. Belum ada metrik yang memakainya, jadi tidak ditarik."),
-    };
+    }) };
+    let found = compute(rows)?;
+    if found.is_empty() {
+        return Ok("  Filter kedatangan tidak cukup untuk Pick Up maupun On the books, jadi tidak ada angka yang disimpan.\n".into());
+    }
+    // Daftar OOO memakai nama tipe kamar, bukan kodenya, jadi untuk Collective belum dapat dipisah.
+    let split = if endpoint == Endpoint::OutOfOrder && client.account == Account::Collective { None } else { aggregate::split(client.account, rows) };
+    let parts = split.iter().flatten().map(|(name, rows)| Ok((*name, compute(rows)?))).collect::<Result<BTreeMap<_, _>>>()?;
     // Tanpa satu baris pun, angka yang sudah ada lebih dipercaya daripada nol.
     let mut before = BTreeMap::new();
     for date in found.keys() {
@@ -82,13 +120,21 @@ pub(super) fn keep(client: &Client, endpoint: Endpoint, start: NaiveDate, end: N
     let folder = client.folder().join(endpoint.id());
     fs::create_dir_all(&folder)?;
     let mut out = String::new();
+    if split.is_none() {
+        out += "  Ada tipe kamar yang belum dipetakan, jadi angkanya tidak dipisah per properti.\n";
+    }
     for (date, figures) in found {
+        let properties: BTreeMap<_, _> = parts.iter().filter_map(|(name, days)| Some((name.to_string(), days.get(&date)?.clone()))).collect();
         let old = before.remove(&date).flatten();
         let complete = date < now.date_naive();
-        let same = old.as_ref().filter(|old| old.figures == figures && old.complete == complete && old.synthetic == client.synthetic());
+        let same = old.as_ref().filter(|old| old.figures == figures && old.complete == complete && old.synthetic == client.synthetic()
+            && (old.properties.is_empty() || old.properties == properties));
         let new = match same {
-            Some(old) => Stored { checked_at: now, failed_at: None, ..old.clone() },
-            None => Stored { version: old.as_ref().map_or(1, |old| old.version + 1), loaded_at: now, checked_at: now, failed_at: None, complete, synthetic: client.synthetic(), figures },
+            Some(old) => Stored { checked_at: now, failed_at: None, properties, ..old.clone() },
+            None => {
+                let changed = old.as_ref().and_then(|old| Change::between(&old.properties, &properties, now).or_else(|| old.changed.clone()));
+                Stored { version: old.as_ref().map_or(1, |old| old.version + 1), loaded_at: now, checked_at: now, failed_at: None, complete, synthetic: client.synthetic(), figures, properties, changed }
+            }
         };
         write_json(&folder, &format!("{date}.json"), &new)?;
         writeln!(out, "  {date} v{}{}: {}{}", new.version, if same.is_some() { " (tidak berubah)" } else { "" }, new.figures.line(), if complete { "" } else { ", belum lengkap" }).unwrap();
@@ -196,4 +242,24 @@ pub(super) fn describe(data: &Path, account: Account) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_needs_two_comparable_readings() {
+        let now = DateTime::parse_from_rfc3339("2026-12-31T12:30:00+08:00").unwrap();
+        let day = |found: &[(&str, Totals)]| -> BTreeMap<String, Figures> {
+            found.iter().map(|(name, totals)| (name.to_string(), Figures::PickUp { totals: *totals, channels: BTreeMap::new(), statuses: BTreeMap::new(),
+                room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None })).collect()
+        };
+        let old = day(&[("GRÜN Canggu", [2, 3, 100]), ("GRÜN Ubud", [1, 1, 50])]);
+        let new = day(&[("GRÜN Canggu", [2, 3, 100]), ("Villa Canggu", [1, 1, 70])]);
+        let change = Change::between(&old, &new, now).unwrap();
+        assert_eq!(change.totals, BTreeMap::from([("GRÜN Ubud".into(), [[1, 1, 50], [0; 3]]), ("Villa Canggu".into(), [[0; 3], [1, 1, 70]])]));
+        assert!(Change::between(&old, &old, now).is_none());
+        assert!(Change::between(&day(&[]), &new, now).is_none(), "simpanan lama tanpa rincian properti");
+    }
 }

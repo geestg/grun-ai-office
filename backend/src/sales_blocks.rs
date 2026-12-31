@@ -80,6 +80,10 @@ impl Blocks {
     /// Pick Up tanpa pembanding bulan berjalan per kanal, yang memerlukan tiga pembacaan tambahan.
     pub(crate) const PICK_UP: Self = Self { by_channel: false, ..Self::ALL };
 
+    pub(crate) const ROOMS: Self = Self {
+        fill: false, channels: false, days: false, rooms: true, otb: false, hours: false, matrix: false, by_channel: false,
+    };
+
     /// Nama blok yang juga dipakai di luar laporan ("day by day", "channels") perlu istilah penjualan.
     pub(crate) fn asked(question: &str) -> Option<Self> {
         let has = |phrases: &[&str]| phrases.iter().any(|phrase| question.contains(phrase));
@@ -234,6 +238,15 @@ struct Day {
     room_nights: Option<u64>,
 }
 
+/// Kamar in-house pada satu malam inap yang sudah lewat.
+#[derive(Serialize)]
+struct StayNight {
+    date: NaiveDate,
+    rooms: u64,
+    complimentary: u64,
+    checked_at: DateTime<FixedOffset>,
+}
+
 #[derive(Serialize)]
 struct Fill {
     property: &'static str,
@@ -279,6 +292,10 @@ pub(crate) struct SalesReport {
     gaps: Vec<Gap>,
     /// Versi snapshot yang menjadi dasar angka ini. Kosong untuk pembacaan langsung.
     snapshot_version: Option<u32>,
+    /// Angkanya dari simpanan VHP langsung, bukan dari view Supabase.
+    direct: bool,
+    /// Room Production. Kosong bila malamnya belum pernah ditarik.
+    nights: Vec<StayNight>,
 }
 
 pub(crate) const ROOM_PRODUCTION_NAMES: [&str; 2] = ["room production", "produksi kamar"];
@@ -425,15 +442,24 @@ pub(crate) fn read(
         .filter(|_| blocks.reads())
         .map(|source| fetch(source, property, range, now))
         .transpose();
-    let (days, failed) = match found {
+    let (mut days, failed) = match found {
         Ok(days) => (days.flatten(), false),
         Err(error) => {
             eprintln!("{error}");
             (None, true)
         }
     };
+    let stored = source.and_then(SalesSource::direct);
+    // Di luar cakupan view, simpanan VHP langsung yang dipakai. Satu laporan hanya memakai satu dari keduanya.
+    let direct = stored.filter(|_| days.is_none() && !failed);
+    if let Some(direct) = direct.filter(|_| blocks.reads()) {
+        days = direct.produced(property, range, window(range));
+    }
     // Bacaan tambahan hanya melengkapi; kegagalannya tidak menyembunyikan angka periode terpilih.
     let extra = |item: Property, range: DateRange| {
+        if let Some(direct) = direct {
+            return direct.produced(item, range, range);
+        }
         source?.produced(item, range, range, now).unwrap_or_else(|error| {
             eprintln!("{error}");
             None
@@ -463,7 +489,28 @@ pub(crate) fn read(
             .map(|rows| ByChannel { periods: periods.map(|range| (range.start, range.end)), rows });
     }
     let synthetic = source.is_some_and(SalesSource::synthetic);
-    build(property, range, window(range), days, now, synthetic, failed, CAPACITIES, context)
+    let from_direct = direct.is_some() && days.is_some();
+    let mut report = build(property, range, window(range), days, now, synthetic, failed, CAPACITIES, context);
+    if from_direct {
+        (report.source, report.direct) = (DIRECT, true);
+    }
+    report.nights = stored.map(|direct| direct.nights(property, range)).unwrap_or_default().into_iter()
+        .map(|night| StayNight { date: night.date, rooms: night.rooms, complimentary: night.complimentary, checked_at: night.checked_at }).collect();
+    if !report.nights.is_empty() {
+        report.gaps.retain(|gap| gap.block != ROOM_PRODUCTION.block);
+    }
+    report
+}
+
+pub(crate) const DIRECT: &str = "VHP Direct API";
+pub(crate) const DIRECT_NOTE: &str = "Dibaca langsung dari VHP untuk tanggal di luar cakupan Supabase. Sumber resmi tetap Supabase sampai rekonsiliasinya diterima.";
+const NIGHTS_NOTE: &str = "Dari daftar tamu in-house VHP, termasuk complimentary. Revenue per malam menunggu keputusan definisi V11.";
+
+/// Jawaban chat dari simpanan VHP langsung. `None` bila periodenya milik view atau belum pernah ditarik.
+pub(crate) fn from_direct(source: Option<&SalesSource>, property: Property, range: DateRange, now: DateTime<FixedOffset>) -> Option<String> {
+    source?.direct()?;
+    let report = read(source, property, range, now, Blocks::PICK_UP);
+    (report.direct && report.totals.is_some()).then(|| report.markdown(Blocks { fill: false, rooms: false, otb: false, hours: false, ..Blocks::PICK_UP }))
 }
 
 /// Tanggal yang tampil di Day by day untuk periode ini.
@@ -647,6 +694,8 @@ fn build(
             })
             .collect(),
         snapshot_version: None,
+        direct: false,
+        nights: Vec::new(),
     }
 }
 
@@ -742,7 +791,13 @@ impl SalesReport {
         if blocks.days {
             self.day_by_day(&mut out);
         }
-        for (asked, gap) in [(blocks.rooms, &ROOM_PRODUCTION), (blocks.otb, &ON_THE_BOOKS), (blocks.hours, &HOURS)] {
+        if blocks.rooms && !self.nights.is_empty() {
+            writeln!(out, "\n### {}\n\n{NIGHTS_NOTE}\n\n| Tanggal inap | Kamar in-house | Complimentary |\n| --- | --- | --- |", ROOM_PRODUCTION.block).unwrap();
+            for night in &self.nights {
+                writeln!(out, "| {} | {} | {} |", night.date, night.rooms, night.complimentary).unwrap();
+            }
+        }
+        for (asked, gap) in [(blocks.rooms && self.nights.is_empty(), &ROOM_PRODUCTION), (blocks.otb, &ON_THE_BOOKS), (blocks.hours, &HOURS)] {
             if asked {
                 writeln!(out, "\n### {}\n\n{UNAVAILABLE}. {}", gap.block, gap.needs).unwrap();
             }
@@ -775,6 +830,9 @@ impl SalesReport {
             )
             .unwrap(),
             None => writeln!(out, "Produksi: {UNAVAILABLE}.").unwrap(),
+        }
+        if self.direct {
+            writeln!(out, "\n{DIRECT_NOTE}").unwrap();
         }
         if let Some(coverage) = &self.coverage {
             writeln!(out, "{coverage}").unwrap();
@@ -1155,5 +1213,38 @@ mod tests {
         assert!(panel_selection("Uluwatu", "2026-12-22").is_ok());
         assert!(panel_selection("Uluwatu", "20 sampai 22 desember 2026").is_err());
         assert!(panel_selection("Seminyak", "kemarin").is_err());
+    }
+
+    #[test]
+    fn direct_vhp_answers_only_outside_the_view_and_names_itself() {
+        use crate::vhp::samples::{direct, store};
+        let folder = tempfile::tempdir().unwrap();
+        for (date, uluwatu, canggu) in [("2026-12-29", [2, 4, 4_000_000], [1, 2, 1_000_000]), ("2026-12-30", [3, 6, 9_000_000], [2, 2, 3_000_000])] {
+            store(folder.path(), "uluwatu", date, &[("GRÜN Uluwatu", uluwatu)], true, serde_json::json!({}));
+            store(folder.path(), "collective", date, &[("GRÜN Canggu", canggu)], true, serde_json::json!({}));
+        }
+        let source = SalesSource::only_direct(direct(folder.path()));
+        let now = DateTime::parse_from_rfc3339("2026-12-31T12:45:00+08:00").unwrap();
+        let read = |date: &str| super::read(Some(&source), Property::Uluwatu, DateRange::day(day(date)), now, Blocks::ALL);
+        let report = read("2026-12-30");
+        assert_eq!((report.source, report.direct, report.status), (DIRECT, true, "lengkap"));
+        assert_eq!(report.figures().unwrap().1, 6);
+        assert_eq!(report.comparisons[0].revenue, Some(125), "hari sebelumnya dari simpanan yang sama");
+        assert!(report.matrix.iter().all(|column| column.cells.is_some()), "ketiga properti terbaca");
+        let document = report.document(crate::reports::Kind::PickUp).unwrap();
+        document.validate().unwrap();
+        assert!(report.markdown(Blocks::PICK_UP).contains(DIRECT_NOTE));
+        // Tanggal pilot milik view. Kegagalannya tidak ditutup dengan sumber lain.
+        store(folder.path(), "uluwatu", "2026-12-22", &[("GRÜN Uluwatu", [9, 9, 9])], true, serde_json::json!({}));
+        let pilot = read("2026-12-22");
+        assert!(!pilot.direct && pilot.totals.is_none());
+        let absent = read("2026-12-28");
+        assert!(!absent.direct && absent.totals.is_none() && absent.coverage.is_some());
+        assert!(from_direct(Some(&source), Property::Canggu, DateRange::day(day("2026-12-30")), now).unwrap().contains("VHP Direct API"));
+        assert!(from_direct(Some(&source), Property::Canggu, DateRange::day(day("2026-12-28")), now).is_none());
+
+        let item = serde_json::to_value(crate::briefing::direct_item(source.direct().unwrap(), now).unwrap()).unwrap();
+        assert_eq!((item["topic"].as_str(), item["lead"]["value"].as_str(), item["property"].as_str()), (Some("langsung"), Some("8"), Some("Uluwatu, Canggu, Ubud")));
+        assert_eq!(item["context"], "5 booking · data 30 Des · lengkap");
     }
 }

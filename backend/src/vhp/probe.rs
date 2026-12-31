@@ -1,7 +1,7 @@
 //! Pilot satu endpoint: satu request kecil yang mencatat kolom yang benar-benar datang. Yang dicetak hanya nama
 //! kolom, tipe, jumlah terisi, rentang tanggal, dan nilai kategori. Isi kolom lain tidak pernah dicetak.
 
-use super::{Account, Endpoint, aggregate::{Basis, Reservations, day}, client::Client, pull};
+use super::{Account, Endpoint, aggregate::{Basis, Reservations, day, number}, client::{Client, pattern}, pull};
 use crate::snapshots::write_json;
 use anyhow::Result;
 use chrono::{DateTime, FixedOffset, NaiveDate};
@@ -12,10 +12,12 @@ use std::{collections::{BTreeMap, BTreeSet}, fmt::Write, fs, path::Path};
 pub(super) const MAX_DAYS: i64 = 3;
 
 /// Kolom berisi kode, bukan data tamu. Hanya nilai yang muncul sedikitnya dua kali yang ditampilkan.
-const CATEGORIES: [&str; 14] = ["reservation-status", "is-active", "complimentary", "room-qty", "room-type", "source-of-business", "source-of-booking",
+const CATEGORIES: [&str; 18] = ["Currency", "arrangement-code", "rate-code", "compliment", "reservation-status", "is-active", "complimentary", "room-qty", "room-type", "source-of-business", "source-of-booking",
     "market-segment", "segment", "roomtype", "ind", "rec-type", "Department", "Shift"];
 const DATES: [&str; 13] = ["creation-date", "arrival-date", "departure-date", "modified-date", "inhouse-date", "arrival", "departure", "created",
     "from-date", "to-date", "sysdate", "Date", "SystemDate"];
+/// Kolom nominal. Hanya jumlah seluruh barisnya yang ditampilkan.
+const AMOUNTS: [&str; 8] = ["total-revenue", "expected-revenue", "room-rate", "lodging", "Amount", "NettAmount", "ServiceCharge", "Tax"];
 /// Potongan nama yang menjawab pertanyaan pilot: properti, mata uang, jam, dan pembatalan.
 const WANTED: [(&str, &[&str]); 4] = [
     ("identitas properti", &["hotel", "property", "branch", "outlet-name", "htl"]),
@@ -75,6 +77,15 @@ fn describe(rows: &[Value]) -> (Vec<String>, String) {
             if let (Some(first), Some(last)) = (days.iter().min(), days.iter().max()) {
                 write!(out, ", {first} sampai {last}").unwrap();
             }
+            let shapes: BTreeSet<_> = filled.iter().filter_map(|value| value.as_str()).map(pattern).collect();
+            write!(out, ", pola {}", shapes.into_iter().collect::<Vec<_>>().join(" atau ")).unwrap();
+        } else if name.ends_with("-time") || *name == "Times" {
+            let shapes: BTreeSet<_> = filled.iter().filter_map(|value| value.as_str()).map(pattern).collect();
+            write!(out, ", pola {}", shapes.into_iter().collect::<Vec<_>>().join(" atau ")).unwrap();
+        } else if AMOUNTS.contains(name) {
+            let found: Vec<_> = filled.iter().filter_map(|value| number(value)).collect();
+            write!(out, ", jumlah {:.2}, {} bernilai nol, {} tidak terbaca", found.iter().sum::<f64>(),
+                found.iter().filter(|value| **value == 0.0).count(), filled.len() - found.len()).unwrap();
         } else if CATEGORIES.contains(name) {
             let mut seen: BTreeMap<String, usize> = BTreeMap::new();
             for value in filled.iter().filter_map(|value| shown(value)) {
@@ -150,7 +161,7 @@ mod tests {
         for secret in ["Rahasia", "budi@", "0812", "V-9", "7788"] {
             assert!(!out.contains(secret), "{secret}\n{out}");
         }
-        assert!(out.contains("[OTA=2] dan 1 nilai yang muncul sekali") && out.contains("creation-date: teks, terisi 3/3, 2026-12-22 sampai 2026-12-22"), "{out}");
+        assert!(out.contains("[OTA=2] dan 1 nilai yang muncul sekali") && out.contains("creation-date: teks, terisi 3/3, 2026-12-22 sampai 2026-12-22, pola 9999-99-99"), "{out}");
         assert!(out.contains("Kolom jam: created-time") && out.contains("Kolom mata uang: tidak ada") && fields.len() == 8, "{out}");
     }
 }

@@ -39,12 +39,19 @@ fn compare(out: &mut String, totals: Totals, channels: &BTreeMap<String, Totals>
         out.push_str("Kanal: rincian Supabase tidak tersedia, jadi belum dibandingkan.\n");
         return false;
     };
-    let mut theirs: BTreeMap<String, Totals> = BTreeMap::new();
-    for (name, metrics) in rows {
-        let name = name.as_deref().map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Other").to_owned();
-        let total = theirs.entry(name).or_default();
-        *total = std::array::from_fn(|index| total[index] + metrics[index] as i64);
-    }
+    // Supabase menulis nama kanal dengan huruf besar, VHP tidak: `RSV BY WHATSAPP` dan `RSV by Whatsapp`.
+    let merge = |rows: &mut dyn Iterator<Item = (&str, Totals)>| {
+        let mut found: BTreeMap<String, Totals> = BTreeMap::new();
+        for (name, metrics) in rows {
+            let total = found.entry(name.trim().to_uppercase()).or_default();
+            *total = std::array::from_fn(|index| total[index] + metrics[index]);
+        }
+        found
+    };
+    let channels = merge(&mut channels.iter().map(|(name, totals)| (name.as_str(), *totals)));
+    let theirs = merge(&mut rows.iter().map(|(name, metrics)| {
+        (name.as_deref().filter(|name| !name.trim().is_empty()).unwrap_or("Other"), metrics.map(|value| value as i64))
+    }));
     let names: BTreeSet<_> = channels.keys().chain(theirs.keys()).collect();
     let different: Vec<_> = names.into_iter().filter(|name| channels.get(*name) != theirs.get(*name)).collect();
     for name in &different {
@@ -65,7 +72,7 @@ mod tests {
     fn a_match_needs_totals_and_channels() {
         let supabase = |metrics, channels| Produced { metrics, channels, loaded: DateTime::parse_from_rfc3339("2026-12-22T18:57:00+08:00").unwrap(), complete: true, channels_failed: false };
         let ours = BTreeMap::from([("OTA".to_owned(), [2, 5, 900]), ("Other".to_owned(), [1, 1, 100])]);
-        let rows = |ota: [u64; 3]| Some(vec![(Some("OTA".to_owned()), ota), (None, [1, 1, 100])]);
+        let rows = |ota: [u64; 3]| Some(vec![(Some("ota ".to_owned()), ota), (None, [1, 1, 100])]);
         let check = |supabase: Produced| {
             let mut out = String::new();
             (compare(&mut out, [3, 6, 1000], &ours, &supabase), out)
