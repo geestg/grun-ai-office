@@ -191,7 +191,7 @@ export function createBoard({ onNeedCode, onLink, onUpdate, hold, reader, welcom
   function fill(briefing) {
     const alert = alertOf(briefing);
     const dated = briefing.synthetic || briefing.date !== witaToday();
-    const all = el('button', { type: 'button', className: 'board-foot' }, `${briefing.items.length} temuan${briefing.gaps.length ? `, ${briefing.gaps.length} data belum tersedia` : ''}`);
+    const all = el('button', { type: 'button', className: 'board-foot' }, `${entries(briefing).length} temuan${briefing.gaps.length ? `, ${briefing.gaps.length} data belum tersedia` : ''}`);
     all.insertAdjacentHTML('beforeend', icon('arrow-right'));
     all.setAttribute('aria-haspopup', 'dialog');
     all.addEventListener('click', () => reader.open(wholeView, { from: () => board.querySelector('.board-foot') }));

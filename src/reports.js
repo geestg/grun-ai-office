@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 // di sini hanya panjang batang grafik yang dihitung.
 const cache = new Map();
 // Jenis dokumen backend dan namanya bagi manajer; juga pilihan di formulir laporan khusus.
-export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'morning-board': 'Morning Board' };
+export const KINDS = { 'sales-production': 'Sales Production', 'pick-up': 'Pick Up', channels: 'Channels', prices: 'Harga tampil', b2b: 'Prioritas B2B', linkedin: 'LinkedIn', 'room-production': 'Room Production', 'morning-board': 'Morning Board' };
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);

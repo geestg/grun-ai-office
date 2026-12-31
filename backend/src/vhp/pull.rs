@@ -121,7 +121,7 @@ pub(super) fn keep(client: &Client, endpoint: Endpoint, start: NaiveDate, end: N
     fs::create_dir_all(&folder)?;
     let mut out = String::new();
     if split.is_none() {
-        out += "  Ada tipe kamar yang belum dipetakan, jadi angkanya tidak dipisah per properti.\n";
+        out += "  Properti sebagian baris belum dapat dipastikan dari tipe kamarnya, jadi angkanya tidak dipisah per properti.\n";
     }
     for (date, figures) in found {
         let properties: BTreeMap<_, _> = parts.iter().filter_map(|(name, days)| Some((name.to_string(), days.get(&date)?.clone()))).collect();
