@@ -375,6 +375,7 @@ body[data-panel='page']:not(.crossing) #stage, body[data-panel='page'] .briefing
 .board-apart { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: var(--t1); }
 .board .board-apart + .board-item { padding-top: 0; }
 .board .board-apart + .board-item::after { display: none; }
+.board .board-apart + .board-item > .ico { top: 2px; }
 .board-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: auto; padding: 0; border: 0; border-top: 1px solid var(--line); position: sticky; z-index: 2; bottom: 0; background: var(--board); color: var(--accent); font-size: var(--t2); font-weight: 500; text-align: left; cursor: pointer; }
 .board-foot:hover .ico { translate: 4px 0; }
 

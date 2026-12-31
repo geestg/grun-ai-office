@@ -291,3 +291,41 @@ Video 40 detik dan potret layar berisi data perusahaan, jadi disimpan di luar re
 
 - Digit bergulir belum pernah terlihat pada perubahan data nyata, karena data VHP masih berhenti di 22 Desember.
 - Run terjadwal pertama yang membaca sumber nyata, 13:05 WITA, belum terjadi saat catatan ini ditulis.
+
+## Handoff: VHP Direct API berjalan dan Koordinator berbasis grafik · 31 Desember 2026, 14.00 WITA
+
+Pilot VHP selesai dan hasilnya sudah dipakai agen, Reporting Desk, dan Koordinator. Halaman Koordinator kini berpusat pada grafik. Semuanya ada di branch lokal `feat/coordinator-workspace` dan terpasang hanya di `:43112`.
+
+**VHP Direct API** (`9516a37` sampai `16c0674`)
+
+| Bagian | Keadaan |
+| --- | --- |
+| Koneksi | Kedua akun aktif. Sesi dipakai sampai server menolaknya; kedaluwarsa pada login nyata belum pernah tercatat |
+| Pilot | `rsvList`, `inhouseGuestList`, `historyOOO`, dan `foJournal` terbaca. Hanya agregat yang disimpan |
+| Rekonsiliasi | Pick Up 22 Desember cocok sampai kanal. Pick Up 17–30 Desember sama pada 55 dari 56 hari-properti. In-house 24–30 Desember cocok. Out of order Uluwatu cocok 11 dari 13 |
+| Sumber resmi | Tetap Supabase. VHP hanya mengisi tanggal dan properti yang belum ada di sana, dengan labelnya sendiri |
+| Penarikan otomatis | Tidak aktif. Menunggu kepastian biaya dan batas request dari penyedia |
+
+**Grafik** (`b3f5429` dan commit sesudahnya)
+
+- Satu `ChartSpec` di Rust dipakai dashboard, Morning Board, Sales Production, HTML, dan PDF. Aturannya ada di [kontrak visualisasi](contracts/visualization.md).
+- Bentuk yang tampil dengan data nyata: batang terurut, batang berkelompok, selisih, garis harian, dan heatmap. Bullet siap, tetapi menunggu jumlah kamar jual resmi.
+- MoM dan YoY baru tampil bila sumbernya memuat ketiga periode. Untuk periode VHP langsung, datanya belum cukup.
+- Laporan lama tetap terbuka. Room Production yang tersimpan sebelum perubahan ini belum punya garis complimentary; laporan baru memilikinya.
+
+**Bukti dari data nyata**
+
+- Run terjadwal 13:05 WITA membaca sumber dan selesai pada percobaan pertama. Isinya tidak berubah, jadi versi briefing tetap sama.
+- Tarikan ulang Pick Up Uluwatu pukul 13:38 WITA memuat booking baru. Digitnya bergulir sekali dan satu notifikasi muncul. Pemeriksaan ulang tanpa data baru tidak menggerakkan apa pun.
+- Pada empat laporan nyata, 143 angka grafik sama dengan tabel, HTML, dan PDF.
+
+**Tes:** 159 tes Rust, 94 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. Sesudah putaran E2E itu hanya indentasi dan posisi satu panah di papan yang berubah; langkah Morning Board diulang dan lulus.
+
+**Potret:** `~/.local/state/grun-ai-office/preview-workspace/tangkapan-2026-12-31-grafik/`, folder `sebelum` dan `sesudah`. Berisi data perusahaan, jadi tidak masuk repo.
+
+**Yang masih menunggu**
+
+1. Jawaban penyedia VHP tentang biaya dan batas request.
+2. Penerimaan rekonsiliasi oleh pemilik data.
+3. Jumlah kamar jual resmi, definisi revenue per malam, dan baseline Strength of the Day.
+4. Pemeriksaan dua booking kanal Event di Uluwatu pada 30 Desember. Keduanya membuat hari itu menjadi pencilan.
