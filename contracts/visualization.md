@@ -10,7 +10,7 @@ Berlaku untuk halaman Koordinator, Morning Board, analisis setiap fungsi, serta 
 | Gambar statis | `backend/src/reports/chart.rs` | Satu gambar vektor yang dipakai HTML dan PDF |
 | Grafik penjualan | `backend/src/sales_blocks/charts.rs` | Satu pembangun untuk laporan, briefing, dan analisis Sales & Pick Up |
 | Grafik fungsi lain | `backend/src/modules/` | Pricing, Social Media, Guest Analytics, dan Operations |
-| Susunan laporan | `src/report-layout.js` | Grafik utama, satu grafik pembanding, dan tabel yang dibuka dari rincian |
+| Susunan laporan | `src/report-layout.js` | Grafik utama di samping temuan, lalu semua grafik lain langsung di bawahnya. Tabelnya ada di PDF dan HTML |
 | Penyaji browser | `src/chart.js` | Posisi, tooltip, keyboard, pilihan ukuran, dan gerak |
 
 Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sama, jadi grafik dan tabel tidak dapat berbeda. Browser tidak menjumlah, mengurutkan, atau menghitung persentase.
@@ -104,7 +104,7 @@ Warna tidak pernah menjadi satu-satunya penanda. Selisih juga punya arah dan tan
 ## Interaksi dan gerak
 
 - Tooltip muncul saat elemen ditunjuk, difokus, atau disentuh.
-- Setiap grafik punya satu perhentian Tab. Panah, Home, dan End memindahkan titik; Enter membuka baris tabelnya; Escape menutup tooltip.
+- Setiap grafik punya satu perhentian Tab. Panah, Home, dan End memindahkan titik; Escape menutup tooltip.
 - Batang dan garis tumbuh sekali saat pertama terlihat. Data yang sama tidak menggambar ulang apa pun. Data baru menggerakkan batang dari nilai lamanya.
 - `prefers-reduced-motion` langsung menampilkan keadaan akhir.
 - HTML unduhan tetap interaktif tanpa skrip dan tanpa jaringan. PDF memakai ukuran pertama dan menyebut namanya.

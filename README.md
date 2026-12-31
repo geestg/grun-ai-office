@@ -182,12 +182,12 @@ Di Asus, `python3 scripts/preview.py` membangun commit saat ini dan mengganti pr
 
 Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak boleh melanggarnya, dan `test/architecture.test.js` serta langkah E2E **Satu pintu** menggagalkan pelanggarannya.
 
-1. **Kantor hanya memperlihatkan aktivitas.** Isinya karakter, furnitur, gerak, dan bubble sementara. Tidak ada percakapan, formulir, laporan, tabel, atau nama permanen di sana.
+1. **Kantor hanya memperlihatkan aktivitas.** Isinya karakter, furnitur, gerak, dan bubble selama agen bekerja. Tidak ada percakapan, formulir, laporan, tabel, atau nama permanen di sana.
 2. **Koordinator satu-satunya tempat bekerja.** Analisis, laporan, revisi, unduhan, arsip, dan Morning Board hanya ada di halaman itu.
 3. **Satu pintu percakapan:** tombol **Tanya Koordinator**. Agen lain tidak punya kolom pesan.
 4. **Satu halaman.** Analisis baru menjadi fungsi bisnis di `src/functions.js` dan `backend/src/modules.rs`, lalu dibuka di panel baca yang sama. Agen atau konektor baru tidak mendapat halaman sendiri.
-5. **Hanya karakter Koordinator yang membuka Koordinator.** Klik agen lain memunculkan bubble sementara berisi nama, status, dan pekerjaan aktual atau terakhirnya. Halaman, alamat, laporan, dan percakapan tidak berubah. Menu Tim hanya memantau. Aturannya ada di `pickCharacter`, `src/activity.js`. Jalan lain ke Koordinator adalah navigasi utama, tombol eksplisit pada bubble hasil kerja, notifikasi, dan alamat lama yang diterjemahkan `readHash`.
-6. **Bubble hanya untuk pekerjaan nyata.** Tahapnya dikirim backend saat tugas berjalan: mengambil, memvalidasi, menganalisis, menyusun, selesai, atau gagal. Tidak ada aktivitas simulasi.
+5. **Hanya karakter Koordinator yang membuka Koordinator.** Klik agen lain disambut lambaian, dan bubble hanya muncul bila ia sedang bekerja. Halaman, alamat, laporan, dan percakapan tidak berubah. Menu Tim hanya memantau: nama agen, dan progresnya selama ia bekerja. Aturannya ada di `pickCharacter` dan `workOf`, `src/activity.js`. Jalan lain ke Koordinator adalah navigasi utama, notifikasi, dan alamat lama yang diterjemahkan `readHash`.
+6. **Bubble hanya selama pekerjaan nyata berjalan.** Tahapnya dikirim backend: mengambil, memvalidasi, menganalisis, atau menyusun. Setelah selesai bubble hilang, dan hasilnya ada di Koordinator dan lonceng. Status menganggur dan pekerjaan terakhir tidak ditampilkan. Tidak ada aktivitas simulasi.
 
 | Fungsi | Isi | Agen |
 | --- | --- | --- |
@@ -209,9 +209,10 @@ Setiap analisis, laporan tersimpan, dan temuan Morning Board memakai satu susuna
 
 1. **Kepala:** nama, properti, periode, status data, filter, unduhan, dan Tanya Koordinator.
 2. **Angka utama:** paling banyak lima.
-3. **Grafik utama**, lalu satu **grafik pembanding** yang dapat diganti.
-4. **Temuan** paling banyak tiga, tanpa mengulang angka utama. **Rekomendasi** paling banyak tiga.
-5. **Rincian** yang tertutup sampai dibuka, satu per satu: tabel, metodologi, data belum tersedia, sumber, semua temuan, dan riwayat versi. Memilih elemen grafik membuka baris tabelnya.
+3. **Grafik utama**, dengan **temuan** dan **rekomendasi** di sampingnya. Masing-masing paling banyak tiga, tanpa mengulang angka utama.
+4. **Semua grafik lain** tampil langsung di bawahnya, dua atau tiga per baris di desktop dan satu per baris di ponsel. Tidak ada tab, accordion, atau panel rincian.
+
+Tabel, metodologi, sumber, dan daftar data yang belum tersedia ada di PDF dan HTML. Versi sebelumnya ada di arsip. Fungsi yang belum punya data cukup menampilkan status **Data belum tersedia** di kepalanya dan satu alasan.
 
 ### Halaman Koordinator, laporan, dan notifikasi
 
@@ -235,7 +236,7 @@ Unduhan PDF dan HTML dibuat dari dokumen yang sama dengan yang tampil, termasuk 
 
 **Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. Konteksnya mengikuti laporan atau analisis yang sedang terbuka, beserta filternya, dan terlihat di atas kolom pesan. Konteks dapat dilepas. Kolom pesan tidak pernah diisi atau diganti, dan drafnya bertahan saat halaman dimuat ulang. Pertanyaan tentang isi laporan itu dijawab Rust dari dokumennya, tanpa Luna. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
 
-Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim bersama status dan pekerjaannya. Bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, menerbitkan hasil baru, atau diklik. Hanya klik pada Koordinator yang membuka halaman kerja.
+Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim. Selama agen mengerjakan tugas, pekerjaannya tampil di bubble dan di menu Tim. Hanya klik pada Koordinator yang membuka halaman kerja.
 
 Laporan khusus diminta lewat formulir **Laporan khusus** atau pesan, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
 
@@ -262,7 +263,7 @@ Akses data yang masih diperlukan ada di [daftar permintaan akses](contracts/data
 
 ### Briefing pembuka
 
-Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Bubble Koordinator, Morning Board, dan analisis yang dibuka dari briefing memakai versi yang sama. Bubble tampil sekali per versi dan hilang sendiri. **Periksa data terbaru** di dashboard membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
+Saat kantor dibuka setelah PIN, `GET /api/office/briefing` mengembalikan briefing untuk tanggal bisnis WITA. Bila belum ada, backend membaca sumber yang diizinkan sekali lalu menyimpannya di `TASK_DATA_DIR/briefings` sebagai `YYYY-MM-DD.N`. Morning Board dan analisis yang dibuka dari briefing memakai versi yang sama. **Periksa data terbaru** di dashboard membaca ulang sumber, dan versi baru hanya terbit bila isinya berubah. Sumber yang gagal dibaca dicoba lagi paling cepat dua menit kemudian.
 
 `--briefing-daily` membaca ulang sumber satu kali dan aman diulang. Agregat Pick Up disimpan di `TASK_DATA_DIR/snapshots/pick-up/<properti>/<tanggal bisnis>.json`, satu berkas per properti, jenis laporan, dan tanggal bisnis WITA:
 
@@ -289,9 +290,9 @@ Catatannya ada di jurnal (`journalctl --user -u grun-briefing-preview`) dan `pyt
 
 Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
 
-Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, bubble dan dashboard menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu halaman dan chat menulis "belum terverifikasi".
+Briefing memisahkan tiga waktu: tanggal briefing, tanggal bisnis data, dan waktu pemuatan sumber. Bila data VHP terakhir yang diizinkan lebih tua dari kemarin, dashboard menyebut tanggalnya dan menyatakan data hari ini belum tersedia. Permintaan laporan produksi untuk properti dan tanggal yang sama dari percakapan briefing memakai pembacaan yang tersimpan. Target 80% hanya dihitung bila kapasitas resmi beserta masa berlakunya tercatat; sampai saat itu halaman dan chat menulis "belum terverifikasi".
 
-Papan menampilkan tanggal, temuan utama, lalu daftar singkat; tiap temuan punya satu angka dan satu konteks (`lead` dan `context`). Tabel kanal, ADR, revenue, waktu pemuatan, dan catatan cakupan tampil saat rinciannya dibuka.
+Papan menampilkan tanggal, temuan utama, lalu daftar singkat; tiap temuan punya satu angka dan satu konteks (`lead` dan `context`). Judul temuan membuka angka dan semua grafik fungsinya. Tabel dan catatan sumber ada di PDF dan HTML. Tinggi papan mengikuti layar desktop: bila tidak muat, kalimat pendukung dilepas lebih dulu, lalu grafik, jadi grafik yang tampil selalu utuh.
 
 Urutan prioritas mengikuti dampak: Pick Up yang belum punya target terverifikasi atau penjualan di bawah target, penawaran di bawah Situs Resmi, tamu yang perlu dipulihkan, B2B yang menunggu tindakan kita, lalu LinkedIn bila berubah sedikitnya 20% dari pekan sebelumnya. Data usang turun peringkat dan diberi umur. Dalam mode fixture, seluruh briefing berlabel simulasi. B2B naik di atas harga bila kliennya tiba dalam 30 hari. Guest Happiness, Room Production, On the books, dan prioritas B2B tampil sebagai data yang belum tersedia sampai sumbernya diizinkan. On the books hanya terisi dalam mode fixture, dari `backend/fixtures/on-the-books.json`. `GRUN_VHP_FORECAST` menunjuk catatan privat Daily Forecast VHP, yang tampil sebagai pembanding per tanggal inap.
 
@@ -303,7 +304,7 @@ Matikan `GRUN_HERMES_FIXTURE` untuk mode nyata. Social Media lalu menampilkan Li
 
 `npm run build` menghasilkan kantor Visual satu ruang di `dist/`. Rust melayani hasil build dan API pada origin yang sama. Proxy Vite mengarah ke Rust saat pengembangan.
 
-`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. `npm run e2e:visual -- 'Satu pintu|Social Media'` hanya menjalankan langkah yang namanya cocok. Langkah halaman Koordinator memakai biner Rust, yang dibangun runner sebelum mulai. Untuk melihat kantor fixture secara manual, jalankan `npm run build` lalu `node test/support/office.js 43110`; PIN acaknya dicetak di terminal.
+`npm run test:visual` menjalankan tes layout, laporan, dan kontrak snapshot Visual. `npm run e2e:visual` menguji layout dan interaksi browser lewat Vite, fixture sintetis, dan mock Luna dari `test/visual-server/`. Satu bagian saja dapat dijalankan dengan pola nama langkah, misalnya `node scripts/e2e.mjs '^Satu pintu'`. Runner menulis ke direktori sementara di luar repo lalu menghapusnya bersama proses dan profil Chrome yang dibuatnya, juga saat gagal atau dihentikan. Snapshot `contracts/backend-220b58e.json` adalah acuan backend pembanding Node. `npm run e2e:visual -- 'Satu pintu|Social Media'` hanya menjalankan langkah yang namanya cocok. Langkah halaman Koordinator memakai biner Rust, yang dibangun runner sebelum mulai. Untuk melihat kantor fixture secara manual, jalankan `npm run build` lalu `node test/support/office.js 43110`; PIN acaknya dicetak di terminal.
 
 ```text
 npm test
@@ -317,6 +318,7 @@ npm run build
 - `backend/src/http.rs` menyediakan chat SSE, Agent Card, dan operasi JSON-RPC. `luna.rs` menjaga antrean inferensi GPT-6 Luna.
 - `backend/src/modules.rs` menyusun analisis tiap fungsi bisnis. `backend/src/reports.rs` memvalidasi dokumennya sebelum tampil atau diunduh.
 - `src/functions.js` memuat daftar fungsi dan semua alamat, `src/modules.js` menampilkan analisisnya, dan `src/desk.js` mengatur halaman Koordinator.
+- `src/report-layout.js` menyusun setiap laporan, `src/chart.js` menggambar `ChartSpec` dari Rust, dan `src/activity.js` menentukan apa yang tampil di Kantor.
 - `src/office.js`, `src/stage.js`, dan `src/style.css` mengatur kantor, kamera, serta tema.
 
 PRD akan menetapkan dua lingkungan dengan basis kode yang sama. Pilot menggunakan GPT-6 Luna, Windsor.ai untuk penarikan data melalui API, dan Google Drive API untuk laporan pada folder uji. Versi kantor menggunakan identitas perusahaan, Shared Drive, model cloud yang disetujui, dan penjadwal 24/7. Pada fondasi saat ini, konektor produksi dan izin per akun masih berada pada lingkup PRD.

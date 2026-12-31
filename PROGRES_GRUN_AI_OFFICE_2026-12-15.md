@@ -84,30 +84,36 @@
 - Delapan permintaan di luar cakupan menampilkan “data belum tersedia” tanpa kueri Supabase, baik pada smoke test maupun layanan. Pick Up Uluwatu 22 Desember 2026 kembali cocok dengan view harian pada pemuatan 26 Desember pukul 12:56:47 WITA. Direct dan OTA tampil, B2B tidak memiliki baris, dan status kelengkapan tampil sebagai parsial.
 - Briefing Operations menampilkan enam bagian dengan label fixture dan `[USULAN]`. Price check Google Hotels menampilkan 27 baris penjual untuk inap 26 Desember 2026 dengan hasil yang sama seperti build sebelumnya.
 
+## Replay Pick Up Report Uluwatu di Asus · 28 Des 2026
+
+- Di Koordinator pada `:43101`, build `46585c2` dan `69496ea` menerima pasangan respons fixture sintetis yang identik untuk GET produksi harian dan GET Pick Up Uluwatu 22 Desember WITA. Kedua build menampilkan total dan rincian kanal yang sama, merekonsiliasi jumlah kanal dengan view harian, dan melabeli kelengkapan sebagai parsial. Ketiga tes Supabase lulus pada setiap build.
+- Total yang tercatat memungkinkan perbandingan pemuatan 26 dan 28 Desember. Penelusuran per kanal atau per reservasi memerlukan data historis yang belum ditemukan di penyimpanan lokal yang diperiksa.
+- Kedua GET baca-saja ke view Supabase dengan token yang tersimpan di profil layanan mengembalikan HTTP 401 (`PGRST303`, JWT kedaluwarsa). Jalur refresh sengaja tidak diuji. Proses replay ditutup, `:43101` kembali tertutup, dan `:3101` tetap merespons dari proses, build, dan profil sesi yang sama.
+
 ## Refresh sesi layanan Asus · 28 Desember 2026
 
 Permintaan Pick Up di layanan aktif memicu refresh resmi Supabase pada sesi yang sama. Masa berlaku token bertambah dan profil tetap bermode 0600. Jumlah kanal cocok dengan view harian untuk Uluwatu 22 Desember pada pemuatan 28 Desember pukul 18:57:12 WITA. Status kelengkapan parsial. Proses layanan tetap berjalan.
 
 ## Handoff Coordinator Workspace di Asus · 30 Desember 2026, 14.55 WITA
 
-**Kode:** branch lokal `feat/coordinator-workspace` di worktree `.local-work/coordinator-workspace`, mulai dari `fda7a8e`. Belum di-push dan belum punya PR. `fda7a8e` juga belum ada di GitHub.
+**Kode:** branch lokal `feat/coordinator-workspace` di worktree `.local-work/coordinator-workspace`, mulai dari `1e31ced`. Belum di-push dan belum punya PR. `1e31ced` juga belum ada di GitHub.
 
 | Commit | Hasil |
 | --- | --- |
-| `d8ddcf1` | Laporan PDF dan HTML yang divalidasi Rust, diminta lewat Koordinator |
-| `4c65edb` | Halaman Koordinator dan pusat notifikasi |
-| `8f888ee`, `7fe344c` | Rencana akses data melalui view milik GRÜN AI Office, tanpa skema `hermes` |
-| `10ca7cc`, `bc43324` | Daftar permintaan akses untuk manager, definisi metrik, dan preview `:43112` |
+| `5e65bdb` | Laporan PDF dan HTML yang divalidasi Rust, diminta lewat Koordinator |
+| `442f80f` | Halaman Koordinator dan pusat notifikasi |
+| `60ee54c`, `fccb8cc` | Rencana akses data melalui view milik GRÜN AI Office, tanpa skema `hermes` |
+| `f258662`, `6f44191` | Daftar permintaan akses untuk manager, definisi metrik, dan preview `:43112` |
 
-**Tes:** 122 tes Rust dan 64 tes Node lulus pada `bc43324`. Ke-14 langkah E2E lulus pada kode aplikasi yang sama sebelum perubahan dokumen.
+**Tes:** 122 tes Rust dan 64 tes Node lulus pada `6f44191`. Ke-14 langkah E2E lulus pada kode aplikasi yang sama sebelum perubahan dokumen.
 
 **Proses di Asus:**
 
 | Alamat | Isi | Perlakuan |
 | --- | --- | --- |
 | `:3101` | Layanan aktif | Jangan direstart |
-| `:43102` | Baseline `0d98940` dan timer briefing 08:05, 13:05, 19:05 WITA | Pertahankan sampai run 19:05 diverifikasi |
-| `:43112` | Preview Coordinator Workspace, `bc43324` | `python3 scripts/preview_workspace.py`, atau `--restart` untuk menyalin briefing terbaru |
+| `:43102` | Baseline `f62b24e` dan timer briefing 08:05, 13:05, 19:05 WITA | Pertahankan sampai run 19:05 diverifikasi |
+| `:43112` | Preview Coordinator Workspace, `6f44191` | `python3 scripts/preview_workspace.py`, atau `--restart` untuk menyalin briefing terbaru |
 
 **Uji live di `:43112`:** laporan Uluwatu 22 Desember 2026 terbit dengan status parsial. Permintaan Canggu 7 hari ditolak dengan alasan cakupan. Pratinjau, riwayat laporan, Morning Board, dan notifikasi terbuka tanpa galat JavaScript. Penyimpanan `:43102` tidak berubah.
 
@@ -129,20 +135,20 @@ Bagian ini menggantikan status `:43112` dan jumlah tes pada handoff 14.55 WITA. 
 
 | Commit lokal | Hasil |
 | --- | --- |
-| `959c5cb` | Dashboard berisi laporan terbaru, hasil setiap agen, dan laporan sebelumnya. Ask Coordinator hanya terbuka bila dipilih |
-| `db0d8be` | Revisi memakai jenis, properti, dan periode laporan yang sedang dibuka |
-| `b2b9e4d` | Aktivitas tugas yang selesai tidak menetap di panel percakapan |
+| `cf4d922` | Dashboard berisi laporan terbaru, hasil setiap agen, dan laporan sebelumnya. Ask Coordinator hanya terbuka bila dipilih |
+| `18ab0a9` | Revisi memakai jenis, properti, dan periode laporan yang sedang dibuka |
+| `a390a14` | Aktivitas tugas yang selesai tidak menetap di panel percakapan |
 
-- **Tes:** 125 tes Rust dan 68 tes Node lulus. E2E penuh lulus 14 dari 14 pada satu kali jalan sebelum `959c5cb`. Setelah kode percakapan berubah, hanya langkah yang memakainya dijalankan ulang, dan semuanya lulus pada kode terakhirnya. Laporan khusus dan notifikasi tidak timeout lagi.
+- **Tes:** 125 tes Rust dan 68 tes Node lulus. E2E penuh lulus 14 dari 14 pada satu kali jalan sebelum `cf4d922`. Setelah kode percakapan berubah, hanya langkah yang memakainya dijalankan ulang, dan semuanya lulus pada kode terakhirnya. Laporan khusus dan notifikasi tidak timeout lagi.
 - **Temuan yang diperbaiki:** bubble agen tertinggal saat koneksi putus di tengah delegasi, dan revisi menanyakan lagi properti laporan yang sedang dibuka.
 - **Uji live di `:43112`:** laporan langsung tampil tanpa permintaan chat, PDF dan HTML terunduh, revisi Uluwatu 22 Desember mempertahankan cakupannya, dan bubble agen hilang sendiri.
 - **Briefing:** `2026-12-30.7` sama di `:43102` dan `:43112`. Proses pengikut menyalin versi baru setiap menit dan hanya membaca penyimpanan `:43102`.
-- **Restart host:** Windows dimulai ulang pukul 16:25 WITA. `:3101` dan timer pulih sendiri. `:43102` dan `:43112` tidak, jadi `:43102` dijalankan lagi dengan `--restart` pada rilis yang sama, `0d98940`.
+- **Restart host:** Windows dimulai ulang pukul 16:25 WITA. `:3101` dan timer pulih sendiri. `:43102` dan `:43112` tidak, jadi `:43102` dijalankan lagi dengan `--restart` pada rilis yang sama, `f62b24e`.
 - **Timer 19:05 WITA:** belum jatuh tempo saat catatan ini dibuat. Run terakhir pukul 13:05 WITA berhasil.
 
 ## Kantor tanpa label dan halaman Koordinator bertab · 30 Desember 2026, 17.33 WITA
 
-Bagian ini menggantikan tampilan dashboard pada catatan 16.50 WITA. `:43112` menjalankan `821e131`. Commit ini masih lokal.
+Bagian ini menggantikan tampilan dashboard pada catatan 16.50 WITA. `:43112` menjalankan `70583fa`. Commit ini masih lokal.
 
 - **Kantor:** papan nama di lantai serta label dan titik di atas karakter dihapus. Nama tampil saat karakter diarahkan kursor atau mendapat fokus keyboard, dan ada di menu Tim. Bubble aktivitas kini menyebut nama agennya.
 - **Halaman Koordinator:** Ringkasan, Hasil Agen, dan Arsip. Ringkasan menempatkan Morning Board di samping laporan terbaru. Analisis, tabel, dan grafik dibuka lewat **Baca laporan**.
@@ -154,12 +160,12 @@ Bagian ini menggantikan tampilan dashboard pada catatan 16.50 WITA. `:43112` men
 
 ## Handoff: Koordinator satu halaman dan gerak · 31 Desember 2026, 00.45 WITA
 
-Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 WITA. `:43112` menjalankan `6000f84`. Semua commit masih lokal di `feat/coordinator-workspace`. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`.
+Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 WITA. `:43112` menjalankan `fe6a50e`. Semua commit masih lokal di `feat/coordinator-workspace`. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`.
 
 | Commit lokal | Hasil |
 | --- | --- |
-| `282f9ff` | Halaman Koordinator satu halaman, skala visual tunggal, gerak, kaca, dan perbaikan regresi |
-| `6000f84` | Satu kalimat temuan per baris Hasil agen, dan kanal terbesar pada temuan Pick Up |
+| `7d01f75` | Halaman Koordinator satu halaman, skala visual tunggal, gerak, kaca, dan perbaikan regresi |
+| `fe6a50e` | Satu kalimat temuan per baris Hasil agen, dan kanal terbesar pada temuan Pick Up |
 
 - **Halaman:** Morning Board di kiri dan laporan terbaru di kanan. Di ponsel laporan lebih dulu. **Baca laporan**, Hasil agen, dan Arsip dibuka di tempat. Arsip menampilkan lima versi per tanggal, dengan tombol untuk seluruh versinya.
 - **Gerak:** angka hanya bergerak bila metrik, properti, periode, dan satuannya sama. Menu Tim, notifikasi, dan Tanya Koordinator mengembang dari tombolnya. Lenis hanya menghaluskan roda tetikus. Dengan `prefers-reduced-motion`, semuanya langsung ke keadaan akhir.
@@ -176,7 +182,7 @@ Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 W
 | E2E gagal setelah WSL dimulai ulang | Pendaftaran `WSLInterop` hilang, dan Chrome 159 `--dump-dom` macet juga untuk halaman kosong | Program Windows dipanggil lewat `/init`, dan DOM dibaca lewat CDP |
 
 - **Polling 64 detik:** pada `:43112`, pemeriksaan tercatat di detik 61,6, 121,6, dan 181,6. Penyebab satu pengukuran lama yang kosong tidak terbukti. Satu celah yang bisa menimbulkannya sudah ditutup: permintaan yang macet kini berakhir setelah 20 detik.
-- **Tes:** 125 tes Rust, 73 tes Node, build produksi, dan 15 dari 15 langkah E2E lulus. E2E dijalankan pada `6000f84` dalam dua bagian bersamaan. Kontras teks terendah 5,11:1.
+- **Tes:** 125 tes Rust, 73 tes Node, build produksi, dan 15 dari 15 langkah E2E lulus. E2E dijalankan pada `fe6a50e` dalam dua bagian bersamaan. Kontras teks terendah 5,11:1.
 - **Uji live `:43112`, zoom 100%:** pada 1366×768 dan 1920×1080, judul, periode, status, KPI, dan **Baca laporan** terlihat tanpa menggulir (tepi bawah tombol di piksel 481). Pada 390×844 tidak ada yang melebar. PDF dan HTML terunduh, dan tidak ada galat JavaScript.
 
 **Run timer 19:05 WITA, 30 Desember 2026: tidak berhasil**
@@ -191,7 +197,7 @@ Bagian ini menggantikan tampilan bertab dan status `:43112` pada catatan 17.33 W
 
 - **Nomor versi 31 Desember:** membuka `:43112` setelah tengah malam menerbitkan `2026-12-31.1` di penyimpanannya sendiri. Run 08:05 di `:43102` akan memakai nomor yang sama, lalu salinannya menimpa versi itu. Bila `:43112` sudah punya nomor lebih tinggi, versi jadwal tidak tampil sebagai yang terbaru.
 - **Ketahanan jadwal:** run susulan mulai sebelum jaringan siap dan tidak diulang setelah dihentikan. Unit belum diubah karena termasuk baseline.
-- **`:43102`** dijalankan lagi pada rilis yang sama, `0d98940`, setelah WSL dimulai ulang.
+- **`:43102`** dijalankan lagi pada rilis yang sama, `f62b24e`, setelah WSL dimulai ulang.
 - **Dari handoff sebelumnya:** akses data, definisi metrik, `luna.env`, dan integrasi dengan `main` masih menunggu.
 
 **Langkah berikutnya:** periksa jurnal run 08:05 WITA 31 Desember, cocokkan versinya di `:43102` dan `:43112`, lalu putuskan perbaikan unit timer.
@@ -200,7 +206,7 @@ Tangkapan layar memuat data perusahaan, jadi disimpan di luar repo: `~/.local/st
 
 ## Handoff: satu sumber briefing dan jadwal yang tahan restart · 31 Desember 2026, 10.00 WITA
 
-Bagian ini menggantikan status `:43112`, unit timer, dan daftar “Yang masih kurang” pada catatan 00.45 WITA. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`. Kode ada di commit lokal `c949a54`, branch `feat/coordinator-workspace`.
+Bagian ini menggantikan status `:43112`, unit timer, dan daftar “Yang masih kurang” pada catatan 00.45 WITA. Batas kerjanya tetap: tanpa DDL, push, merge, atau restart `:3101`. Kode ada di commit lokal `bfd1921`, branch `feat/coordinator-workspace`.
 
 **Run terjadwal 08:05 WITA, 31 Desember 2026: berhasil, terlambat 27 menit**
 
@@ -220,12 +226,12 @@ Bagian ini menggantikan status `:43112`, unit timer, dan daftar “Yang masih ku
 | Laporan khusus dan revisi | Tetap dibuat dan disimpan di `:43112` |
 | Jadwal | `scripts/briefing_job.py`: menunggu jaringan, percobaan terbatas, satu kali per jadwal, dan melanjutkan run yang terputus. Rinciannya di README |
 
-**Tes pada kode `c949a54`:** 128 tes Rust, 79 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. Bagian yang tidak saling bergantung dijalankan bersamaan. Tiga skenario gagal, pulih, dan terputus juga lulus dengan biner rilis `0d98940`. Semua kegagalan diuji dengan sumber sintetis.
+**Tes pada kode `bfd1921`:** 128 tes Rust, 79 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. Bagian yang tidak saling bergantung dijalankan bersamaan. Tiga skenario gagal, pulih, dan terputus juga lulus dengan biner rilis `f62b24e`. Semua kegagalan diuji dengan sumber sintetis.
 
 **Keadaan di Asus**
 
 - Unit baru terpasang tanpa menghentikan apa pun. Timer aktif. Unit dijalankan sekali: jadwal 08:05 sudah selesai, jadi job berhenti tanpa membaca sumber.
-- `:43102` dijalankan lagi pada rilis yang sama, `0d98940`, karena WSL dimulai ulang pukul 09:19 dan 09:38 WITA. `:43112` menjalankan `c949a54`. `:3101` tidak direstart.
+- `:43102` dijalankan lagi pada rilis yang sama, `f62b24e`, karena WSL dimulai ulang pukul 09:19 dan 09:38 WITA. `:43112` menjalankan `bfd1921`. `:3101` tidak direstart.
 - `2026-12-31.1` sama di kedua preview, juga setelah `:43112` direstart. Arsip dan notifikasi tidak ganda.
 - Cadangan kedua penyimpanan dan unit lama: `~/.local/state/grun-ai-office/backup-before-briefing-sync.2026-12-31/`. Untuk mengembalikan unit, salin berkas dari folder `units`, lalu `systemctl --user daemon-reload`.
 
@@ -253,7 +259,7 @@ Konektor baca-saja untuk akun VHP Uluwatu dan Collective ada di `backend/src/vhp
 
 **Tes, semuanya sintetis:** 142 tes Rust, 88 tes Node, build produksi, dan 16 dari 16 langkah E2E lulus. E2E dijalankan sebelum perbaikan terakhir pada keluaran `--pilot`, yang tidak dipakai server atau halaman. Tes server tiruan mencakup sesi yang ditolak dan habis, login salah, gangguan sementara, pembatasan request, respons kosong dan rusak, baris ganda, proses yang dimatikan paksa, dan dua penarikan bersamaan.
 
-**Preview:** `:43112` tetap menjalankan `c949a54`, karena perubahan ini tidak mengubah server atau halaman.
+**Preview:** `:43112` tetap menjalankan `bfd1921`, karena perubahan ini tidak mengubah server atau halaman.
 
 **Langkah berikutnya**
 
@@ -265,7 +271,7 @@ Konektor baca-saja untuk akun VHP Uluwatu dan Collective ada di `backend/src/vhp
 
 ## Handoff: halaman Koordinator satu layar dengan panel baca · 31 Desember 2026, 12.00 WITA
 
-Halaman Koordinator di desktop kini satu layar tanpa gulir. Laporan, temuan, dan arsip dibuka di panel yang tumbuh dari kartunya, bukan di accordion. Kodenya di commit `7bf711d` dan terpasang hanya di `:43112`. Backend, konektor VHP, dan scheduler tidak berubah dari `be631e2`.
+Halaman Koordinator di desktop kini satu layar tanpa gulir. Laporan, temuan, dan arsip dibuka di panel yang tumbuh dari kartunya, bukan di accordion. Kodenya di commit `a2423b0` dan terpasang hanya di `:43112`. Backend, konektor VHP, dan scheduler tidak berubah dari `fb995e1`.
 
 | Bagian | Keadaan |
 | --- | --- |
@@ -296,7 +302,7 @@ Video 40 detik dan potret layar berisi data perusahaan, jadi disimpan di luar re
 
 Pilot VHP selesai dan hasilnya sudah dipakai agen, Reporting Desk, dan Koordinator. Halaman Koordinator kini berpusat pada grafik. Semuanya ada di branch lokal `feat/coordinator-workspace` dan terpasang hanya di `:43112`.
 
-**VHP Direct API** (`9516a37` sampai `16c0674`)
+**VHP Direct API** (`1608db8` sampai `5c641e0`)
 
 | Bagian | Keadaan |
 | --- | --- |
@@ -306,7 +312,7 @@ Pilot VHP selesai dan hasilnya sudah dipakai agen, Reporting Desk, dan Koordinat
 | Sumber resmi | Tetap Supabase. VHP hanya mengisi tanggal dan properti yang belum ada di sana, dengan labelnya sendiri |
 | Penarikan otomatis | Tidak aktif. Menunggu kepastian biaya dan batas request dari penyedia |
 
-**Grafik** (`b3f5429` dan commit sesudahnya)
+**Grafik** (`c0f6590` dan commit sesudahnya)
 
 - Satu `ChartSpec` di Rust dipakai dashboard, Morning Board, Sales Production, HTML, dan PDF. Aturannya ada di [kontrak visualisasi](contracts/visualization.md).
 - Bentuk yang tampil dengan data nyata: batang terurut, batang berkelompok, selisih, garis harian, dan heatmap. Bullet siap, tetapi menunggu jumlah kamar jual resmi.
@@ -377,3 +383,29 @@ Semua modul Koordinator kini memakai satu susunan laporan, dan percakapan mengik
 1. Manager mengirim permintaan menurut [urutan tindak lanjut](contracts/data-access-request.md#urutan-tindak-lanjut), mulai dari dua booking Event Uluwatu.
 2. Setiap jawaban dikerjakan dengan cara yang sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di capability matrix.
 3. Penarikan VHP otomatis tetap mati sampai biaya, batas request, dan rekonsiliasi dikonfirmasi.
+
+## Handoff: perbaikan final dan integrasi ke `main` · 31 Desember 2026, malam
+
+Seluruh progres Coordinator Workspace kini ada di `main`. Mulai sekarang `main` menjadi acuan kedua laptop.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Kantor | Status Siaga, pekerjaan terakhir, dan bubble hasil dihapus. Bubble dan menu Tim hanya menyebut pekerjaan yang sedang berjalan. Hanya karakter Koordinator yang membuka halamannya |
+| Laporan | Deretan Tabel, Metodologi, Data belum tersedia, Sumber, dan Riwayat versi dihapus beserta panelnya. Informasinya tetap ada di PDF, HTML, arsip, dan backend. Kepala laporan tidak berubah |
+| Grafik | Semua grafik laporan tampil langsung di halaman yang sama. Fungsi tanpa data menampilkan status di kepalanya dan satu alasan |
+| Morning Board | Isinya menyesuaikan tinggi layar, jadi grafik yang tampil tidak terpotong pada 1366×768 |
+| Isi `main` sebelumnya | Pembanding tahun lalu, OTB 30 malam, dan matriks ADR sudah ada di branch ini sebagai commit setara. Isinya diperiksa identik |
+
+**Riwayat commit ditulis ulang sebelum dipublikasikan.** Repo ini publik, sedangkan beberapa commit lokal memuat angka produksi nyata di tes dan catatan. Angkanya diganti contoh atau dihapus, dan SHA di catatan ini disesuaikan. Riwayat aslinya hanya ada di Asus, di branch lokal `feat/coordinator-workspace`. **Jangan push branch itu.** Hal yang sama berlaku untuk branch lokal lain yang dibuat sebelum integrasi ini.
+
+**Tes pada hasil gabungan:** 173 tes Rust, 102 tes Node, build produksi, dan 18 langkah E2E lulus. Regresi baru memeriksa tidak adanya status menganggur, bubble tanpa pekerjaan, dan deretan rincian, serta bahwa semua grafik tampil dan grafik papan utuh.
+
+**Proses di Asus:** `:3101`, baseline `:43102`, dan timer briefing tidak diubah. Hanya `:43112` yang memakai build baru. Nama rilis yang sudah terpasang masih memakai SHA lama: baseline `:43102` di `release-0d98940` sama dengan `f62b24e`, dan job briefing di `c949a54` sama dengan `bfd1921`. Penarikan VHP otomatis tetap mati.
+
+**Mulai dari clone baru**
+
+1. Ikuti [Jalankan setelah clone](README.md#jalankan-setelah-clone). Tanpa konfigurasi sumber, fungsi yang belum punya data menyebut alasannya.
+2. Kredensial, ID Sheet, dan snapshot disimpan di luar repo, di `~/.config/grun-ai-office` dan `~/.local/state/grun-ai-office`.
+3. Di Asus, `python3 scripts/preview_workspace.py` memasang HEAD ke `:43112`.
+
+**Langkah berikutnya:** [permintaan akses data](contracts/data-access-request.md) dan [roadmap](contracts/capability-matrix.md#roadmap).

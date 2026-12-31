@@ -1,6 +1,6 @@
 # Capability matrix GRÜN AI Office
 
-Keadaan 31 Desember 2026, branch lokal `feat/coordinator-workspace`. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
+Keadaan 31 Desember 2026, sudah masuk `main`. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
 
 ## Cara membaca
 
