@@ -137,8 +137,7 @@ impl SalesReport {
             out.missing.push(Missing { title: "Malam tanpa data".into(), reason: format!("{absent} dari {asked} malam belum ditarik dari VHP.") });
         }
         out.missing.push(Missing { title: "Room revenue".into(), reason: "VHP mengirim lodging nett. Basis revenue untuk laporan ini menunggu keputusan definisi V11.".into() });
-        out.findings.push(format!("{} room nights in-house pada {} malam inap, {} di antaranya complimentary.",
-            text(rooms, Unit::Count), text(self.nights.len(), Unit::Count), text(free, Unit::Count)));
+        out.findings.push(format!("{} room nights in-house, {} di antaranya complimentary.", text(rooms, Unit::Count), text(free, Unit::Count)));
         out.recommendations.push("Cocokkan satu malam dengan laporan Room Production di VHP sebelum dipakai untuk keputusan.".into());
         out.sections.push(Section::new("Kamar in-house per malam", Table::new(
             &[("Tanggal inap", Unit::Text), ("Kamar in-house", Unit::Count), ("Complimentary", Unit::Count)],

@@ -1270,4 +1270,24 @@ mod tests {
         assert_eq!((item["topic"].as_str(), item["lead"]["value"].as_str(), item["property"].as_str()), (Some("langsung"), Some("1"), Some("Uluwatu")));
         assert_eq!(item["context"], "1 booking · data 31 Des · parsial");
     }
+
+    #[test]
+    fn room_production_reports_only_the_nights_it_has() {
+        use crate::vhp::samples::{direct, night};
+        let folder = tempfile::tempdir().unwrap();
+        for (date, rooms) in [("2026-12-28", 11), ("2026-12-29", 12), ("2026-12-30", 15)] {
+            night(folder.path(), date, rooms, true);
+        }
+        let source = SalesSource::only_direct(direct(folder.path()));
+        let now = DateTime::parse_from_rfc3339("2026-12-31T12:45:00+08:00").unwrap();
+        let read = |start: &str| super::read(Some(&source), Property::Uluwatu, DateRange { start: day(start), end: day("2026-12-30") }, now, Blocks::ROOMS);
+        let whole = read("2026-12-28").room_production().unwrap();
+        whole.validate().unwrap();
+        assert_eq!(whole.findings, ["38 room nights in-house, 6 di antaranya complimentary."]);
+        assert!(!whole.missing.iter().any(|item| item.title == "Malam tanpa data"));
+        let partial = read("2026-12-27").room_production().unwrap();
+        partial.validate().unwrap();
+        assert!(partial.missing.iter().any(|item| item.reason == "1 dari 4 malam belum ditarik dari VHP."));
+        assert!(super::read(Some(&source), Property::Ubud, DateRange::day(day("2026-12-30")), now, Blocks::ROOMS).room_production().is_none());
+    }
 }

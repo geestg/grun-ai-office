@@ -130,6 +130,12 @@ pub(crate) mod tests {
         write(folder, account, "rsvList", date, &stored);
     }
 
+    pub(crate) fn night(folder: &std::path::Path, date: &str, rooms: i64, complete: bool) {
+        let house = json!({"in-house": {"rooms": rooms, "complimentary_rooms": 2, "lodging": 1, "rooms_by_type": {}, "duplicates": 0}});
+        write(folder, "uluwatu", "inhouseGuestList", date, &json!({"version": 1, "loaded_at": "2026-12-31T12:00:00+08:00", "checked_at": "2026-12-31T12:30:00+08:00",
+            "failed_at": null, "complete": complete, "synthetic": false, "figures": house, "properties": {"GRÜN Uluwatu": house}}));
+    }
+
     fn write(folder: &std::path::Path, account: &str, endpoint: &str, date: &str, stored: &Value) {
         let folder = folder.join(account).join(endpoint);
         fs::create_dir_all(&folder).unwrap();
@@ -170,11 +176,8 @@ pub(crate) mod tests {
     #[test]
     fn a_night_counts_only_after_it_has_passed() {
         let folder = tempfile::tempdir().unwrap();
-        let house = |rooms: i64| json!({"in-house": {"rooms": rooms, "complimentary_rooms": 2, "lodging": 1, "rooms_by_type": {}, "duplicates": 0}});
-        for (date, rooms, complete) in [("2026-12-29", 12, true), ("2026-12-30", 15, false)] {
-            write(folder.path(), "uluwatu", "inhouseGuestList", date, &json!({"version": 1, "loaded_at": "2026-12-31T12:00:00+08:00", "checked_at": "2026-12-31T12:30:00+08:00",
-                "failed_at": null, "complete": complete, "synthetic": false, "figures": house(rooms), "properties": {"GRÜN Uluwatu": house(rooms)}}));
-        }
+        night(folder.path(), "2026-12-29", 12, true);
+        night(folder.path(), "2026-12-30", 15, false);
         let nights = direct(folder.path()).nights(Property::Uluwatu, range("2026-12-28", "2026-12-30"));
         assert_eq!(nights.iter().map(|night| (night.date.to_string(), night.rooms, night.complimentary)).collect::<Vec<_>>(), [("2026-12-29".into(), 12, 2)]);
     }
