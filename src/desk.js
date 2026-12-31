@@ -65,7 +65,7 @@ function place(parent, nodes) {
   nodes.forEach((node, at) => { if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] || null); });
 }
 
-export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLoad }) {
+export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, onFeed, canLoad }) {
   const root = $('workspace');
   const main = $('desk-main');
   const board = $('board');
@@ -423,6 +423,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
     running ??= office('feed', 'json', AbortSignal.timeout(LIMIT_MS)).then((found) => {
       feed = found;
       trouble = '';
+      onFeed();
       tell(found.reports);
       headline();
       // Data yang sama tidak menggambar apa pun, jadi angkanya juga tidak bergerak lagi.
@@ -448,6 +449,7 @@ export function createDesk({ onAsk, onNeedCode, onNews, onSeen, onAddress, canLo
     reader,
     welcome,
     cover,
+    get feed() { return feed; },
     show(view = '', id = '', query = '') {
       headline();
       target = view ? [view, id, query] : null;

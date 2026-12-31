@@ -112,12 +112,15 @@ details[open] > summary .ico { rotate: 180deg; }
 
 /* ---------- kaca: permukaan yang mengembang dari tombolnya, di menu Tim, notifikasi, dan percakapan ---------- */
 .glass { position: absolute; z-index: -1; inset: 0; border: 1px solid #fff; border-radius: var(--r3); background: var(--glass); backdrop-filter: blur(20px) saturate(120%); box-shadow: var(--shadow); }
-#more-menu { position: absolute; top: calc(100% + 16px); left: 0; width: min(328px, 92vw); isolation: isolate; }
-#more-agents { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; max-height: 68dvh; overflow: auto; padding: 16px; border-radius: var(--r3); }
-#more-menu .individual-agents { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; column-gap: inherit; padding-top: 8px; border-top: 1px solid var(--line); }
-#more-menu h2 { margin: 0 8px 4px; color: var(--ink-soft); font-size: var(--t1); }
-#more-menu button { display: block; width: 100%; min-height: 40px; padding: 8px; border-radius: var(--r1); text-align: left; }
-#more-menu button[aria-pressed='true'] { background: var(--deep); color: #fff; }
+#more-menu { position: absolute; top: calc(100% + 16px); left: 0; width: min(384px, calc(100vw - 2 * var(--gutter))); isolation: isolate; }
+#more-agents { max-height: 72dvh; margin: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 16px; border-radius: var(--r3); list-style: none; }
+/* pemantau aktivitas tim: nama, status, dan pekerjaannya */
+.member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; padding: 8px 0; }
+.member + .member { border-top: 1px solid var(--line); }
+.member .work { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: var(--t2); line-height: 18px; }
+.state { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); font-size: var(--t2); white-space: nowrap; }
+.state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #87938c; }
+.state[data-state='working']::before { background: var(--warn); }
 
 /* ---------- kanvas kantor ---------- */
 #stage { position: fixed; top: var(--top); bottom: var(--bottom); left: 0; right: 0; z-index: 1; overflow: hidden; }
@@ -145,6 +148,8 @@ details[open] > summary .ico { rotate: 180deg; }
 .say::after { content: ''; position: absolute; left: calc(50% + var(--shift)); bottom: -4px; width: 8px; height: 8px; margin-left: -4px; background: inherit; rotate: 45deg; }
 .say.below::after { bottom: auto; top: -4px; }
 .say small { display: block; color: var(--ink-soft); font-size: var(--t1); }
+.say.info { pointer-events: none; }
+.say .work { display: block; margin-top: 4px; }
 .say button { display: block; min-height: 32px; margin-bottom: -4px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; cursor: pointer; }
 .say button:hover { text-decoration: underline; text-underline-offset: 4px; }
 @keyframes reveal { from { opacity: 0; } }
@@ -721,10 +726,7 @@ body[data-panel='page'] .toast + .toast { display: none; }
   #topbar nav > button, #chips-more { padding: 0 12px; }
   #room i { display: block; }
   #room span { display: none; }
-  .more-wrap { position: static; } /* menu sejajar tepi header supaya tidak keluar layar */
-  #more-menu { top: calc(100% + 8px); }
-  #more-agents { gap: 8px; padding: 12px; }
-  #notice-menu { position: fixed; top: 72px; left: var(--gutter); right: var(--gutter); width: auto; }
+  #more-menu, #notice-menu { position: fixed; top: 72px; left: var(--gutter); right: var(--gutter); width: auto; }
   #toasts { top: 72px; }
   .desk-flow { gap: 12px; padding: 76px var(--gutter) 20px; }
   .desk-head { flex-wrap: wrap; min-height: 0; padding: 0 4px; }

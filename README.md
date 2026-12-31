@@ -186,7 +186,7 @@ Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak bol
 2. **Koordinator satu-satunya tempat bekerja.** Analisis, laporan, revisi, unduhan, arsip, dan Morning Board hanya ada di halaman itu.
 3. **Satu pintu percakapan:** tombol **Tanya Koordinator**. Agen lain tidak punya kolom pesan.
 4. **Satu halaman.** Analisis baru menjadi fungsi bisnis di `src/functions.js` dan `backend/src/modules.rs`, lalu dibuka di panel baca yang sama. Agen atau konektor baru tidak mendapat halaman sendiri.
-5. **Semua jalan menuju Koordinator.** Klik karakter, menu Tim, tombol di bubble, notifikasi, dan alamat lama diterjemahkan `readHash` ke satu konteks di halaman itu.
+5. **Hanya karakter Koordinator yang membuka Koordinator.** Klik agen lain memunculkan bubble sementara berisi nama, status, dan pekerjaan aktual atau terakhirnya. Halaman, alamat, laporan, dan percakapan tidak berubah. Menu Tim hanya memantau. Aturannya ada di `pickCharacter`, `src/activity.js`. Jalan lain ke Koordinator adalah navigasi utama, tombol eksplisit pada bubble hasil kerja, notifikasi, dan alamat lama yang diterjemahkan `readHash`.
 6. **Bubble hanya untuk pekerjaan nyata.** Tahapnya dikirim backend saat tugas berjalan: mengambil, memvalidasi, menganalisis, menyusun, selesai, atau gagal. Tidak ada aktivitas simulasi.
 
 | Fungsi | Isi | Agen |
@@ -223,7 +223,7 @@ Unduhan PDF dan HTML dibuat dari dokumen yang sama dengan yang tampil, termasuk 
 
 **Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. **Tanya atau revisi** pada laporan menyiapkan konteksnya. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
 
-Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim. Bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, atau menerbitkan hasil baru. Mengeklik karakter membuka hasil kerjanya di halaman Koordinator.
+Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim bersama status dan pekerjaannya. Bubble di atas karakter muncul sementara saat agen mengerjakan tugas, selesai, menerbitkan hasil baru, atau diklik. Hanya klik pada Koordinator yang membuka halaman kerja.
 
 Laporan khusus diminta lewat formulir **Laporan khusus** atau pesan, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
 

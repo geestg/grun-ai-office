@@ -238,7 +238,9 @@ export function createStage(canvas, { ops = null } = {}) {
       for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) for (const y of [0, b.wallH]) pts.push(project(new THREE.Vector3(x, y, z)));
       return { l: Math.min(...pts.map((p) => p.x)), r: Math.max(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), b: Math.max(...pts.map((p) => p.y)), ...free() };
     },
-    setRing(char, color) {
+    // `only`: lepaskan cincinnya hanya bila masih di karakter itu.
+    setRing(char, color, only) {
+      if (only && only !== ringTarget) return;
       if (char && char !== ringTarget) ringIn = 0;
       ringTarget = char;
       if (char) ring.material.color.set(color);

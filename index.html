@@ -4,7 +4,7 @@
 <body>
  <header id="topbar">
   <div class="brand">Grün AI Office</div>
-  <nav aria-label="Navigasi kantor"><span id="nav-pill" aria-hidden="true" hidden></span><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="report"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden><div class="glass"></div><div id="more-agents" class="glass-body"></div></div></div></nav>
+  <nav aria-label="Navigasi kantor"><span id="nav-pill" aria-hidden="true" hidden></span><button id="home" type="button">Kantor</button><button id="room" type="button" aria-label="Koordinator"><i data-icon="report"></i><span>Koordinator</span></button><div class="more-wrap"><button id="chips-more" type="button" aria-expanded="false" aria-controls="more-menu">Tim <i data-icon="chevron-down"></i></button><div id="more-menu" hidden><div class="glass"></div><ul id="more-agents" class="glass-body" tabindex="0" aria-label="Aktivitas tim"></ul></div></div></nav>
   <div class="notice-wrap"><button id="notice-button" type="button" aria-label="Notifikasi" aria-expanded="false" aria-controls="notice-menu"><i data-icon="bell"></i><span id="notice-count" aria-hidden="true" hidden></span></button>
    <section id="notice-menu" aria-label="Notifikasi" hidden><div class="glass"></div><div class="glass-body"><header><h2>Notifikasi</h2><button id="notice-read" class="link" type="button" hidden>Tandai semua dibaca</button></header><p id="notice-status" role="status"></p><div id="notice-list"></div></div></section></div>
  </header>
@@ -37,7 +37,7 @@
   <div id="thread" class="thread"><div id="task-activity" class="task-activity" role="status" hidden></div><div id="messages" class="messages" role="log" aria-live="polite"></div></div>
   <form id="composer" class="composer" autocomplete="off"><textarea id="input" aria-label="Pesan untuk Koordinator" rows="1" placeholder="Tulis pertanyaan atau revisi…" maxlength="4000" enterkeyhint="send"></textarea><button id="btn-send" disabled type="submit" data-icon="send" aria-label="Kirim"></button></form>
  </div></aside>
- <main id="stage"><canvas id="scene" tabindex="-1" aria-label="Kantor virtual GRÜN. Pilih karakter atau buka menu Tim."></canvas><div id="tags"></div>
+ <main id="stage"><canvas id="scene" tabindex="-1" aria-label="Kantor virtual GRÜN. Klik karakter untuk melihat pekerjaannya. Koordinator membuka halaman kerjanya."></canvas><div id="tags"></div>
   </main>
  <div id="banner" hidden role="status"></div>
  <div id="gate" class="gate" hidden><form id="gate-form" class="gate-card">

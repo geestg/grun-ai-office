@@ -258,7 +258,7 @@ try {
       { type: code },
       { key: 'Enter' },
       { as: 'opened', waitFor: `document.getElementById('gate').hidden`, timeout: 20000 },
-      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="coordinator"]'),
+      ...clickOn('#room'),
       { as: 'coordinator', waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator' && document.getElementById('ask').hidden` },
     ])).named;
     assert.equal(v.gate, true, 'gerbang PIN seharusnya muncul');
@@ -310,9 +310,8 @@ try {
     for (const gone of ['floor-focus', 'floor-label', 'room-label', 'chip-group', 'Fokus lantai', 'Lantai 1', 'Lantai 2', 'floor-report', 'report-open']) {
       assert.ok(!html.includes(gone), `sisa tampilan dua lantai: ${gone}`);
     }
-    for (const agent of AGENTS) assert.ok(html.includes(`data-key="${agent.id}"`));
-    assert.match(html, /data-key="operations-desk"/);
-    // Satu tombol per karakter (9 agen + Operations), tanpa label ruang.
+    // Satu tombol per karakter (9 agen + Operations) dan satu baris pemantau di menu Tim, tanpa label ruang.
+    for (const id of [...AGENTS.map((agent) => agent.id), 'operations-desk']) assert.equal(html.split(`data-agent="${id}"`).length - 1, 2, id);
     assert.equal(new Set(html.match(/data-agent="[^"]+"/g) || []).size, 10);
     assert.doesNotMatch(html, /id="(?:report-panel|report-btn|room-chat)"/);
     assert.doesNotMatch(html, /id="(?:panel|ops-panel|ops-tag|briefing-bubble)"/, 'panel lama sudah dihapus');
@@ -326,26 +325,27 @@ try {
     assert.match(html, /<aside id="ask"[^>]*hidden/, 'percakapan hanya terbuka bila dipilih');
     assert.equal((html.match(/<textarea/g) || []).length, 1, 'hanya Koordinator yang punya kolom pesan');
   });
-  await step('Karakter: nama hanya saat kursor atau fokus, klik dan Enter membuka Koordinator, Tanya Koordinator menjawab', async () => {
+  await step('Karakter: klik setiap agen hanya memunculkan bubble sementara, hanya Koordinator membuka Workspace, Tanya Koordinator menjawab', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
-    const body = (id) => `(() => { const t = document.querySelector('[data-agent="${id}"]'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()`;
-    const waves = (id) => `Number(document.querySelector('[data-agent="${id}"]').dataset.waves || 0)`;
+    const body = (id) => `(() => { const t = document.querySelector('.tag[data-agent="${id}"]'); return { x: +t.dataset.bodyX, y: +t.dataset.bodyY }; })()`;
+    const waves = (id) => `Number(document.querySelector('.tag[data-agent="${id}"]').dataset.waves || 0)`;
     // karakter duduk di mejanya, kamera tidak sedang beranimasi, dan titik kliknya jatuh di kanvas
-    const still = (id) => `['seated', 'stretch'].includes(document.querySelector('[data-agent="${id}"]').dataset.action) && document.getElementById('stage').dataset.settled === '1' && document.elementFromPoint(+document.querySelector('[data-agent="${id}"]').dataset.bodyX, +document.querySelector('[data-agent="${id}"]').dataset.bodyY)?.id === 'scene'`;
+    const still = (id) => `['seated', 'stretch'].includes(document.querySelector('.tag[data-agent="${id}"]').dataset.action) && document.getElementById('stage').dataset.settled === '1' && document.elementFromPoint(+document.querySelector('.tag[data-agent="${id}"]').dataset.bodyX, +document.querySelector('.tag[data-agent="${id}"]').dataset.bodyY)?.id === 'scene'`;
     // Nama yang benar-benar terlihat di kantor.
     const names = `[...document.querySelectorAll('.tag')].filter((t) => getComputedStyle(t).opacity !== '0').map((t) => t.dataset.agent).join()`;
-    const page = (id) => `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator/agen/${id}'`;
+    // Kantor tetap Kantor: halaman, alamat, laporan, dan percakapan tidak berubah.
+    const office = `document.body.dataset.panel === '' && location.hash === '' && document.getElementById('workspace').hidden && document.getElementById('reader').hidden && document.getElementById('ask').hidden`;
+    const told = (id) => `(() => { const all = [...document.querySelectorAll('.say.info')], own = all.find((el) => el.dataset.from === '${id}'); return { office: ${office}, count: all.length, name: own?.querySelector('small').textContent, state: own?.querySelector('.state').textContent, work: own?.querySelector('.work').textContent.trim().length > 0, controls: own?.querySelectorAll('button, a, input, textarea').length }; })()`;
+    const others = [...AGENTS.map((agent) => agent.id).filter((id) => id !== 'coordinator'), 'operations-desk'];
     const visit = (id) => [
       { waitFor: still(id), timeout: 60000 }, { as: `before-${id}`, eval: waves(id) }, { clickAt: body(id) },
-      { as: `opened-${id}`, waitFor: page(id), timeout: 8000 },
-      // Kantor berhenti digambar di balik halaman, jadi lambaiannya dihitung setelah kembali.
-      { wait: 900 }, ...clickOn('#home'), { waitFor: `document.body.dataset.panel === '' && document.getElementById('workspace').hidden` }, { wait: 800 },
-      { as: `after-${id}`, eval: waves(id) },
+      { waitFor: `document.querySelector('.say.info[data-from="${id}"]')`, timeout: 5000 }, { wait: 300 },
+      { as: `told-${id}`, eval: told(id) }, { as: `after-${id}`, eval: waves(id) },
     ];
     const v = (await interact([
       { viewport: { w: 1440, h: 900 } },
       { nav: `${vite.url}/#lantai-2` },
-      { as: 'ready', waitFor: `!document.getElementById('loading') && document.querySelector('[data-agent="operations-desk"]').dataset.bodyX && document.querySelector('#stage').dataset.roomFit`, timeout: 20000 },
+      { as: 'ready', waitFor: `!document.getElementById('loading') && document.querySelector('.tag[data-agent="operations-desk"]').dataset.bodyX && document.querySelector('#stage').dataset.roomFit`, timeout: 20000 },
       { as: 'hash', eval: 'location.hash' },
       { waitFor: still('operations-desk'), timeout: 60000 },
       { as: 'named', eval: names },
@@ -354,19 +354,21 @@ try {
       { as: 'hovered', waitFor: `${names} === 'operations-desk'`, timeout: 5000 },
       { moveTo: `({ x: 4, y: 4 })` },
       { as: 'unhovered', waitFor: `${names} === ''`, timeout: 5000 },
-      ...visit('operations-desk'), ...visit('social-media'),
-      // Keyboard: Tab mencapai karakter, namanya terlihat, dan Enter membuka hasil kerjanya.
+      ...others.flatMap(visit),
+      { as: 'gone', waitFor: `!document.querySelector('.say.info')`, timeout: 9000 },
+      { as: 'still', eval: office },
+      // Keyboard: Tab mencapai karakter, namanya terlihat, dan Enter berlaku sama seperti klik.
       { moveTo: `({ x: 4, y: 4 })` },
       { eval: `(document.activeElement.blur(), document.querySelector('.tag[data-agent="coordinator"]').focus(), true)` },
       { key: 'Tab' },
       { as: 'focused', waitFor: `document.activeElement.matches('.tag') && document.activeElement.dataset.agent !== 'coordinator' && ${names} === document.activeElement.dataset.agent`, timeout: 5000 },
       { as: 'focusedId', eval: 'document.activeElement.dataset.agent' },
       { key: 'Enter' },
-      { as: 'focusOpened', waitFor: `document.body.dataset.panel === 'page' && location.hash.startsWith('#ruang-koordinator/agen/')` },
-      { as: 'focusHash', eval: 'location.hash' },
-      ...clickOn('#chips-more'), ...clickOn('#more-menu [data-key="social-media"]'),
-      { as: 'agentPage', waitFor: page('social-media') },
-      ...clickOn('#room'),
+      { as: 'focusTold', waitFor: `${office} && document.querySelector('.say.info')?.dataset.from === document.activeElement.dataset.agent`, timeout: 5000 },
+      { moveTo: `({ x: 4, y: 4 })` },
+      { waitFor: still('coordinator'), timeout: 60000 }, { clickAt: body('coordinator') },
+      { as: 'workspace', waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator' && document.getElementById('ask').hidden && document.getElementById('reader').hidden`, timeout: 8000 },
+      { as: 'noBubble', eval: `!document.querySelector('.say.info')` },
       ...clickOn('#ask-open'),
       ...clickOn('#input'),
       { type: 'Ringkas laporan demo Sales.' },
@@ -377,19 +379,22 @@ try {
       ...clickOn('#home'),
       { waitFor: `document.body.dataset.panel === ''` },
       // Karakter sesekali berjalan ke coffee bar atau meja rapat lalu kembali.
-      { as: 'walking', waitFor: `[...document.querySelectorAll('[data-agent]')].some((t) => ['out', 'pause', 'back'].includes(t.dataset.action))`, timeout: 60000 },
-      { as: 'awayMax', eval: `[...document.querySelectorAll('[data-agent]')].filter((t) => ['rising', 'out', 'pause', 'back', 'sitting'].includes(t.dataset.action)).length` },
+      { as: 'walking', waitFor: `[...document.querySelectorAll('.tag[data-agent]')].some((t) => ['out', 'pause', 'back'].includes(t.dataset.action))`, timeout: 60000 },
+      { as: 'awayMax', eval: `[...document.querySelectorAll('.tag[data-agent]')].filter((t) => ['rising', 'out', 'pause', 'back', 'sitting'].includes(t.dataset.action)).length` },
     ])).named;
     assert.equal(v.ready, true, 'kantor tidak siap');
     assert.equal(v.hash, '', '#lantai-2 dialihkan ke tampilan biasa');
     assert.deepEqual([v.named, v.signs], ['', false], 'tidak ada nama atau papan permanen di kantor');
     assert.deepEqual([v.hovered, v.unhovered], [true, true], 'nama hanya tampil selama karakternya diarahkan kursor');
-    for (const id of ['operations-desk', 'social-media']) {
-      assert.equal(v[`opened-${id}`], true, `klik ${id} membuka Koordinator`);
+    const titles = Object.fromEntries([...AGENTS.map(({ id, name }) => [id, name]), ['operations-desk', 'Operations']]);
+    for (const id of others) {
+      assert.deepEqual(v[`told-${id}`], { office: true, count: 1, name: titles[id], state: v[`told-${id}`].state, work: true, controls: 0 }, `klik ${id} hanya memunculkan bubble`);
+      assert.match(v[`told-${id}`].state, /^(?:Siaga|Bekerja)$/, id);
       assert.equal(v[`after-${id}`], v[`before-${id}`] + 1, `${id} melambai saat diklik`);
     }
-    assert.deepEqual([v.focused, v.focusOpened, v.focusHash], [true, true, `#ruang-koordinator/agen/${v.focusedId}`], 'nama tampil saat fokus dan Enter membuka hasilnya');
-    assert.equal(v.agentPage, true, 'menu Tim membuka hasil kerja agen');
+    assert.deepEqual([v.gone, v.still], [true, true], 'bubble hilang sendiri dan Kantor tidak berpindah');
+    assert.deepEqual([v.focused, v.focusTold], [true, true], 'nama tampil saat fokus; Enter memunculkan bubble yang sama');
+    assert.deepEqual([v.workspace, v.noBubble], [true, true], 'klik Koordinator membuka Workspace');
     assert.equal(v.reply, true, 'jawaban Koordinator tampil di UI');
     assert.equal(v.chatClosed, true, 'Escape menutup percakapan dan fokus kembali ke tombolnya');
     assert.equal(v.walking, true, 'tidak ada karakter yang berjalan dalam 60 detik');
@@ -419,7 +424,7 @@ try {
       const tags = all('.tag.on');
       return {
         pairs, cut, railOverflow: rail.scrollWidth > rail.clientWidth,
-        hiddenChips: chips.filter((b) => b.hidden).map((b) => b.textContent), menu: all('#more-menu button').map((b) => b.textContent), moreShown: !q('#chips-more').hidden,
+        hiddenChips: chips.filter((b) => b.hidden).map((b) => b.textContent), menu: all('#more-menu .member').map((b) => b.dataset.agent), moreShown: !q('#chips-more').hidden,
         tags: tags.length, named: tags.filter((t) => getComputedStyle(t).opacity !== '0').map((t) => t.dataset.agent), tagsOut: tags.filter((t) => !inside(box(t), stage)).map((t) => t.dataset.agent),
         room: { l, t, r, b, w, h, inside: l >= 0 && t >= 0 && r <= w && b <= h, fill: Math.max((r - l) / w, (b - t) / h) },
         pageScroll: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight,
@@ -442,14 +447,14 @@ try {
       { nav: `${vite.url}/` },
       { waitFor: `!document.getElementById('loading') && !document.getElementById('chips-more').hidden`, timeout: 20000 },
       { wait: 1200 },
-      // Tab yang tidak muat dijangkau lewat menu "Lainnya"; Operations ada di sana pada 1024.
+      // Menu Tim memantau semua agen; barisnya bukan tombol.
       ...clickOn('#chips-more'),
-      { as: 'opsInMenu', eval: `Boolean(document.querySelector('#more-menu [data-key="operations-desk"]'))` },
       { as: 'menuOpen', waitFor: `!document.getElementById('more-menu').hidden` },
-      { as: 'menuBox', eval: `(() => { const m = document.getElementById('more-menu'); return [...m.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth) && m.getBoundingClientRect().right <= innerWidth; })()` },
-      ...clickOn('#more-menu button[data-key="operations-desk"]'),
-      { as: 'opsOpen', waitFor: `document.body.dataset.panel === 'page' && location.hash === '#ruang-koordinator/agen/operations-desk' && document.getElementById('more-menu').hidden`, timeout: 8000 },
-      { as: 'moreActive', eval: `document.querySelector('#more-menu [data-key="operations-desk"]').getAttribute('aria-pressed') === 'true'` },
+      { wait: 400 },
+      { as: 'menuBox', eval: `(() => { const m = document.getElementById('more-menu'); return [...m.querySelectorAll('.member > *')].every((b) => b.scrollWidth <= b.clientWidth + 1) && m.getBoundingClientRect().right <= innerWidth; })()` },
+      ...clickOn('#more-menu .member[data-agent="operations-desk"]'), { wait: 400 },
+      { as: 'menuOnly', eval: `document.body.dataset.panel === '' && location.hash === '' && !document.getElementById('more-menu').hidden && !document.querySelector('#more-menu :is(button, a)')` },
+      { key: 'Escape' },
       { viewport: { w: 1440, h: 900 } }, { wait: 600 },
       ...clickOn('#room'), ...clickOn('#ask-open'),
       { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'page' && !document.getElementById('ask').hidden` },
@@ -476,11 +481,9 @@ try {
         assert.equal(l.pageScroll, false, `${key}: halaman bisa digulir`);
       }
     }
-    assert.ok(v.opsInMenu, 'di 1024 sebagian tab dipindah ke menu Lainnya');
     assert.equal(v.menuOpen, true);
-    assert.equal(v.menuBox, true, 'menu Lainnya tidak terpotong');
-    assert.equal(v.opsOpen, true, 'Operations dari menu Tim membuka Koordinator');
-    assert.equal(v.moreActive, true, 'tombol Lainnya menandai tab aktif yang ada di dalamnya');
+    assert.equal(v.menuBox, true, 'menu Tim tidak terpotong');
+    assert.equal(v.menuOnly, true, 'menu Tim hanya memantau');
     assert.equal(v.chatOpen, true);
     assert.equal(v.askLayout, true, 'percakapan tidak menutupi laporan');
     assert.ok(v.icons.length >= 4 && v.icons.every((s) => s === '16x16'), `ikon seragam 16px: ${v.icons}`);
@@ -699,26 +702,23 @@ try {
     }
   });
 
-  await step('390×844: tidak ada nama permanen dan semua agen dapat dipilih lewat menu Tim', async () => {
+  await step('390×844: tidak ada nama permanen dan menu Tim memantau semua agen tanpa berpindah halaman', async () => {
     if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
     const tags = `(() => { const on = [...document.querySelectorAll('.tag.on')]; return { count: on.length, named: on.filter((t) => getComputedStyle(t).opacity !== '0').length }; })()`;
-    const ids = [...AGENTS.map((agent) => agent.id), 'operations-desk'];
+    const people = [...AGENTS.map(({ id, name }) => [id, name]), ['operations-desk', 'Operations']];
     const v = (await interact([
       { viewport: { w: 390, h: 844 } },
       { nav: `${vite.url}/?tag=1` },
       { waitFor: `!document.getElementById('loading') && document.getElementById('stage').dataset.settled === '1'`, timeout: 20000 },
       { wait: 500 },
       { as: 'home', eval: tags },
-      ...ids.flatMap((id) => [
-        ...clickOn('#chips-more'), ...clickOn(`#more-menu [data-key="${id}"]`),
-        { as: id, eval: `({ name: document.querySelector('#more-menu [data-key="${id}"]').textContent, panel: document.body.dataset.panel, where: location.hash, pressed: document.querySelector('#more-menu [data-key="${id}"]').getAttribute('aria-pressed') })` },
-      ]),
-      { wait: 500 },
+      ...clickOn('#chips-more'), { wait: 500 },
+      { as: 'team', eval: `(() => { const menu = document.getElementById('more-menu').getBoundingClientRect(); return { rows: [...document.querySelectorAll('#more-menu .member')].map((row) => { row.scrollIntoView({ block: 'nearest' }); row.click(); return [row.dataset.agent, row.querySelector('strong').textContent, /^(?:Siaga|Bekerja)$/.test(row.querySelector('.state').textContent), row.querySelector('.work').textContent.trim().length > 0]; }), inside: menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight, panel: document.body.dataset.panel, hash: location.hash }; })()` },
+      { key: 'Escape' }, { wait: 500 },
       { as: 'open', eval: tags },
     ])).named;
-    for (const key of ['home', 'open']) assert.deepEqual(v[key], { count: ids.length, named: 0 }, key);
-    for (const { id, name } of AGENTS) assert.deepEqual(v[id], { name, panel: 'page', where: id === 'coordinator' ? '#ruang-koordinator' : `#ruang-koordinator/agen/${id}`, pressed: 'true' });
-    assert.deepEqual(v['operations-desk'], { name: 'Operations', panel: 'page', where: '#ruang-koordinator/agen/operations-desk', pressed: 'true' });
+    for (const key of ['home', 'open']) assert.deepEqual(v[key], { count: people.length, named: 0 }, key);
+    assert.deepEqual(v.team, { rows: people.map(([id, name]) => [id, name, true, true]), inside: true, panel: '', hash: '' });
   });
   await stop(vite);
   await stop(backend);
@@ -969,6 +969,7 @@ try {
         window.where = () => ({ panel: document.body.dataset.panel, hash: location.hash, key: document.getElementById('reader').hidden ? '' : document.getElementById('reader').dataset.key, chat: !document.getElementById('ask').hidden });
         return true; })()`;
       const through = (items, act) => `(async () => { const out = {}; for (const item of ${JSON.stringify(items)}) { const home = await goHome(); (${act})(item); await settledPage(); await new Promise((go) => setTimeout(go, 120)); out[item] = { home, ...where() }; } return out; })()`;
+      const stays = (items, act) => `(async () => { const out = {}; for (const item of ${JSON.stringify(items)}) { const home = await goHome(); (${act})(item); await new Promise((go) => setTimeout(go, 400)); out[item] = { home, clean: clean(), hash: location.hash, said: [...document.querySelectorAll('.say.info')].map((el) => el.dataset.from + ': ' + el.querySelector('.work').textContent).join() }; } return out; })()`;
       const ids = [...AGENTS.map(({ id }) => id), 'operations-desk'];
       const versi = '2026-12-30.1';
       const old = ['coordinator', 'social-media/linkedin/stilt-studios', 'reporting-desk/sales-production', 'operations-desk', 'google-ads', `ruang-koordinator/morning-board/${versi}`];
@@ -982,8 +983,10 @@ try {
         { as: 'bubble', eval: `(() => { const el = document.querySelector('.say:has(button)'); return { from: el.dataset.from, fields: el.querySelectorAll('input, textarea, table, a').length, buttons: el.querySelectorAll('button').length, clean: clean() }; })()` },
         ...clickOn('.say button'), { wait: 1200 },
         { as: 'fromBubble', eval: 'where()' },
-        { as: 'team', eval: through(ids, `(id) => document.querySelector('#more-menu [data-key="' + id + '"]').click()`) },
-        { as: 'characters', eval: through(ids, `(id) => document.querySelector('.tag[data-agent="' + id + '"]').click()`) },
+        // Menu Tim dan karakter selain Koordinator tidak memindahkan apa pun, dengan data laporan yang nyata di belakangnya.
+        { as: 'team', eval: stays(ids, `(id) => document.querySelector('#more-menu .member[data-agent="' + id + '"]').click()`) },
+        { as: 'characters', eval: stays(ids.filter((id) => id !== 'coordinator'), `(id) => document.querySelector('.tag[data-agent="' + id + '"]').click()`) },
+        { as: 'coordinator', eval: through(['coordinator'], `(id) => document.querySelector('.tag[data-agent="' + id + '"]').click()`) },
         { as: 'old', eval: through(old, `(hash) => { location.hash = '#' + hash; }`) },
         { as: 'notices', eval: `(async () => { const out = []; const list = () => [...document.querySelectorAll('#notice-list .notice')]; await goHome(); document.getElementById('notice-button').click(); await until(() => list().length > 2); const all = list().map((el) => el.dataset.id); document.getElementById('notice-button').click();
           for (const id of all) { const home = await goHome(); document.getElementById('notice-button').click(); await until(() => list().some((el) => el.dataset.id === id)); await new Promise((go) => setTimeout(go, 350)); list().find((el) => el.dataset.id === id).click(); await settledPage(); await new Promise((go) => setTimeout(go, 120)); out.push({ id, home, ...where() }); }
@@ -994,17 +997,16 @@ try {
           document.getElementById('composer').requestSubmit(); await until(() => document.querySelector('.report-card'), 20000); await goHome(); const gone = await until(() => !document.querySelector('.say'), 20000); watch.disconnect(); return { seen: [...seen], gone, clean: clean() }; })()` },
         { as: 'leaks', eval: 'window.leaks' },
       ])).named;
-      const pages = { 'revenue-yield': 'sales-pick-up', 'rate-parity': 'pricing-yielding', 'ota-rank': 'pricing-yielding', 'social-media': 'social-media', 'google-ads': 'paid-media', 'meta-ads': 'paid-media', 'grun-mail': 'b2b-mail', 'operations-desk': 'operations' };
       assert.deepEqual([v.start, v.said, v.bubble.fields, v.bubble.buttons, v.bubble.clean], [true, true, 0, 1, true], 'Kantor hanya berisi bubble pemberitahuan');
       assert.equal(v.fromBubble.panel, 'page');
-      for (const [name, found] of [['menu Tim', v.team], ['karakter', v.characters]]) {
-        for (const id of ids) {
-          const { home, panel, hash, key, chat } = found[id];
-          assert.deepEqual([home, panel, chat], [true, 'page', false], `${name} ${id}`);
-          if (pages[id]) assert.equal(key, `fungsi:${pages[id]}`, `${name} ${id}`);
-          assert.equal(hash, id === 'coordinator' ? '#ruang-koordinator' : `#ruang-koordinator/agen/${id}`);
-        }
+      for (const id of ids) {
+        assert.deepEqual([v.team[id].home, v.team[id].clean, v.team[id].hash, v.team[id].said], [true, true, '', ''], `menu Tim ${id}`);
+        if (id === 'coordinator') continue;
+        const { home, clean, hash, said } = v.characters[id];
+        assert.deepEqual([home, clean, hash], [true, true, ''], `karakter ${id}`);
+        assert.ok(said.startsWith(`${id}: `) && said.length > id.length + 4, `karakter ${id}: ${said}`);
       }
+      assert.deepEqual([v.coordinator.coordinator.panel, v.coordinator.coordinator.hash, v.coordinator.coordinator.chat], ['page', '#ruang-koordinator', false], 'Koordinator membuka Workspace');
       for (const hash of old) assert.deepEqual([v.old[hash].home, v.old[hash].panel, v.old[hash].chat], [true, 'page', false], hash);
       assert.equal(v.old['social-media/linkedin/stilt-studios'].hash, '#ruang-koordinator/fungsi/social-media?platform=linkedin&brand=stilt-studios');
       const notices = [v.notices].flat();
@@ -1014,7 +1016,7 @@ try {
       for (const phase of ['Mengambil data', 'Memvalidasi data', 'Menyusun laporan']) assert.ok(said.includes(phase), `${phase}: ${said}`);
       assert.deepEqual([v.phases.gone, v.phases.clean], [true, true], 'bubble hilang setelah disampaikan');
       assert.deepEqual([v.leaks].flat().filter(Boolean), [], 'panel sempat terlihat di Kantor');
-      return `${ids.length} agen lewat menu dan karakter, ${old.length} alamat lama, ${notices.length} notifikasi`;
+      return `${ids.length} karakter dan baris Tim, ${old.length} alamat lama, ${notices.length} notifikasi`;
     } finally {
       await stop(vite);
       await office.stop();

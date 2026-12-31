@@ -1,10 +1,12 @@
-// Ketentuan arsitektur: Kantor hanya menampilkan aktivitas agen. Percakapan, laporan, analisis, unduhan, dan arsip
+// Ketentuan arsitektur: Kantor hanya menampilkan aktivitas agen, dan hanya karakter Koordinator yang membuka
+// Coordinator Workspace saat diklik. Percakapan, laporan, analisis, unduhan, dan arsip
 // hanya ada di Coordinator Workspace, lewat satu tombol Tanya Koordinator. Bila tes ini gagal, perbaiki kodenya,
 // bukan tesnya. Alasannya ada di README, bagian "Ketentuan interaksi".
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AGENTS } from '../shared/roster.js';
+import { activityOf, CHARACTERS, pickCharacter, WORKSPACE_AGENT } from '../src/activity.js';
 import { FUNCTIONS, functionOfAgent, functionOfKind, pageHash, presetOf, readHash } from '../src/functions.js';
 import { startOffice, wita } from './support/office.js';
 
@@ -33,6 +35,60 @@ test('Kantor tidak memuat panel, percakapan, formulir, atau laporan', async () =
   const senders = [];
   for (const file of files.filter((name) => name.endsWith('.js'))) if (/streamChat\(/.test(await read(`src/${file}`))) senders.push(file);
   assert.deepEqual(senders.sort(), ['ask.js', 'chat.js']);
+});
+
+// Kesalahan yang pernah terjadi: setiap karakter membuka halaman hasil kerjanya. Tes ini menjalankan aturan kliknya
+// untuk semua karakter di Kantor, termasuk Operations yang bukan bagian dari roster backend.
+test('Klik karakter: hanya Koordinator membuka Workspace, semua agen lain hanya memunculkan bubble', async () => {
+  assert.equal(WORKSPACE_AGENT, 'coordinator');
+  assert.deepEqual(CHARACTERS.map(({ id }) => id).sort(), [...AGENTS.map(({ id }) => id), 'operations-desk'].sort(), 'tidak ada karakter yang luput');
+  for (const { id } of CHARACTERS) {
+    const happened = [];
+    pickCharacter(id, { openWorkspace: () => happened.push('workspace'), showBubble: (agent) => happened.push(`bubble:${agent}`) });
+    assert.deepEqual(happened, [id === 'coordinator' ? 'workspace' : `bubble:${id}`], id);
+  }
+  const main = await read('src/main.js');
+  // Kanvas dan tombol nama memakai satu jalan yang sama, dan jalan itu hanya mengenal pickCharacter.
+  assert.match(main, /stage\?\.onClick\(\(id\) => \{ if \(id\) visit\(id, \$\('home'\)\); \}\)/);
+  assert.match(main, /createTags\(stage, \$\('tags'\), \{ onSelect: \(id, from\) => visit\(id, from\) \}\)/);
+  const visit = main.slice(main.indexOf('function visit(id, from)'), main.indexOf('stage?.onClick('));
+  assert.equal(visit.match(/pickCharacter\(id/g).length, 1);
+  assert.deepEqual([...visit.matchAll(/\bgo\(([^;]*)\);/g)].map(([, to]) => to), ['pageHash(), from'], 'satu-satunya perpindahan adalah halaman Koordinator');
+  assert.ok(visit.indexOf('go(') > visit.indexOf('openWorkspace') && visit.indexOf('go(') < visit.indexOf('showBubble'));
+  assert.doesNotMatch(visit, /ask\.|desk\.(?:show|reader)|location/);
+  assert.doesNotMatch(main, /AGENT_VIEW/, 'Kantor tidak menuju tampilan per agen');
+  // Menu Tim hanya memantau: tidak ada tombol, tautan, atau penangan klik di barisnya.
+  const team = main.slice(main.indexOf("const team = $('more-agents')"), main.indexOf('function mark()'));
+  assert.ok(team.length > 200);
+  assert.doesNotMatch(team, /'button'|'a'|onclick|'click'|\bgo\(|ask\./);
+});
+
+test('Bubble agen: pekerjaan yang sedang berjalan, pekerjaan terakhir yang tercatat, atau alasan yang sebenarnya', () => {
+  const now = new Date('2026-12-31T08:00:00Z');
+  const report = { id: 'r1', agent: 'revenue-yield', kind: 'pick-up', period: '30 Desember 2026 · tanggal booking WITA', created_at: '2026-12-31T02:00:00Z', checked_at: '2026-12-31T06:00:00Z', scheduled: true };
+  const task = (state, at) => ({ state: `TASK_STATE_${state}`, at });
+  const feed = {
+    reports: [report],
+    agents: [
+      { agent: 'revenue-yield', report: 'r1', task: task('COMPLETED', '2026-12-31T05:00:00Z') },
+      { agent: 'social-media', report: null, reason: null, task: task('FAILED', '2026-12-30T05:00:00Z') },
+      { agent: 'rate-parity', report: 'r1', task: task('CANCELED', '2026-12-31T07:00:00Z') },
+      { agent: 'meta-ads', report: null, reason: 'Akun Meta Ads belum dihubungkan. Menunggu pemilik akun.', task: null },
+      { agent: 'grun-mail', report: null, reason: null, task: task('WORKING', '2026-12-31T07:30:00Z') },
+    ],
+    functions: [{ id: 'operations', reason: 'Data Operations belum tersedia. Menunggu pemilik proses.' }],
+  };
+  const of = (id, live) => activityOf(id, { feed, live }, now);
+  assert.deepEqual(of('revenue-yield', new Map([['revenue-yield', 'Memvalidasi data']])), { state: 'working', status: 'Bekerja', work: 'Memvalidasi data' });
+  assert.deepEqual(of('revenue-yield'), { state: 'idle', status: 'Siaga', work: 'Terakhir: Sales & Pick Up, data 30 Desember 2026. Diperiksa hari ini 14.00 WITA.' });
+  assert.equal(of('social-media').work, 'Tugas terakhir gagal, 30 Des 13.00 WITA.');
+  assert.equal(of('rate-parity').work, 'Tugas terakhir dibatalkan, hari ini 15.00 WITA.', 'yang paling akhir terjadi');
+  assert.equal(of('meta-ads').work, 'Akun Meta Ads belum dihubungkan.');
+  assert.deepEqual([of('grun-mail').state, of('grun-mail').work], ['working', 'Mengerjakan tugas sejak hari ini 15.30 WITA']);
+  assert.equal(of('operations-desk').work, 'Data Operations belum tersedia.');
+  assert.equal(of('ota-rank').work, 'Belum ada pekerjaan yang tercatat.');
+  assert.equal(activityOf('ota-rank', {}, now).work, 'Riwayat pekerjaan belum dimuat.');
+  for (const { id } of CHARACTERS) assert.doesNotMatch(of(id).work, /undefined|null|NaN/, id);
 });
 
 test('Setiap alamat lama dan setiap agen membuka Koordinator', () => {

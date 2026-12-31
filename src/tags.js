@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Nama karakter tidak tampil permanen. Setiap karakter punya tombol di atas kepalanya yang terlihat saat
-// karakternya diarahkan kursor atau tombolnya mendapat fokus; Enter membuka hasil kerjanya di Koordinator (onSelect).
+// karakternya diarahkan kursor atau tombolnya mendapat fokus. Tombol itu sama dengan mengeklik karakternya (onSelect).
 export function createTags(stage, container, { onSelect } = {}) {
   const items = new Map();
   const v = new THREE.Vector3();
@@ -19,7 +19,7 @@ export function createTags(stage, container, { onSelect } = {}) {
     el.replaceChildren(dot, name);
     el.addEventListener('click', () => onSelect(c.agent.id, el));
     container.append(el);
-    items.set(c.agent.id, { c, el, last: '', bubble: null });
+    items.set(c.agent.id, { c, el, last: '', bubble: null, standing: null, done: null });
   }
 
   let hoveredId = null;
@@ -67,42 +67,70 @@ export function createTags(stage, container, { onSelect } = {}) {
     }
   });
 
-  // Bubble aktivitas: sementara, dan hanya untuk pekerjaan yang benar-benar terjadi. Isinya menyebut nama
-  // agennya, karena namanya tidak tertulis di kantor. `ms` nol berarti sampai pekerjaannya selesai.
-  function quiet(id) {
-    const it = items.get(id);
+  // Bubble selalu sementara dan hanya berisi pekerjaan yang benar-benar terjadi. Namanya ikut tertulis, karena nama
+  // agen tidak tampil di kantor.
+  const heard = document.createElement('p');
+  heard.className = 'sr';
+  heard.setAttribute('role', 'status');
+  container.append(heard);
+  const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+  function hush(it) {
     if (!it?.bubble) return;
     clearTimeout(it.timer);
     it.bubble.remove();
     it.bubble = null;
     it.el.classList.remove('saying');
+    const { done } = it;
+    it.done = null;
+    done?.();
   }
-  function say(id, text, { ms = 7000, action = '', onAction } = {}) {
-    const it = items.get(id);
-    if (!it) return;
-    quiet(id);
-    const bubble = document.createElement('div');
-    bubble.className = 'say';
+  function open(id, it, parts, ms) {
+    hush(it);
+    const bubble = make('div', 'say', '');
     bubble.dataset.from = id;
-    bubble.ariaHidden = 'true'; // hasil yang sama ada di halaman Koordinator dan notifikasi
-    const name = document.createElement('small');
-    name.textContent = it.c.agent.name;
-    const line = document.createElement('span');
-    line.textContent = text;
-    bubble.append(name, line);
-    if (action) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.tabIndex = -1; // jalan keyboard ke hasil yang sama adalah tombol karakternya dan menu Tim
-      button.textContent = action;
-      button.addEventListener('click', () => { quiet(id); onAction(); });
-      bubble.append(button);
-    }
+    bubble.ariaHidden = 'true'; // isinya dibacakan lewat `heard`, atau ada di halaman Koordinator dan notifikasi
+    bubble.append(make('small', '', it.c.agent.name), ...parts);
     it.bubble = bubble;
     it.el.classList.add('saying');
     container.append(bubble);
-    if (ms) it.timer = setTimeout(() => quiet(id), ms);
+    // Pekerjaan yang masih berjalan tampil lagi setelah keterangan sementaranya hilang.
+    if (ms) it.timer = setTimeout(() => { hush(it); if (it.standing) open(id, it, [make('span', '', it.standing)], 0); }, ms);
+    return bubble;
+  }
+  function quiet(id) {
+    const it = items.get(id);
+    if (!it) return;
+    it.standing = null;
+    hush(it);
+  }
+  // Kabar dari pekerjaan yang sedang berjalan. `ms` nol berarti sampai pekerjaannya selesai.
+  function say(id, text, { ms = 7000, action = '', onAction } = {}) {
+    const it = items.get(id);
+    if (!it) return;
+    it.standing = ms ? null : text;
+    const parts = [make('span', '', text)];
+    if (action) {
+      const button = make('button', '', action);
+      button.type = 'button';
+      button.tabIndex = -1; // jalan keyboard ke hasil yang sama adalah notifikasi dan halaman Koordinator
+      button.addEventListener('click', () => { quiet(id); onAction(); });
+      parts.push(button);
+    }
+    open(id, it, parts, ms);
+  }
+  // Perkenalan saat karakternya diklik: status dan pekerjaannya, tanpa tombol. Satu perkenalan pada satu waktu.
+  let told = null;
+  function tell(id, { state, status, work }, { ms = 6000, onEnd } = {}) {
+    const it = items.get(id);
+    if (!it) return;
+    if (told && told !== it && told.bubble?.matches('.info')) hush(told);
+    told = it;
+    const line = make('span', 'state', status);
+    line.dataset.state = state;
+    open(id, it, [line, make('span', 'work', work)], ms).classList.add('info');
+    it.done = onEnd;
+    heard.textContent = `${it.c.agent.name}. ${status}. ${work}`;
   }
 
-  return { say, quiet, mark, setHovered(id) { hoveredId = id; } };
+  return { say, tell, quiet, mark, setHovered(id) { hoveredId = id; } };
 }
