@@ -286,7 +286,12 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- gerbang PIN kantor ----------
+let personal = false; // kantor ini juga menerima kode pribadi
 function showGate(message = '') {
+  if (personal) {
+    $('gate-hint').textContent = 'Masukkan 4 angka PIN kantor atau 8 angka kode pribadi.';
+    $('gate-input').pattern = '[0-9]{4}|[0-9]{8}';
+  }
   $('gate').hidden = false;
   $('gate-error').hidden = !message;
   $('gate-error').textContent = message;
@@ -306,11 +311,11 @@ $('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('gate-input');
   const pin = input.value;
-  if (!/^[0-9]{4}$/.test(pin)) return showGate('Masukkan tepat 4 angka.');
+  if (!(personal ? /^(?:[0-9]{4}|[0-9]{8})$/ : /^[0-9]{4}$/).test(pin)) return showGate(personal ? 'Masukkan 4 atau 8 angka.' : 'Masukkan tepat 4 angka.');
   input.value = '';
   try {
     const r = await fetch('/api/verify', { headers: { 'x-access-code': pin } });
-    if (r.status === 401) return showGate('PIN kantor salah.');
+    if (r.status === 401) return showGate(personal ? 'PIN atau kode pribadi salah.' : 'PIN kantor salah.');
     if (r.status === 429) return showGate('Terlalu banyak PIN salah. Tunggu 15 menit, lalu coba lagi.');
     if (!r.ok) return showGate('Server belum siap.');
     setCode(pin);
@@ -325,6 +330,7 @@ $('gate-form').addEventListener('submit', async (e) => {
 });
 (async () => {
   const cfg = await fetchConfig();
+  personal = Boolean(cfg.personalCodes);
   if (cfg.offline) {
     $('banner').hidden = false;
     $('banner').textContent = 'Server kantor tidak dapat dihubungi. Muat ulang halaman untuk mencoba lagi.';

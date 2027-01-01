@@ -1,4 +1,4 @@
-use crate::{consent::Consent, supabase_sales::SalesSource};
+use crate::{consent::Consent, people::People, supabase_sales::SalesSource};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use std::{collections::HashSet, env, path::PathBuf, sync::Arc};
@@ -6,6 +6,8 @@ use std::{collections::HashSet, env, path::PathBuf, sync::Arc};
 pub struct Config {
     pub port: u16,
     pub access_code: String,
+    /// Kode per orang. Kosong berarti kantor memakai satu PIN bersama.
+    pub people: Option<People>,
     pub origins: HashSet<String>,
     pub public_url: String,
     pub luna_url: Url,
@@ -82,11 +84,14 @@ impl Config {
             official_briefings.as_ref().is_none_or(|path| real(path) != real(&task_dir)),
             "GRUN_BRIEFING_OFFICIAL_DIR harus penyimpanan kantor lain, bukan TASK_DATA_DIR sendiri."
         );
+        let people = env::var_os("GRUN_PEOPLE").filter(|path| !path.is_empty()).map(|path| People::load(path.as_ref(), &task_dir)).transpose()?;
+        ensure!(people.is_none() || !access_code.is_empty(), "GRUN_PEOPLE memerlukan ACCESS_CODE.");
         Ok(Self {
             port,
             origins,
             public_url: public_url.trim_end_matches('/').into(),
             access_code,
+            people,
             luna_url,
             luna_key,
             consent: Consent::parse(&setting("GRUN_LUNA_APPROVED_SOURCES", ""))?,

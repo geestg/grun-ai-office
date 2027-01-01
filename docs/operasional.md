@@ -80,8 +80,8 @@ python3 scripts/operasi.py --uji                                  # cadangan ter
 python3 scripts/operasi.py --pulihkan <cadangan> <folder baru>
 ```
 
-- **Isi:** briefing, laporan, tugas agen, agregat VHP, harga Google Hotels, dan rilis yang tercatat. Ada di `~/.local/state/grun-ai-office/cadangan`, 14 terakhir, mode `0600`.
-- **Tidak ikut:** kredensial, sesi, dan PIN. Setelah pindah mesin semuanya diisi ulang oleh pemiliknya.
+- **Isi:** briefing, laporan, keputusan rekomendasi, jejak akses, tugas agen, agregat VHP, harga Google Hotels, dan rilis yang tercatat. Ada di `~/.local/state/grun-ai-office/cadangan`, 14 terakhir, mode `0600`.
+- **Tidak ikut:** kredensial, sesi, PIN, dan kode per orang. Setelah pindah mesin semuanya diisi ulang oleh pemiliknya.
 - **Uji:** setiap cadangan dibuka dan dicocokkan per berkas sebelum disimpan. Cadangan yang tidak cocok tidak pernah menggantikan yang lama.
 - **Batas:** cadangan berada di laptop yang sama, jadi tidak melindungi dari laptop hilang atau rusak. Menyimpannya di tempat lain berarti menyalin data perusahaan, jadi perlu keputusan manager (**O5**).
 
@@ -124,13 +124,33 @@ Perintah itu membangun dari commit, menyalakan rilis baru di `:43112`, dan kemba
 
 | Hal | Aturannya sekarang |
 | --- | --- |
-| Masuk | Semua `/api/office/*` memerlukan PIN kantor. PIN dibandingkan dengan waktu tetap. Setelah 20 PIN salah dari satu alamat, semua PIN ditolak 15 menit |
+| Masuk | Semua `/api/office/*` memerlukan PIN kantor atau [kode per orang](#kode-per-orang). Kode dibandingkan dengan waktu tetap. Setelah 20 PIN salah dari satu alamat, semua PIN ditolak 15 menit |
 | Jaringan | Semua layanan hanya mendengarkan di `127.0.0.1` |
 | Hak baca | Supabase lewat satu role tanpa hak tulis. VHP hanya empat endpoint laporan. Google Sheets dan Windsor.ai hanya baca |
 | Kredensial | `~/.config/grun-ai-office`, mode `0600`, tidak pernah di repo, log, atau chat |
 | Data tamu | Hanya agregat. Nama, kontak, dan nomor reservasi ditolak sebelum disimpan |
 | Model bahasa | Hasil sumber tertahan dari Luna sampai pemilik data menyetujuinya per sumber |
 | Tindakan bisnis | Tidak ada jalur untuk mengubah tarif, promosi, reservasi, CRM, atau mengirim email |
+
+### Kode per orang
+
+Belum dipakai. Sampai ada yang didaftarkan, kantor memakai PIN bersama dan tidak mencatat siapa yang membuka laporan. Siapa saja yang mendapat kode menunggu **O6**.
+
+```bash
+python3 scripts/orang.py --tambah "Nama" manager     # atau pembaca. Kodenya tampil satu kali
+python3 scripts/orang.py                             # daftar nama dan peran, tanpa kode
+python3 scripts/orang.py --hapus "Nama"
+python3 scripts/preview_workspace.py --restart       # supaya perubahannya berlaku
+```
+
+| | Manager | Pembaca | PIN bersama |
+| --- | --- | --- | --- |
+| Membaca, mengunduh, dan bertanya | Ya | Ya | Ya |
+| Menyetujui, menolak, dan mencatat hasil rekomendasi | Ya, beserta namanya | Tidak | Tidak |
+
+- **Jejak akses:** `tasks/akses/<tahun-bulan>.jsonl`, mode `0600`. Isinya waktu, nama, aksi, laporan, dan status, termasuk kode yang salah. Kode, isi pertanyaan, dan angka tidak dicatat.
+- **Beri tahu orangnya** bahwa pembukaan laporan dicatat. Lama simpannya belum diputuskan (O6). Tidak ada yang terhapus sendiri.
+- **Batas:** kode tersimpan terbaca di `~/.config/grun-ai-office/orang.json` dengan mode `0600`, sama seperti PIN. Untuk server yang dibuka dari jaringan, login perusahaan tetap diperlukan.
 
 ## Pindah ke mini server atau cloud
 
@@ -141,7 +161,7 @@ Belum dijalankan. Aplikasinya satu biner Rust dengan satu folder penyimpanan, ja
 3. Pulihkan cadangan ke folder baru, lalu arahkan `TASK_DATA_DIR`, `GRUN_VHP_DATA_DIR`, dan `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke sana.
 4. Isi ulang kredensial langsung di mesin itu oleh pemiliknya. Jangan menyalin `~/.config` lewat chat atau email.
 5. Pasang unit: satu untuk server, satu untuk briefing, satu untuk VHP, dan satu untuk operasi.
-6. Letakkan di belakang HTTPS perusahaan dengan login perusahaan. PIN empat angka yang dipakai bersama hanya cukup untuk preview di laptop: mudah ditebak dari jaringan, dan tidak mencatat siapa yang membuka laporan.
+6. Letakkan di belakang HTTPS perusahaan dengan login perusahaan. PIN empat angka yang dipakai bersama hanya cukup untuk preview di laptop, karena mudah ditebak dari jaringan. [Kode per orang](#kode-per-orang) menambah nama dan peran, tetapi tidak menggantikan login perusahaan.
 7. Jalankan berdampingan dengan Asus selama satu pekan dan bandingkan briefingnya. Setelah sama, matikan jadwal di Asus supaya sumber tidak dibaca dua kali.
 
 Yang perlu diputuskan sebelum langkah 1: lokasi server, siapa adminnya, cara login, dan tempat cadangan.

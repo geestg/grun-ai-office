@@ -4,6 +4,7 @@ use crate::{
     hermes::Room,
     luna::ChatMessage,
     roster::{self, Agent},
+    people::Visitor,
     runtime::{ApiError, ApiResult, Prepared, Runtime, emit},
     store::{Message, Phase, Task},
     supabase_sales::SalesSource,
@@ -100,6 +101,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         .fallback_service(ServeDir::new("dist").fallback(ServeFile::new("dist/index.html")))
         .layer(DefaultBodyLimit::max(100 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), check_guesses))
+        .layer(middleware::from_fn_with_state(state.clone(), record_access))
         .layer(middleware::from_fn_with_state(state.clone(), check_origin))
         .with_state(state);
     // Outermost, so the logged status is the one the client receives.
@@ -232,6 +234,20 @@ async fn check_guesses(State(state): State<App>, ConnectInfo(peer): ConnectInfo<
     response
 }
 
+/// Mencatat siapa yang membuka laporan. Hanya bila kantor memakai kode per orang.
+async fn record_access(State(state): State<App>, request: Request, next: Next) -> Response {
+    let Some(people) = &state.config.people else {
+        return next.run(request).await;
+    };
+    let (method, path, headers) = (request.method().clone(), request.uri().path().to_owned(), request.headers().clone());
+    let response = next.run(request).await;
+    // Halaman yang belum masuk tidak membawa kode, jadi bukan percobaan masuk.
+    if let Some((action, target)) = crate::people::action(method.as_str(), &path).filter(|_| headers.contains_key("x-access-code") || headers.contains_key("authorization")) {
+        people.record(state.visitor(&headers).as_ref(), action, target, response.status().as_u16());
+    }
+    response
+}
+
 impl App {
     fn authorization_error(&self, headers: &HeaderMap) -> Option<Response> {
         if self.config.access_code.is_empty() {
@@ -240,7 +256,8 @@ impl App {
         self.office_pin_error(headers)
     }
 
-    fn office_pin_error(&self, headers: &HeaderMap) -> Option<Response> {
+    /// Pemegang PIN kantor atau kode pribadi. `None` bila kodenya salah atau tidak ada.
+    fn visitor(&self, headers: &HeaderMap) -> Option<Visitor<'_>> {
         let stored = &self.config.access_code;
         let bearer = headers
             .get("authorization")
@@ -255,6 +272,13 @@ impl App {
             .or(bearer)
             .unwrap_or_default();
         if !stored.is_empty() && bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
+            return Some(Visitor::Shared);
+        }
+        self.config.people.as_ref()?.find(token).map(Visitor::Known)
+    }
+
+    fn office_pin_error(&self, headers: &HeaderMap) -> Option<Response> {
+        if self.visitor(headers).is_some() {
             return None;
         }
         let mut response = error(
@@ -337,7 +361,7 @@ impl App {
 
 async fn config_endpoint(State(state): State<App>) -> Json<Value> {
     Json(
-        json!({"needsCode": !state.config.access_code.is_empty(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
+        json!({"needsCode": !state.config.access_code.is_empty(), "personalCodes": state.config.people.is_some(), "provider": "openai", "model": crate::luna::MODEL, "configured": state.config.luna_configured()}),
     )
 }
 
@@ -891,8 +915,15 @@ async fn chat(
         if let Some(response) = state.office_pin_error(&headers) {
             return response;
         }
+        let by = state.visitor(&headers).and_then(|visitor| visitor.manager().map(str::to_owned));
+        // Dengan kode per orang, keputusan harus punya nama. Daftarnya tetap boleh dibaca siapa pun yang masuk.
+        let refused = state.config.people.is_some() && by.is_none() && ask != crate::decisions::Ask::List;
         let (ledger, document) = (state.runtime.decisions.clone(), subject.clone());
-        let found = tokio::task::spawn_blocking(move || ledger.answer(&ask, document.as_ref(), Utc::now().fixed_offset())).await;
+        let found = if refused {
+            Ok(Ok(("Keputusan rekomendasi dicatat atas nama manager. Masuk dengan kode pribadi manager, lalu ulangi.".to_owned(), Vec::new())))
+        } else {
+            tokio::task::spawn_blocking(move || ledger.answer(&ask, document.as_ref(), by, Utc::now().fixed_offset())).await
+        };
         let (text, sources) = match found.map_err(anyhow::Error::from).and_then(|found| found) {
             Ok(found) => found,
             Err(cause) => {

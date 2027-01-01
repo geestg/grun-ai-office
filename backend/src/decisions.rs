@@ -54,6 +54,9 @@ impl Verdict {
 struct Mark {
     verdict: Verdict,
     at: DateTime<FixedOffset>,
+    /// Nama pemegang kode manager. Kosong bila kantor memakai PIN bersama.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
@@ -71,6 +74,14 @@ struct Entry {
     figures: Vec<String>,
     sources: Vec<Source>,
     marks: Vec<Mark>,
+}
+
+impl Mark {
+    /// Status, tanggal, dan nama orangnya bila tercatat.
+    fn told(&self) -> String {
+        let by = self.by.as_ref().map_or_else(String::new, |name| format!(" oleh {name}"));
+        format!("{} {}{by}", self.verdict.label(), day(self.at.date_naive()))
+    }
 }
 
 impl Entry {
@@ -177,14 +188,14 @@ impl Ledger {
     }
 
     /// Jawaban Koordinator beserta sumber angka di dalamnya.
-    pub(crate) fn answer(&self, ask: &Ask, document: Option<&Document>, now: DateTime<FixedOffset>) -> Result<(String, Vec<Source>)> {
+    pub(crate) fn answer(&self, ask: &Ask, document: Option<&Document>, by: Option<String>, now: DateTime<FixedOffset>) -> Result<(String, Vec<Source>)> {
         match ask {
             Ask::List => self.list(),
-            Ask::Decide { target, verdict, note } => self.decide(target, verdict.0, note.clone(), document, now.with_timezone(&WITA)),
+            Ask::Decide { target, verdict, note } => self.decide(target, verdict.0, note.clone(), document, by, now.with_timezone(&WITA)),
         }
     }
 
-    fn decide(&self, target: &Target, verdict: Verdict, note: Option<String>, document: Option<&Document>, now: DateTime<FixedOffset>) -> Result<(String, Vec<Source>)> {
+    fn decide(&self, target: &Target, verdict: Verdict, note: Option<String>, document: Option<&Document>, by: Option<String>, now: DateTime<FixedOffset>) -> Result<(String, Vec<Source>)> {
         let _writing = self.writing.lock().expect("mutex keputusan");
         let known = self.entries()?;
         let say = |text: String| Ok((text, Vec::new()));
@@ -226,11 +237,11 @@ impl Ledger {
         if verdict.outcome() && decided != Some(Verdict::Approved) {
             return say(format!("{} belum disetujui, jadi hasilnya belum dapat dicatat.", entry.code));
         }
-        entry.marks.push(Mark { verdict, at: now, note: note.clone() });
+        entry.marks.push(Mark { verdict, at: now, by: by.clone(), note: note.clone() });
         fs::create_dir_all(&self.folder)?;
         write_json(&self.folder, &format!("{}.json", entry.code), &entry)?;
 
-        let mut out = format!("**{}** · {} {} {} WITA\n\n{}\n", entry.code, verdict.label(), day(now.date_naive()), now.format("%H:%M"), entry.text);
+        let mut out = format!("**{}** · {} {} {} WITA{}\n\n{}\n", entry.code, verdict.label(), day(now.date_naive()), now.format("%H:%M"), by.map_or_else(String::new, |name| format!(", {name}")), entry.text);
         if let Some(note) = note {
             writeln!(out, "\nCatatan: {note}").unwrap();
         }
@@ -261,7 +272,7 @@ impl Ledger {
         }
         for entry in all.iter().take(LISTED) {
             let (cell, last) = (|text: &str| text.replace('|', "\\|").replace('\n', " "), entry.last());
-            writeln!(out, "| {} | {} | {} | {} {} | {} |", entry.code, entry.function, cell(&entry.text), last.verdict.label(), day(last.at.date_naive()), last.note.as_deref().map_or_else(|| "—".into(), cell)).unwrap();
+            writeln!(out, "| {} | {} | {} | {} | {} |", entry.code, entry.function, cell(&entry.text), last.told(), last.note.as_deref().map_or_else(|| "—".into(), cell)).unwrap();
             consent::add(&mut sources, &entry.sources);
         }
         if all.len() > LISTED {
@@ -280,7 +291,7 @@ impl Ledger {
         let known = self.entries().inspect_err(|error| eprintln!("Keputusan: {error:#}")).unwrap_or_default();
         document.recommendations.iter().map(|text| {
             let entry = known.iter().find(|entry| entry.proposed_in(document) && entry.text == *text)?;
-            Some(format!("{} {} · {}", entry.last().verdict.label(), day(entry.last().at.date_naive()), entry.code))
+            Some(format!("{} · {}", entry.last().told(), entry.code))
         }).collect()
     }
 }
@@ -344,7 +355,7 @@ mod tests {
     fn a_decision_keeps_its_code_history_and_sources() {
         let folder = tempfile::tempdir().unwrap();
         let (ledger, document) = (Ledger::new(folder.path()), report("2027-01-02"));
-        let ask = |text: &str, document: Option<&Document>, when: &str| ledger.answer(&Ask::parse(text).unwrap(), document, at(when)).unwrap();
+        let ask = |text: &str, document: Option<&Document>, when: &str| ledger.answer(&Ask::parse(text).unwrap(), document, None, at(when)).unwrap();
 
         assert!(ask("Keputusan rekomendasi", None, "2027-01-02T09:00:00+08:00").0.contains("Belum ada rekomendasi"));
         assert!(ask("Setujui rekomendasi 1", None, "2027-01-02T09:00:00+08:00").0.contains("Buka dulu laporannya"));
@@ -373,7 +384,7 @@ mod tests {
     fn trust_follows_consecutive_results() {
         let entry = |verdicts: &[Verdict]| Entry {
             code: "R-2027-01-01".into(), function: "B2B".into(), property: String::new(), text: String::new(), report: String::new(), title: String::new(), figures: Vec::new(), sources: Vec::new(),
-            marks: verdicts.iter().enumerate().map(|(hour, verdict)| Mark { verdict: *verdict, at: at(&format!("2027-01-02T{hour:02}:00:00+08:00")), note: None }).collect(),
+            marks: verdicts.iter().enumerate().map(|(hour, verdict)| Mark { verdict: *verdict, by: None, at: at(&format!("2027-01-02T{hour:02}:00:00+08:00")), note: None }).collect(),
         };
         use Verdict::*;
         let level = |verdicts: &[Verdict]| trust(&[entry(verdicts)], "B2B");

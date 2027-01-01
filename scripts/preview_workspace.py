@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 import preview  # noqa: E402
 
 OFFICIAL = preview.STATE / "tasks"
+PEOPLE = preview.CONFIG / "orang.json"
 preview.PORT = 43112
 preview.NAME = "grun-ui-workspace"
 preview.STATE = preview.SERVICE / "preview-workspace"
@@ -26,7 +27,11 @@ shared = preview.environment
 
 def environment():
     # Agregat VHP yang sudah ditarik scripts/vhp.py. Server hanya membacanya; kredensial VHP tidak diberikan.
-    return {**shared(), "GRUN_BRIEFING_OFFICIAL_DIR": str(OFFICIAL), "GRUN_VHP_DATA_DIR": str(preview.SERVICE / "vhp")}
+    env = {**shared(), "GRUN_BRIEFING_OFFICIAL_DIR": str(OFFICIAL), "GRUN_VHP_DATA_DIR": str(preview.SERVICE / "vhp")}
+    # Kode per orang dibuat scripts/orang.py. Tanpa berkas itu kantor tetap memakai PIN bersama.
+    if PEOPLE.exists():
+        env["GRUN_PEOPLE"] = str(PEOPLE)
+    return env
 
 
 if __name__ == "__main__":
