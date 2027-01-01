@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 0 | 1 | 47 | 19 | 0 | 67 |
+| Baris | 0 | 1 | 48 | 19 | 0 | 68 |
 
 ## Grün · Sales Production (4)
 
@@ -90,7 +90,8 @@ Enam agen dan cara kerjanya.
 | Paritas harga | Selisih terhadap situs resmi, undercut | Google Hotels | Paritas Tarif | `backend/src/google_hotels.rs` | `src/modules.js` | `backend/src/google_hotels.rs` | 3 · nyata | P3, P4 |
 | Performa konten | Tayangan, reach, interaksi, engagement rate, konten teratas | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 · nyata | S1 untuk selain LinkedIn |
 | Skor dan grade konten | Skor tiap format terhadap median 90 hari | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 | M5. Konten nyata masih terlalu sedikit untuk dinilai |
-| Iklan Meta | Performa per iklan, hook rate, hold rate, pola format dan setup, ROAS menurut Meta, riil, dan blended | Meta Ads, lalu booking dari chat | Meta Ads | `backend/src/modules/paid.rs`, `creative.rs` | `src/modules.js` | `backend/src/modules/creative.rs`, `test/architecture.test.js` | 3 | D, A1, G18–G20. Pola menurut isi gambar belum dibuat |
+| Pola isi konten | Median skor per subjek, pembuka video, teks, caption, hari, jam, dan platform | Skor konten dan tanda isinya | Social Media | `backend/src/modules/patterns.rs` | `src/modules.js` | `backend/src/modules/patterns.rs`, `test/architecture.test.js` | 3 | S1, S3, M6. Waktu tonton video belum dibaca |
+| Iklan Meta | Performa per iklan, hook rate, hold rate, pola format, setup, dan subjek, ROAS menurut Meta, riil, dan blended | Meta Ads, lalu booking dari chat | Meta Ads | `backend/src/modules/paid.rs`, `creative.rs` | `src/modules.js` | `backend/src/modules/creative.rs`, `test/architecture.test.js` | 3 | D, S3, A1, G18–G20 |
 | Iklan Google | ROAS, search term, tema headline, negara, perangkat, dan jam | Google Ads | Google Ads | `backend/src/modules/paid.rs`, `keywords.rs` | `src/modules.js` | `backend/src/modules/keywords.rs`, `test/architecture.test.js` | 3 | S2, G14–G17 |
 | Yielding | Occupancy, ADR, RevPAR, pace, pickup, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
 | Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan dan analisis | Koordinator | `backend/src/decisions.rs` | `src/report-layout.js`, `src/ask.js` | `test/reports.test.js` | 3 | J1–J3. Keputusan pertama dari manager |

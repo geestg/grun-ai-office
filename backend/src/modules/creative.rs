@@ -2,7 +2,7 @@
 //! menurut Meta hanya membandingkan iklan; ROAS riil dari booking chat yang menyebut penawarannya; ROAS blended dari semua
 //! booking direct dibagi semua belanja. Ketiganya tidak pernah dijumlahkan. Kontraknya `contracts/meta-creative-v1.schema.json`.
 
-use super::market::median;
+use super::{market::median, patterns::SUBJECTS};
 use crate::{
     consent::Source,
     reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
@@ -31,6 +31,8 @@ struct Ad {
     format: String,
     /// Tujuan campaign dan audiensnya.
     setup: String,
+    /// Dari daftar tanda yang sama dengan konten organik. Kosong selama visualnya belum diberi tanda.
+    subject: Option<String>,
     spend_idr: u64,
     impressions: u64,
     link_clicks: u64,
@@ -103,6 +105,7 @@ fn parse(text: &str) -> Result<Feed> {
     let (mut ads, mut offers) = (BTreeSet::new(), BTreeSet::new());
     for row in &feed.ads {
         ensure!(!row.ad.trim().is_empty() && !row.format.trim().is_empty() && ads.insert(&row.ad), "Nama iklan kosong atau ganda.");
+        ensure!(row.subject.as_ref().is_none_or(|subject| SUBJECTS.contains(&subject.as_str())), "Subjek iklan di luar daftar.");
         ensure!(row.link_clicks <= row.impressions && row.video_views_3s.is_none_or(|views| views <= row.impressions), "Angka iklan tidak wajar.");
         ensure!(row.video_views_3s.is_some() == row.video_thruplays.is_some() && row.video_thruplays <= row.video_views_3s, "Angka video iklan tidak lengkap atau tidak wajar.");
     }
@@ -198,13 +201,16 @@ impl Creative {
         } else {
             out.missing.push(Missing { title: "ROAS riil per penawaran".into(), reason: "Chat belum dapat dihubungkan dengan penawaran di iklannya.".into() });
         }
-        let groups: [(&str, &str, &str, fn(&Ad) -> &str); 2] = [
-            ("format", "Format", "Format mana yang paling menarik klik?", |ad| &ad.format), ("setup", "Setup", "Setup mana yang paling menarik klik?", |ad| &ad.setup),
+        let groups: [(&str, &str, &str, fn(&Ad) -> Option<&str>); 3] = [
+            ("format", "Format", "Format mana yang paling menarik klik?", |ad| Some(&ad.format)), ("setup", "Setup", "Setup mana yang paling menarik klik?", |ad| Some(&ad.setup)),
+            ("subjek", "Subjek", "Gambar tentang apa yang paling menarik klik?", |ad| ad.subject.as_deref()),
         ];
         for (name, column, purpose, of) in groups {
             let mut found = BTreeMap::<&str, Vec<&Ad>>::new();
             for ad in &judged {
-                found.entry(of(ad)).or_default().push(ad);
+                if let Some(group) = of(ad) {
+                    found.entry(group).or_default().push(ad);
+                }
             }
             let mut rows: Vec<_> = found.into_iter().filter(|(_, ads)| ads.len() >= PATTERN).map(|(group, ads)| {
                 let sum = |of: fn(&Ad) -> u64| ads.iter().map(|ad| of(ad)).sum::<u64>();
@@ -233,7 +239,9 @@ impl Creative {
         if value.is_none() {
             out.missing.push(Missing { title: "ROAS menurut Meta".into(), reason: "Belum semua iklan punya nilai konversi di Meta, jadi iklan dibandingkan dengan biaya per chat.".into() });
         }
-        out.missing.push(Missing { title: "Pola visual".into(), reason: "Isi gambar dan video belum diberi tanda, jadi polanya baru dibaca menurut format dan setup.".into() });
+        if judged.iter().any(|ad| ad.subject.is_none()) {
+            out.missing.push(Missing { title: "Pola visual".into(), reason: "Belum semua gambar dan video iklan diberi tanda subjeknya, jadi polanya belum lengkap.".into() });
+        }
         out.origins.push(Origin { name: self.source.clone(), agent: "Meta Ads".into(), time: None, status: if judged.is_empty() || blended.is_none() { PARTIAL } else { COMPLETE }.into(), scope: "Angka per iklan dan per penawaran, tanpa nama atau nomor pengirim chat".into() });
         out.settle();
         out
@@ -245,7 +253,7 @@ mod tests {
     use super::*;
 
     fn ad(name: &str, spend: u64, seen: u64, value: u64) -> Value {
-        json!({"ad": name, "format": "Reel", "setup": "Chat · luas", "spend_idr": spend, "impressions": seen, "link_clicks": 10, "chats": 2, "conversion_value_idr": value, "video_views_3s": 100, "video_thruplays": 40})
+        json!({"ad": name, "format": "Reel", "setup": "Chat · luas", "subject": null, "spend_idr": spend, "impressions": seen, "link_clicks": 10, "chats": 2, "conversion_value_idr": value, "video_views_3s": 100, "video_thruplays": 40})
     }
 
     fn creative(feed: Value) -> Result<Creative> {

@@ -161,6 +161,7 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['social-media?platform=semua&metrik=engagement-rate&periode=30', ['line', 'diverging']],
     ['paid-media?platform=google-ads&laporan=hasil&periode=30', ['line', 'ranking']],
     ['paid-media?platform=meta-ads&laporan=hasil&periode=30', ['line', 'ranking', 'grouped']],
+    ['social-media?platform=semua&metrik=pola-konten', ['diverging', 'heatmap']],
     ['paid-media?platform=google-ads&laporan=kata-kunci', ['ranking']],
     ['paid-media?platform=meta-ads&laporan=materi', ['ranking']],
     ['paid-media?platform=website&periode=7', ['line', 'ranking', 'diverging']],
@@ -328,6 +329,10 @@ test('Mode nyata tanpa sumber menyebut alasannya dan tidak pernah memakai data c
     assert.match(waiting.reason, told);
     assert.match((await app.ask(`Buat laporan ${asked}`)).text, told);
   }
+  // Pola isi konten menunggu tanda dari Marketing, walaupun LinkedIn-nya tersambung.
+  const patterns = await (await app.get('/api/office/modules/social-media?metrik=pola-konten')).json();
+  assert.deepEqual([patterns.document, patterns.filters[2].value], [null, 'pola-konten']);
+  assert.match(patterns.reason, /belum diberi tanda.*Marketing/);
   const answer = await app.ask('Buat laporan LinkedIn');
   assert.match(answer.text, /belum dapat dibuat.*belum terhubung/s);
   assert.equal(answer.report, undefined);

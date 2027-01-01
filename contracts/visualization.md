@@ -75,7 +75,7 @@ Aturan tambahan:
 | --- | --- | --- |
 | Sales & Pick Up | Day by day, Strength of the Day, kanal, Property × Channel, MoM/YoY | Ya, untuk tanggal dan properti yang terbaca |
 | Pricing & Yielding | Pace, gap per pekan, heatmap okupansi, target | Jumlah kamar per malam, harga tampil malam ini, dan selisih harga per malam inap. Sisanya menunggu P1 dan P2 di [permintaan akses](data-access-request.md) |
-| Social Media | Tayangan, reach, interaksi, engagement rate, dan followers baru per hari, perbandingan periode, konten | LinkedIn kedua brand. Kanal lain menunggu akses |
+| Social Media | Tayangan, reach, interaksi, engagement rate, dan followers baru per hari, perbandingan periode, konten, pola isi konten | LinkedIn kedua brand. Kanal lain menunggu akses |
 | Repeat Guest | Tren bulanan, distribusi kunjungan, sumber, asal tamu | Belum. Menunggu R1 |
 
 Metrik lintas platform tidak pernah dijumlahkan. Setiap baris dan seri menyebut platform dan brand-nya. Forecast hanya digambar bila metode, sumber, dan asumsinya tercatat.

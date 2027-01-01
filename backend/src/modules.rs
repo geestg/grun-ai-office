@@ -25,6 +25,7 @@ mod mail;
 mod market;
 mod operations;
 mod paid;
+mod patterns;
 mod pricing;
 mod sales;
 mod social;
@@ -248,11 +249,19 @@ fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
     let mut brands = vec![("semua", "Semua brand")];
     brands.extend(["grun-resorts", "stilt-studios"].map(|slug| (slug, social::brand(slug))));
     let brand = choose(query, "brand", "Brand", &brands, "semua");
-    let metric = choose(query, "metrik", "Metrik", &social::METRICS, social::METRICS[0].0);
+    let mut metrics = social::METRICS.to_vec();
+    metrics.push(patterns::CHOICE);
+    let metric = choose(query, "metrik", "Metrik", &metrics, metrics[0].0);
+    let one = |filter: &Filter| Some(filter.value.clone()).filter(|value| value != "semua");
+    // Pola dihitung dari 90 hari, jadi tidak punya pilihan periode.
+    if metric.value == patterns::CHOICE.0 {
+        let end = now.to_utc().date_naive() - Days::new(1);
+        let result = if synthetic() { patterns::Patterns::fixture(end)?.document(one(&platform).as_deref(), one(&brand).as_deref(), end) } else { Err(patterns::UNTAGGED.into()) };
+        return Ok(Module { filters: vec![platform, brand, metric], result, version: None });
+    }
     let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
     let end = now.to_utc().date_naive() - Days::new(1);
     let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
-    let one = |filter: &Filter| Some(filter.value.clone()).filter(|value| value != "semua");
     let result = social_document(one(&platform).as_deref(), one(&brand).as_deref(), &metric.value, range)?;
     Ok(Module { filters: vec![platform, brand, metric, period], result, version: None })
 }

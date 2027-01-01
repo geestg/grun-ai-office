@@ -28,6 +28,7 @@
           "ad",
           "format",
           "setup",
+          "subject",
           "spend_idr",
           "impressions",
           "link_clicks",
@@ -47,6 +48,21 @@
           "setup": {
             "type": "string",
             "description": "Tujuan campaign dan audiensnya"
+          },
+          "subject": {
+            "enum": [
+              "Eksterior treehouse",
+              "Interior kamar",
+              "Kolam",
+              "Makanan",
+              "Orang atau pasangan",
+              "Keluarga",
+              "Alam",
+              "Drone",
+              "Detail desain",
+              null
+            ],
+            "description": "Daftar yang sama dengan content_tags_v1. Kosong selama belum diberi tanda"
           },
           "spend_idr": {
             "type": "integer",
