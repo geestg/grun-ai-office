@@ -156,7 +156,7 @@ impl Feed {
         let read = |start, fields| linkedin::rows(&ids, start, range.end, fields);
         let (daily, follows, followers, posts) = std::thread::scope(|scope| {
             let daily = scope.spawn(|| read(start, "date,account_id,account_name,account_analytics_impression_count,account_analytics_unique_impressions_count,account_analytics_total_engagements"));
-            let follows = scope.spawn(|| read(start, "date,account_id,followers_gain_organic,followers_gain_paid"));
+            let follows = scope.spawn(|| read(start, "date,account_id,followers_gain_organic"));
             let followers = scope.spawn(|| read(range.end, "account_id,organization_follower_count"));
             let posts = scope.spawn(|| read(range.start, "account_id,share_id,share_created_time,share_post_type,share_impression_count,share_unique_impressions_count,share_total_engagements,share_clicks_count"));
             (daily.join(), follows.join(), followers.join(), posts.join())
@@ -187,9 +187,8 @@ impl Feed {
             }
             for row in mine(&follows) {
                 let Some(date) = date(&row["date"]) else { continue };
-                // Koreksi negatif dari LinkedIn bukan followers baru, jadi tanggalnya dibiarkan kosong.
-                let gain = |key: &str| linkedin::count(&row[key]).ok().flatten();
-                days.entry(date).or_default().follows = gain("followers_gain_organic").map(|organic| organic + gain("followers_gain_paid").unwrap_or(0));
+                // Hanya yang organik (M4). Koreksi negatif dari LinkedIn bukan followers baru, jadi tanggalnya dibiarkan kosong.
+                days.entry(date).or_default().follows = linkedin::count(&row["followers_gain_organic"]).ok().flatten();
             }
             let mut seen = std::collections::BTreeSet::new();
             let posts = mine(&posts).into_iter().filter(|row| row["share_id"].as_str().is_some_and(|id| seen.insert(id.to_owned()))).filter_map(|row| {
@@ -237,7 +236,8 @@ impl Feed {
             let totals = |of: fn(&Daily) -> Option<u64>| (channel.total(range, of), channel.total(last, of));
             let ((views, views_before), (acts, acts_before)) = (totals(|day| day.impressions), totals(|day| day.engagements));
             let reach = channel.total(range, |day| day.reach).map(|total| total as f64 / length as f64);
-            let (moved, share) = (change(views, views_before), percent(acts, views));
+            // Total dibagi total (M2). Rata-rata rasio harian memberi hari yang sepi bobot yang sama dengan hari yang ramai.
+            let (moved, share, share_before) = (change(views, views_before), percent(acts, views), percent(acts_before, views_before));
             let known = range.dates().filter(|date| channel.on(*date, |day| day.impressions).is_some()).count();
             if known < length {
                 out.missing.push(Missing { title: format!("Tayangan {}", channel.name()), reason: format!("{} dari {length} hari tidak punya nilai di sumber.", length - known) });
@@ -245,7 +245,7 @@ impl Feed {
             if let (Some(views), None) = (views, moved) {
                 out.findings.push(format!("{}: {} tayangan, tanpa pembanding.", channel.name(), say(json!(views), Unit::Count)));
             }
-            rates.extend(share.map(|share| (share, channel.name())));
+            rates.extend(share.map(|share| (share, share_before, channel.name())));
             changes.extend(moved.map(|moved| (moved, channel.name())));
             let label = if platforms.len() > 1 { channel.name() } else { brand(channel.brand).to_owned() };
             let (name, unit, value) = match metric {
@@ -263,13 +263,13 @@ impl Feed {
                     Kpi { label: format!("Engagement rate {label}"), unit: Unit::Percent, value: json!(share) }
                 });
             }
-            vec![json!(channel.name()), json!(views), json!(views_before), json!(moved), json!(reach), json!(acts), json!(change(acts, acts_before)), json!(share), json!(channel.followers)]
+            vec![json!(channel.name()), json!(views), json!(views_before), json!(moved), json!(reach), json!(acts), json!(change(acts, acts_before)), json!(share), json!(share_before), json!(channel.followers)]
         }).collect();
         let measures: Vec<_> = [3, 6].into_iter().filter(|at| rows.iter().any(|row| row[*at].is_number())).collect();
         let summary = Section::new("Ringkasan per kanal", Table::new(&[
             ("Kanal", Unit::Text), ("Tayangan", Unit::Count), ("Periode sebelumnya", Unit::Count), ("Perubahan tayangan", Unit::Change), ("Reach per hari", Unit::Decimal),
-            ("Interaksi", Unit::Count), ("Perubahan interaksi", Unit::Change), ("Engagement rate", Unit::Percent), ("Followers", Unit::Count),
-        ], rows)).note("Interaksi berarti klik, reaksi, komentar, dan pembagian ulang. Engagement rate membagi interaksi dengan tayangan. Angka antarplatform tidak dijumlahkan karena definisinya berbeda.");
+            ("Interaksi", Unit::Count), ("Perubahan interaksi", Unit::Change), ("Engagement rate", Unit::Percent), ("Engagement rate sebelumnya", Unit::Percent), ("Followers", Unit::Count),
+        ], rows)).note("Interaksi berarti klik, reaksi, komentar, dan pembagian ulang. Engagement rate membagi seluruh interaksi periode ini dengan seluruh tayangannya. Angka antarplatform tidak dijumlahkan karena definisinya berbeda.");
         let summary = if measures.is_empty() { summary } else {
             summary.chart(ChartSpec::diverging("Perubahan terhadap periode sebelumnya", "Kanal mana yang naik atau turun?", &measures, "Periode sebelumnya"))
         };
@@ -337,8 +337,10 @@ impl Feed {
         // Temuan menyebut perbandingan yang tidak terbaca dari angka utamanya.
         rates.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Interaksi tiap platform didefinisikan berbeda, jadi rasionya hanya dibandingkan di dalam satu platform.
-        if let ([(share, name), _, ..], 1) = (rates.as_slice(), platforms.len()) {
-            out.findings.insert(0, format!("Engagement rate tertinggi: {name}, {} dari tayangannya.", say(json!(share), Unit::Percent)));
+        if let ([(share, earlier, name), rest @ ..], 1) = (rates.as_slice(), platforms.len()) {
+            let lead = if rest.is_empty() { "Engagement rate" } else { "Engagement rate tertinggi," };
+            let earlier = earlier.map_or_else(String::new, |earlier| format!(", periode sebelumnya {}", say(json!(earlier), Unit::Percent)));
+            out.findings.insert(0, format!("{lead} {name}: {}{earlier}.", say(json!(share), Unit::Percent)));
         }
         if let Some((moved, name)) = changes.iter().max_by(|a, b| a.0.abs().total_cmp(&b.0.abs())) {
             out.findings.insert(0, format!("Perubahan tayangan terbesar: {name}, {} terhadap periode sebelumnya.", say(json!(moved), Unit::Change)));
@@ -419,6 +421,30 @@ mod tests {
         both.validate().unwrap();
         let charts: Vec<_> = both.sections.iter().map(|section| section.title.as_str()).filter(|title| title.starts_with("Engagement rate")).collect();
         assert_eq!(charts, ["Engagement rate, LinkedIn", "Engagement rate, Instagram"]);
+    }
+
+    #[test]
+    fn the_period_rate_divides_totals_instead_of_averaging_days() {
+        let mut feed = Feed::fixture(range(7).end).unwrap();
+        feed.channels.truncate(2);
+        let set = |channel: &mut Channel, range: DateRange, first: (u64, u64), rest: (u64, u64)| for date in range.dates() {
+            let (views, acts) = if date == range.start { first } else { rest };
+            channel.days.insert(date, Daily { impressions: Some(views), engagements: Some(acts), ..Daily::default() });
+        };
+        // Satu hari sepi dengan 50%, enam hari ramai dengan 1%. Rata-rata hariannya 8%, yang benar 110 ÷ 6.100.
+        set(&mut feed.channels[0], range(7), (100, 50), (1000, 10));
+        set(&mut feed.channels[0], before(range(7)), (1000, 20), (1000, 20));
+        set(&mut feed.channels[1], range(7), (100, 1), (100, 1));
+        set(&mut feed.channels[1], before(range(7)), (0, 0), (0, 0));
+        let found = feed.document(Some("linkedin"), None, "engagement-rate", range(7)).unwrap();
+        found.validate().unwrap();
+        let rate = found.kpis[0].value.as_f64().unwrap();
+        assert!((rate - 110.0 / 6100.0 * 100.0).abs() < 1e-9, "{rate}");
+        let public = found.public();
+        let summary = public["sections"].as_array().unwrap().iter().find(|section| section["title"] == "Ringkasan per kanal").unwrap();
+        let before: Vec<_> = summary["rows"].as_array().unwrap().iter().map(|row| row[8].clone()).collect();
+        assert_eq!(before, [json!("2%"), Value::Null], "periode tanpa tayangan tidak punya pembanding");
+        assert!(found.findings.iter().any(|line| line == "Engagement rate tertinggi, LinkedIn · GRÜN Resorts: 1,8%, periode sebelumnya 2%."), "{:?}", found.findings);
     }
 
     #[test]
