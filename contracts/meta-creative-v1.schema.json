@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "meta_creative_v1",
+  "description": "Angka per iklan Meta, booking dari chat per penawaran, dan ROAS blended selama 30 hari. Tanpa nama, nomor, atau isi chat.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target_cost_per_booking_idr",
+    "ads",
+    "offers",
+    "blended"
+  ],
+  "properties": {
+    "target_cost_per_booking_idr": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Sasaran biaya per booking dari Marketing"
+    },
+    "ads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ad",
+          "format",
+          "setup",
+          "spend_idr",
+          "impressions",
+          "link_clicks",
+          "chats",
+          "conversion_value_idr",
+          "video_views_3s",
+          "video_thruplays"
+        ],
+        "properties": {
+          "ad": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "Misalnya Reel, Foto, atau Carousel"
+          },
+          "setup": {
+            "type": "string",
+            "description": "Tujuan campaign dan audiensnya"
+          },
+          "spend_idr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "impressions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "link_clicks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chats": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Percakapan WhatsApp yang dimulai"
+          },
+          "conversion_value_idr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Menurut Meta, atribusi 7 hari klik dan 1 hari tayang. Kosong selama booking belum dikirim ke Meta"
+          },
+          "video_views_3s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Kosong untuk iklan tanpa video"
+          },
+          "video_thruplays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "offers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offer",
+          "spend_idr",
+          "chats",
+          "bookings",
+          "booking_revenue_idr"
+        ],
+        "properties": {
+          "offer": {
+            "type": "string"
+          },
+          "spend_idr": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Belanja iklan penawaran ini"
+          },
+          "chats": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Chat yang pesan pertamanya menyebut penawaran ini"
+          },
+          "bookings": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Booking dari chat itu, paling banyak sebesar chats"
+          },
+          "booking_revenue_idr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "blended": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "direct_revenue_idr",
+            "paid_spend_idr"
+          ],
+          "properties": {
+            "direct_revenue_idr": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Semua booking direct dari booking engine dan WhatsApp, tanpa booking ganda"
+            },
+            "paid_spend_idr": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Semua belanja iklan berbayar di kedua platform"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

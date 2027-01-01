@@ -122,7 +122,7 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 
 ### D. Marketing
 
-> Mohon tunjuk akun Meta Ads yang dipakai untuk laporan dan siapkan akses baca performa iklan (`ads_read`). Yang dibaca hanya tayangan, klik, dan belanja harian selama 92 hari terakhir.
+> Mohon tunjuk akun Meta Ads yang dipakai untuk laporan dan siapkan akses baca performa iklan (`ads_read`). Yang dibaca: tayangan, klik, dan belanja harian selama 92 hari terakhir, serta performa per iklan selama 30 hari terakhir. Tidak ada iklan yang diubah.
 >
 > Mohon sebutkan mata uang dan zona waktu akunnya. Token tidak perlu dikirim. Pemasangannya dilakukan langsung di laptop Asus.
 
@@ -261,6 +261,9 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 
 - **Membuka:** sisi Meta di funnel pemasaran. Tabelnya tidak ditemukan di skema `public`.
 - **Kolom:** platform, akun, tanggal, tayangan, klik, dan belanja rupiah, sesuai [kontrak iklan](ads-daily-v1.schema.json). Bila tersedia: konversi dan nilainya, serta untuk Meta reach, percakapan dimulai, dan tayangan video.
+- **Materi iklan:** nama, format, setup, belanja, tayangan, klik link, percakapan dimulai, dan tayangan video per iklan, sesuai [kontrak materi iklan](meta-creative-v1.schema.json). ROAS riil per penawaran memerlukan A1 (WhatsApp) dan teks pembuka WhatsApp yang berbeda untuk setiap campaign.
+- **Google Ads (S2):** search term, headline, serta hasil per negara, perangkat, dan jam selama 30 hari, sesuai [kontrak search term](google-ads-terms-v1.schema.json). Search term yang memuat email atau nomor telepon ditolak.
+- **Sasaran dari Marketing:** biaya per Purchase, ROAS Google Ads, dan biaya per booking Meta (G14, G15, G18). Selama kosong, usulannya tidak dibuat.
 - **Pemasangan:** token disimpan di berkas konfigurasi privat di Asus. Pembacanya belum ditulis.
 - **Verifikasi:** belanja harian sama dengan Ads Manager.
 

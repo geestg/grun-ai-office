@@ -16,9 +16,11 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 
 mod audience;
+mod creative;
 mod guests;
 mod happiness;
 mod hours;
+mod keywords;
 mod mail;
 mod market;
 mod operations;
@@ -265,8 +267,22 @@ fn paid_media(query: &Query, today: NaiveDate) -> Result<Module> {
     if !synthetic() {
         return Ok(Module { result: missing, filters: vec![platform], version: None });
     }
-    let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
     let end = today - Days::new(1);
+    // Search term, headline, dan materi dinilai dari 30 hari, jadi tidak punya pilihan periode.
+    let kinds: &[(&str, &str)] = match platform.value.as_str() {
+        "google-ads" => &[("belanja", "Belanja dan klik"), ("hasil", "Hasil menurut platform"), ("kata-kunci", "Search term dan headline")],
+        _ => &[("belanja", "Belanja dan klik"), ("hasil", "Hasil menurut platform"), ("materi", "Materi iklan")],
+    };
+    let kind = choose(query, "laporan", "Laporan", kinds, "belanja");
+    let detail = match (platform.value.as_str(), kind.value.as_str()) {
+        ("google-ads", "kata-kunci") => Some(keywords::Keywords::fixture()?.document(end)),
+        ("meta-ads", "materi") => Some(creative::Creative::fixture()?.document(end)),
+        _ => None,
+    };
+    if let Some(document) = detail {
+        return Ok(Module { filters: vec![platform, kind], result: Ok(document), version: None });
+    }
+    let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
     let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
     let of = match platform.value.as_str() {
         "website" => return Ok(Module { result: Ok(audience::Web::fixture(end)?.document(range)), filters: vec![platform, period], version: None }),
@@ -275,7 +291,6 @@ fn paid_media(query: &Query, today: NaiveDate) -> Result<Module> {
         _ => ads::Platform::Google,
     };
     // Belanja dan klik dipisah dari hasil, karena hasilnya mengikuti aturan atribusi platform itu.
-    let kind = choose(query, "laporan", "Laporan", &[("belanja", "Belanja dan klik"), ("hasil", "Hasil menurut platform")], "belanja");
     let result = paid::Feed::fixture(of, end)?.map_or(missing, |feed| Ok(if kind.value == "hasil" { feed.results(range) } else { feed.document(range) }));
     Ok(Module { filters: vec![platform, kind, period], result, version: None })
 }

@@ -601,3 +601,12 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Hak:** setelah dipakai, hanya manager yang mencatat keputusan rekomendasi, dan namanya ikut tersimpan. PIN bersama hanya dapat membaca.
 - **Jejak akses:** pembukaan, unduhan, pertanyaan, dan kode yang salah tercatat beserta waktu dan namanya. Kode, isi pertanyaan, dan angka tidak ikut.
 - **Menunggu O6:** nama orangnya dan lama simpan jejaknya. Untuk server di jaringan, login perusahaan tetap diperlukan.
+
+## Search term dan materi iklan · 2 Januari 2027
+
+- **Google Ads:** pilihan “Search term dan headline” menampilkan kata yang layak dikecualikan, search term yang layak ditambahkan, tema headline yang menang, dan ROAS per negara, perangkat, serta jam. Akun iklan tidak pernah diubah.
+- **Meta Ads:** pilihan “Materi iklan” membandingkan iklan yang datanya sudah cukup, pola per format dan setup, serta tiga lapis ROAS: menurut Meta, riil per penawaran, dan blended. Ketiganya tidak dijumlahkan.
+- **Tanpa nilai konversi:** iklan Meta dibandingkan dengan biaya per chat. Iklan yang mahal disarankan diganti setelah penggantinya siap, bukan langsung dihentikan.
+- **Data pribadi:** search term yang memuat email atau nomor telepon ditolak saat dibaca.
+- **Status:** keduanya fixture sintetis. Menunggu S2, D, A1, dan tiga sasaran dari Marketing. Pola menurut isi gambar belum dibuat, karena isi gambarnya belum diberi tanda.
+- **Jam yang mundur:** satu tes urutan arsip gagal sekali. Sebabnya jam WSL yang mundur sekitar 0,6 detik setiap setengah menit, jadi laporan baru bisa tercatat lebih tua. Diperbaiki di `backend/src/clock.rs`. Pada uji 1.900 laporan dengan empat kali jam mundur, kode lama salah menempatkan 100 laporan dan kode baru tidak satu pun. Tesnya tidak diubah.

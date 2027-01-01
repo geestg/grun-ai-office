@@ -4,7 +4,7 @@
 
 use crate::sales_production::WITA;
 use anyhow::{Context, Result, ensure};
-use chrono::{SecondsFormat, Utc};
+use chrono::SecondsFormat;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -116,7 +116,7 @@ impl People {
 
     /// Satu baris per pembukaan laporan, unduhan, pertanyaan, dan percobaan masuk. Kode, isi pertanyaan, dan angka tidak dicatat.
     pub(crate) fn record(&self, visitor: Option<&Visitor>, action: &str, target: &str, status: u16) {
-        let now = Utc::now().with_timezone(&WITA);
+        let now = crate::clock::now().with_timezone(&WITA);
         let line = json!({
             "waktu": now.to_rfc3339_opts(SecondsFormat::Secs, false), "siapa": visitor.map(Visitor::name),
             "aksi": action, "sasaran": target, "status": status,

@@ -15,7 +15,7 @@ use crate::{
     sources::{self, Sources},
 };
 use anyhow::{Context, Result, bail, ensure};
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use grun_ai_office::linkedin_report::PAGES;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -321,7 +321,7 @@ impl Document {
             basis: basis.into(),
             start,
             end,
-            created_at: Utc::now().with_timezone(&WITA),
+            created_at: crate::clock::now().with_timezone(&WITA),
             synthetic: false,
             status: PARTIAL.into(),
             formats: Vec::new(),
@@ -400,7 +400,7 @@ impl Document {
     }
 
     pub(crate) fn step(&mut self, agent: &str, done: impl Into<String>) {
-        self.steps.push(Step { agent: agent.into(), done: done.into(), at: Utc::now().with_timezone(&WITA) });
+        self.steps.push(Step { agent: agent.into(), done: done.into(), at: crate::clock::now().with_timezone(&WITA) });
     }
 
     fn period(&self) -> String {

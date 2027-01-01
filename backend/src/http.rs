@@ -22,7 +22,7 @@ use axum::{
     },
     routing::{get, post},
 };
-use chrono::{FixedOffset, NaiveDate, Utc};
+use chrono::{FixedOffset, NaiveDate};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, VecDeque},
@@ -172,7 +172,7 @@ async fn pilot_linkedin(
         return error(StatusCode::SERVICE_UNAVAILABLE, "Sumber LinkedIn belum terhubung.");
     }
     let read = tokio::task::spawn_blocking(|| {
-        crate::sources::linkedin_snapshot(crate::sources::linkedin_week(Utc::now()))
+        crate::sources::linkedin_snapshot(crate::sources::linkedin_week(crate::clock::now()))
     });
     let mut response = match read.await.map_err(anyhow::Error::from).and_then(|read| read).and_then(render) {
         Ok(reports) => html(reports),
@@ -321,7 +321,7 @@ impl App {
     }
 
     fn daily_error(&self) -> Option<Response> {
-        let today = Utc::now()
+        let today = crate::clock::now()
             .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
             .date_naive();
         let mut limits = self.limits.lock().expect("mutex batas penggunaan");
@@ -428,9 +428,9 @@ async fn produce_briefing(
         // Membuka atau memperbarui halaman hanya menyamakan salinan dengan briefing resmi.
         let sales = state.config.sales_source.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let direct = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_item(direct, Utc::now().fixed_offset()));
-            let chart = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_chart(direct, Utc::now().fixed_offset()));
-            Ok(briefings.followed(Utc::now())?.map(|(stored, official)| (stored, official, direct, chart)))
+            let direct = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_item(direct, crate::clock::now().fixed_offset()));
+            let chart = sales.as_deref().and_then(SalesSource::direct).and_then(|direct| crate::briefing::direct_chart(direct, crate::clock::now().fixed_offset()));
+            Ok(briefings.followed(crate::clock::now())?.map(|(stored, official)| (stored, official, direct, chart)))
         }).await;
         return match result {
             Ok(Ok(Some((stored, official, direct, chart)))) => stored_response(Ok(Ok(stored)), |stored| {
@@ -450,7 +450,7 @@ async fn produce_briefing(
         };
     }
     let result = tokio::task::spawn_blocking(move || {
-        let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+        let now = crate::clock::now().with_timezone(&crate::sales_production::WITA);
         let collect = |date| Collected::read(&sources, &briefings.snapshots, date, now);
         if refresh { briefings.refresh(now, collect) } else { briefings.open(now, collect) }
     });
@@ -559,7 +559,7 @@ async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
         documents.sort_by_key(|(document, _)| std::cmp::Reverse(document.created_at()));
         let reports: Vec<_> = documents.iter().map(|(_, entry)| entry).collect();
         let all: Vec<_> = documents.iter().map(|(document, _)| document).collect();
-        let kept = runtime.sources().and_then(|sources| crate::modules::local(&sources, Utc::now().fixed_offset()));
+        let kept = runtime.sources().and_then(|sources| crate::modules::local(&sources, crate::clock::now().fixed_offset()));
         let local: Vec<_> = kept.iter().map(|(document, at)| (crate::modules::OPERATIONS, document, document.entry("operations-desk", Some(*at)))).collect();
         let functions = crate::reports::functions(&all, &local, &crate::modules::reasons());
         let tasks = runtime.last_tasks()?;
@@ -643,7 +643,7 @@ async fn analysis(state: &App, id: &str, query: HashMap<String, String>, downloa
     if let Some(found) = state.shelf.lock().expect("mutex analisis").get(&key, download) {
         return Ok(found);
     }
-    let now = Utc::now().fixed_offset();
+    let now = crate::clock::now().fixed_offset();
     let found = if let Some(version) = query.get("versi").filter(|_| id == "sales-pick-up") {
         let briefing = stored_briefing(state, version).await?;
         tokio::task::spawn_blocking(move || Ok(Some(modules::stored(&briefing, now)))).await
@@ -724,7 +724,7 @@ async fn module_file(
 
 /// Selisih harga tampil properti yang dipilih, dari laporan harga yang sama dengan agen Rate Parity.
 fn price_chart(prices: Option<&crate::google_hotels::PriceCheck>, property: Option<&str>) -> Option<Value> {
-    let today = Utc::now().with_timezone(&crate::sales_production::WITA).date_naive();
+    let today = crate::clock::now().with_timezone(&crate::sales_production::WITA).date_naive();
     prices?.document(None, today)?.chart_named(property?.trim_start_matches("GRÜN "))
 }
 
@@ -756,7 +756,7 @@ async fn sales_production(
         };
     }
     let value = |name| query.get(name).map_or("", String::as_str);
-    let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+    let now = crate::clock::now().with_timezone(&crate::sales_production::WITA);
     let (property, range) = match sales_blocks::panel_selection(value("property"), value("period"))
         .and_then(|selection| {
             selection.range(now).map(|range| (selection.property, range)).ok_or("Periode Sales Production tidak valid.")
@@ -922,7 +922,7 @@ async fn chat(
         let found = if refused {
             Ok(Ok(("Keputusan rekomendasi dicatat atas nama manager. Masuk dengan kode pribadi manager, lalu ulangi.".to_owned(), Vec::new())))
         } else {
-            tokio::task::spawn_blocking(move || ledger.answer(&ask, document.as_ref(), by, Utc::now().fixed_offset())).await
+            tokio::task::spawn_blocking(move || ledger.answer(&ask, document.as_ref(), by, crate::clock::now().fixed_offset())).await
         };
         let (text, sources) = match found.map_err(anyhow::Error::from).and_then(|found| found) {
             Ok(found) => found,
@@ -936,7 +936,7 @@ async fn chat(
     if let Some(document) = subject.as_ref().filter(|_| known.as_ref().is_none_or(|known| !known.closed))
         && let Some(last) = messages.last_mut().filter(|m| m.role == "user")
     {
-        let now = Utc::now().fixed_offset();
+        let now = crate::clock::now().fixed_offset();
         match crate::reports::Request::revision(document, &last.content, now) {
             Some(request) => last.content = request,
             None if !document.is_briefing() => known = document.answer(&last.content, now).map(|text| (text, document.sources.clone()).into()),
@@ -1004,7 +1004,7 @@ async fn chat(
         return chat_stream(rx);
     }
     let price_check = last.content.split_whitespace().next() == Some("/harga-tampil");
-    let now = Utc::now().fixed_offset();
+    let now = crate::clock::now().fixed_offset();
     let document = agent.id == "coordinator" && crate::reports::Request::parse(&last.content, now).is_some();
     let asks_report = agent.id == "coordinator" && body.get("taskId").is_none()
         && (document || price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
@@ -1036,7 +1036,7 @@ async fn chat(
             let found = tokio::task::spawn_blocking(move || {
                 let stored = briefings.get(&id)?;
                 let latest = briefings.recent()?.into_iter().next();
-                let now = Utc::now().with_timezone(&crate::sales_production::WITA);
+                let now = crate::clock::now().with_timezone(&crate::sales_production::WITA);
                 anyhow::Ok(stored.zip(latest).and_then(|(stored, latest)| {
                     stored.b2b_answer(&request).or_else(|| stored
                         .briefing

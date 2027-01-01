@@ -36,6 +36,12 @@ Satu baris per bagian: `baik` atau `CEK`. Perintah ini hanya membaca, dan tidak 
 
 Pemeriksaan yang sama berjalan sendiri lima menit setelah WSL hidup dan setiap pukul 13:45 WITA. Hasilnya disimpan di `~/.local/state/grun-ai-office/pemeriksaan`, 60 terakhir.
 
+### Jam yang mundur sebentar
+
+Layanan waktu Ubuntu di WSL dan Windows saling mengoreksi, sehingga jam WSL di Asus mundur sekitar 0,6 detik setiap setengah menit. `timedatectl timesync-status` menampilkannya sebagai `Offset` yang tidak pernah mendekati nol. Kantor tidak terpengaruh: `backend/src/clock.rs` menjaga waktu terbit laporan dan tugas selalu berurutan. Koreksi yang lebih besar dari lima detik tetap diikuti.
+
+Jam Windows dapat diselaraskan dari Settings, Time & language, Date & time, lalu Sync now. Langkah ini tidak memerlukan mulai ulang.
+
 ## Jadwal
 
 | Waktu WITA | Unit | Pekerjaan |

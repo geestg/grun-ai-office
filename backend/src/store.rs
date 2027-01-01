@@ -1,6 +1,5 @@
 use crate::consent::{self, Source};
 use anyhow::{Context, Result, ensure};
-use chrono::Utc;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,7 +10,7 @@ use std::{
 use uuid::Uuid;
 
 pub fn timestamp() -> String {
-    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

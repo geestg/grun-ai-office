@@ -1,6 +1,7 @@
 mod access_log;
 mod b2b;
 mod briefing;
+mod clock;
 mod company_drive;
 mod config;
 mod consent;

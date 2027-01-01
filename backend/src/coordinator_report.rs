@@ -6,7 +6,7 @@ use crate::{
     sales_scope::{DateRange, Property, Selection},
     supabase_sales::{self, PILOT_DATE, SalesSource},
 };
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -179,7 +179,7 @@ impl ReportQuestion {
     }
 
     pub(crate) fn answer(self, source: Option<&SalesSource>) -> String {
-        let now = Utc::now().with_timezone(&WITA);
+        let now = crate::clock::now().with_timezone(&WITA);
         let fixture_on = crate::hermes::fixture_enabled();
         let mut answer = String::new();
         if self.sales {
