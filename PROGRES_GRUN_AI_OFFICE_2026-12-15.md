@@ -608,5 +608,14 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Meta Ads:** pilihan “Materi iklan” membandingkan iklan yang datanya sudah cukup, pola per format dan setup, serta tiga lapis ROAS: menurut Meta, riil per penawaran, dan blended. Ketiganya tidak dijumlahkan.
 - **Tanpa nilai konversi:** iklan Meta dibandingkan dengan biaya per chat. Iklan yang mahal disarankan diganti setelah penggantinya siap, bukan langsung dihentikan.
 - **Data pribadi:** search term yang memuat email atau nomor telepon ditolak saat dibaca.
-- **Status:** keduanya fixture sintetis. Menunggu S2, D, A1, dan tiga sasaran dari Marketing. Pola menurut isi gambar belum dibuat, karena isi gambarnya belum diberi tanda.
+- **Status:** keduanya fixture sintetis. Menunggu S2, D, A1, dan tiga sasaran dari Marketing.
 - **Jam yang mundur:** satu tes urutan arsip gagal sekali. Sebabnya jam WSL yang mundur sekitar 0,6 detik setiap setengah menit, jadi laporan baru bisa tercatat lebih tua. Diperbaiki di `backend/src/clock.rs`. Pada uji 1.900 laporan dengan empat kali jam mundur, kode lama salah menempatkan 100 laporan dan kode baru tidak satu pun. Tesnya tidak diubah.
+
+## Pola isi konten · 2 Januari 2027
+
+- **Social Media:** pilihan Metrik “Pola isi konten” menunjukkan subjek, pembuka video, teks, caption, hari, dan jam yang biasanya menang, dari skor terhadap kebiasaan akunnya sendiri. Tidak ada kontrol baru.
+- **Terbukti atau dugaan:** pola disebut terbukti hanya bila menang di lebih dari satu brand atau lebih dari satu bulan. Tanda dengan kurang dari lima konten tidak ditampilkan.
+- **Iklan Meta:** subjek gambarnya memakai daftar tanda yang sama, jadi polanya dapat dibandingkan dengan konten organik.
+- **Skor Pinterest:** kini memakai bobotnya sendiri: klik pin 1, simpan 3, klik ke situs 4. Sebelumnya konten Pinterest tidak dapat dinilai.
+- **Status:** fixture sintetis. Menunggu S1 dan S3, yaitu siapa yang memberi tanda. Gambar tidak dikirim ke model mana pun.
+- **Tes tata letak:** langkah “Satu layar” pernah gagal sekali di tengah beban. Kolom laporan bergeser saat percakapan dibuka, dan tes mengukurnya setelah jeda tetap 500 ms. Pada 12 percobaan di bawah beban posisi akhirnya selalu benar, tetapi gerakannya bisa berlangsung sampai 1,2 detik. Tes kini menunggu gerakannya selesai. Pemeriksaannya tidak diubah.

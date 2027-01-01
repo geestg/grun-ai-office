@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "content_tags_v1",
+  "description": "Tanda isi konten organik dari daftar tetap. Skor dan waktu tayangnya berasal dari laporan Social Media. Gambar, isi caption, dan nama orang tidak disimpan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contents"
+  ],
+  "properties": {
+    "contents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "platform",
+          "brand",
+          "content_id",
+          "collab",
+          "subject",
+          "hook",
+          "text",
+          "caption",
+          "tagged_by"
+        ],
+        "properties": {
+          "platform": {
+            "enum": [
+              "linkedin",
+              "instagram",
+              "facebook",
+              "pinterest",
+              "tiktok"
+            ]
+          },
+          "brand": {
+            "enum": [
+              "grun-resorts",
+              "stilt-studios"
+            ]
+          },
+          "content_id": {
+            "type": "string",
+            "description": "ID konten dari platformnya, untuk disambungkan dengan skornya"
+          },
+          "collab": {
+            "type": "boolean",
+            "description": "Konten kolaborasi atau milik creator. Tidak ikut dihitung"
+          },
+          "subject": {
+            "enum": [
+              "Eksterior treehouse",
+              "Interior kamar",
+              "Kolam",
+              "Makanan",
+              "Orang atau pasangan",
+              "Keluarga",
+              "Alam",
+              "Drone",
+              "Detail desain"
+            ],
+            "description": "Satu subjek utama"
+          },
+          "hook": {
+            "enum": [
+              "Gerakan",
+              "Wajah",
+              "Teks di layar",
+              "Pemandangan",
+              "Tidak ada",
+              null
+            ],
+            "description": "Detik pertama video. Kosong untuk gambar"
+          },
+          "text": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "Ada harga",
+                "Ada promo",
+                "Ada CTA",
+                "Tanpa teks"
+              ]
+            }
+          },
+          "caption": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "Pendek",
+                "Panjang",
+                "Cerita",
+                "Fitur",
+                "Bahasa Indonesia",
+                "Bahasa Inggris",
+                "Ada pertanyaan"
+              ]
+            }
+          },
+          "tagged_by": {
+            "enum": [
+              "orang",
+              "model"
+            ],
+            "description": "Siapa yang memberi tanda. Tanda dari model dicocokkan dengan sepuluh konten yang diperiksa orang sebelum dipakai"
+          }
+        }
+      }
+    }
+  }
+}

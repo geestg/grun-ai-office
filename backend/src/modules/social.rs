@@ -54,7 +54,7 @@ pub(super) fn brand(slug: &str) -> &'static str {
     PAGES.iter().find(|page| page.2 == slug).map_or("", |page| page.1)
 }
 
-fn platform(slug: &str) -> &'static str {
+pub(super) fn platform(slug: &str) -> &'static str {
     PLATFORMS.iter().find(|known| known.0 == slug).map_or("", |known| known.1)
 }
 
@@ -85,12 +85,18 @@ struct Post {
     comments: Option<u64>,
     shares: Option<u64>,
     saves: Option<u64>,
+    /// Klik menuju situs. Hanya Pinterest.
+    outbound: Option<u64>,
 }
 
 impl Post {
     /// Bobot setiap platform berbeda, jadi hasilnya hanya dibandingkan di dalam satu akun. `None` bila salah satu sinyalnya
     /// tidak dikirim: bobot yang hilang akan terbaca sebagai konten yang buruk.
     fn weighted(&self, platform: &str) -> Option<u64> {
+        // Di Pinterest klik menuju situs paling dekat dengan booking, dan suka serta komentar jarang dipakai.
+        if platform == "pinterest" {
+            return Some(self.clicks? + 3 * self.saves? + 4 * self.outbound?);
+        }
         let base = self.likes? + 2 * self.comments? + 3 * self.shares?;
         match platform {
             "linkedin" => Some(base + 2 * self.clicks?),
@@ -189,6 +195,8 @@ impl Feed {
             comments: u64,
             shares: u64,
             saves: Option<u64>,
+            #[serde(default)]
+            outbound: Option<u64>,
         }
         let fixture: Fixture = serde_json::from_str(include_str!("../../fixtures/social-media.json"))?;
         ensure!(fixture.source == "Fixture sintetis", "Fixture Social Media harus berlabel sintetis.");
@@ -203,7 +211,7 @@ impl Feed {
                 followers: Some(series.followers),
                 posts: series.posts.into_iter().map(|post| Post {
                     date: end - Days::new(post.days_ago), kind: post.kind, impressions: Some(post.impressions), reach: Some(post.reach),
-                    engagements: Some(post.engagements), clicks: Some(post.clicks), likes: Some(post.likes), comments: Some(post.comments), shares: Some(post.shares), saves: post.saves,
+                    engagements: Some(post.engagements), clicks: Some(post.clicks), likes: Some(post.likes), comments: Some(post.comments), shares: Some(post.shares), saves: post.saves, outbound: post.outbound,
                 }).collect(),
             })
         }).collect::<Result<_>>()?;
@@ -262,7 +270,7 @@ impl Feed {
                     impressions: count("share_impression_count"), reach: count("share_unique_impressions_count"),
                     engagements: count("share_total_engagements"), clicks: count("share_clicks_count"),
                     // LinkedIn dapat mengirim jumlah suka negatif setelah suka dari iklan ditarik. Nilai itu dianggap kosong.
-                    likes: count("share_like_count"), comments: count("share_comment_count"), shares: count("share_count"), saves: None,
+                    likes: count("share_like_count"), comments: count("share_comment_count"), shares: count("share_count"), saves: None, outbound: None,
                 })
             }).collect();
             let followers = mine(&followers).iter().filter_map(|row| linkedin::count(&row["organization_follower_count"]).ok().flatten()).max();
@@ -516,7 +524,7 @@ mod tests {
     #[test]
     fn a_post_is_scored_against_its_own_account_and_format() {
         let end = range(7).end;
-        let post = |days_ago: u64, kind: &str, likes, clicks| Post { date: end - Days::new(days_ago), kind: kind.into(), impressions: Some(100), reach: Some(50), engagements: Some(10), clicks, likes, comments: Some(1), shares: Some(1), saves: None };
+        let post = |days_ago: u64, kind: &str, likes, clicks| Post { date: end - Days::new(days_ago), kind: kind.into(), impressions: Some(100), reach: Some(50), engagements: Some(10), clicks, likes, comments: Some(1), shares: Some(1), saves: None, outbound: None };
         // Bobot = suka + 2 + 3 + 2×klik. Lima gambar: 10, 10, 10, 20, 7 dengan median 10.
         let mut posts: Vec<_> = [5, 5, 5, 15, 2].into_iter().enumerate().map(|(at, likes)| post(10 + at as u64, "gambar", Some(likes), Some(0))).collect();
         posts.extend([post(3, "gambar", Some(500), Some(0)), post(120, "gambar", Some(500), Some(0)), post(20, "gambar", Some(500), None), post(20, "video", Some(500), Some(0))]);
@@ -533,6 +541,12 @@ mod tests {
         let mut out = Document::new(Kind::SocialMedia, "GRÜN Resorts", "tanggal UTC", end, end);
         score(&mut out, &[&few], "linkedin", end);
         assert!(out.sections.is_empty() && out.missing[0].title == "Skor konten");
+    }
+
+    #[test]
+    fn pinterest_weighs_visits_to_the_site_and_needs_every_signal() {
+        let pin = |outbound| Post { date: range(7).end, kind: "pin".into(), impressions: None, reach: None, engagements: None, clicks: Some(10), likes: None, comments: None, shares: None, saves: Some(4), outbound };
+        assert_eq!([pin(Some(3)).weighted("pinterest"), pin(None).weighted("pinterest"), pin(Some(3)).weighted("instagram")], [Some(34), None, None]);
     }
 
     #[test]

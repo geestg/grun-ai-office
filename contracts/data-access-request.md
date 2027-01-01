@@ -22,6 +22,7 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T7 dan nama view yang aktif |
 | ☐ | S1 | Akun Instagram, Facebook, Pinterest, dan TikTok resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
+| ☐ | S3 | Tanda isi konten dan iklan | Marketing | Siapa yang mengisi [daftar tandanya](content-tags-v1.schema.json). Bila memakai model, perlu persetujuan mengirim gambar konten ke penyedianya |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
 | ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md) |
 | ☑ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Disetujui dan terpasang 2 Januari 2027 dari `cef968b`. Unit lama dicadangkan |
@@ -48,7 +49,7 @@ Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md)
 | Pemilik operasional properti | B, K1–K3 | Okupansi, RevPAR, dan Fill-up Target |
 | Sales/Event | E1 | Pick Up 30 Desember tidak lagi dibaca sebagai pencilan |
 | Administrator database | A2, setelah persetujuan sumbernya | View yang sudah disetujui dapat dibaca |
-| Marketing | D, S1, S2, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
+| Marketing | D, S1, S2, S3, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
 | Pengelola booking engine dan OTA | P4, P6, N1–N4 | Paritas yang setara dan peringkat OTA |
 | Pemilik CRM dan kotak masuk | C, C3, C7 | Prioritas B2B, pipeline, dan tindak lanjut |
 | Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T7, H1–H9 | Repeat Guest dan Guest Happiness |
@@ -199,6 +200,8 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 ### S. Marketing, untuk Social Media
 
 > Mohon sambungkan akun resmi GRÜN Resorts dan Stilt Studios untuk Instagram, Facebook, Pinterest, dan TikTok di Windsor.ai, dengan akses baca. Mohon kirim juga nama dan ID setiap akun, supaya akun lain tidak ikut terbaca. Akun Instagram yang tersambung sekarang bukan akun kedua brand, jadi tidak kami pakai.
+>
+> Untuk mengetahui isi konten yang menang (S3), setiap konten perlu tanda: subjek utama, detik pertama video, teks atau harga di gambar, dan jenis caption. Mohon tentukan apakah Marketing yang mengisinya. Model juga bisa mengisinya, tetapi gambarnya harus dikirim ke penyedia model, jadi perlu persetujuan tertulis.
 
 ### E1. Sales/Event
 
