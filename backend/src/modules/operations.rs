@@ -10,8 +10,9 @@ use crate::{
     sales_scope::Property,
     vhp::Direct,
 };
+use crate::sales_scope::DateRange;
 use anyhow::{Context, Result};
-use chrono::{DateTime, FixedOffset, NaiveDate};
+use chrono::{DateTime, Days, FixedOffset, NaiveDate};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -133,12 +134,71 @@ fn from_room(report: &Value) -> Result<Document> {
     Ok(out)
 }
 
+/// Kamar yang dipakai tamu pada tujuh malam terakhir yang sudah selesai. Hanya jumlah kamar, tanpa data tamu.
+fn in_house(out: &mut Document, direct: &Direct, properties: &[Property], today: NaiveDate) {
+    let range = DateRange { start: today - Days::new(7), end: today - Days::new(1) };
+    let found: Vec<_> = properties.iter().map(|property| (property.label(), direct.nights(*property, range))).filter(|(_, nights)| !nights.is_empty()).collect();
+    let Some(checked) = found.iter().flat_map(|(_, nights)| nights).map(|night| night.checked_at).min() else {
+        out.missing.push(Missing { title: "Kamar in-house".into(), reason: "Daftar in-house VHP untuk tujuh malam terakhir belum ditarik.".into() });
+        return;
+    };
+    let columns: Vec<_> = std::iter::once(("Malam", Unit::Text)).chain(found.iter().map(|(name, _)| (*name, Unit::Count))).collect();
+    let rows: Vec<_> = range.dates().map(|date| std::iter::once(json!(date.to_string()))
+        .chain(found.iter().map(|(_, nights)| json!(nights.iter().find(|night| night.date == date).map(|night| night.rooms)))).collect()).collect();
+    for (name, nights) in &found {
+        let last = nights.last().expect("sudah ada malam");
+        let label = if found.len() > 1 { format!("In-house {name}") } else { "Kamar in-house malam terakhir".into() };
+        out.kpis.push(Kpi { label, unit: Unit::Count, value: json!(last.rooms) });
+    }
+    let measures: Vec<_> = (1..=found.len()).collect();
+    let latest = found.iter().filter_map(|(_, nights)| nights.last()).map(|night| night.date).max().expect("sudah ada malam");
+    out.sections.push(Section::new("Kamar in-house per malam", Table::new(&columns, rows))
+        .chart(ChartSpec::line("Kamar in-house per malam", "Seberapa penuh properti beberapa malam terakhir?", &measures))
+        .note(format!("Kamar yang benar-benar ditempati menurut VHP, termasuk complimentary. Malam terakhir yang lengkap {}. Jumlah tamunya tidak dibaca.", day(latest))));
+    out.origins.push(Origin { name: "Daftar in-house VHP".into(), agent: "Operations Desk".into(), time: Some(read_at(checked)), status: COMPLETE.into(), scope: "Jumlah kamar per malam".into() });
+}
+
+/// Satu baris yang perlu diperiksa: malam, yang ditemukan, dan tindakannya.
+type Oddity = (NaiveDate, String, &'static str);
+
+/// Kamar siap jual 14 malam ke depan, dan malam yang angkanya tidak wajar.
+fn availability(out: &mut Document, record: &Forecast, today: NaiveDate) -> Vec<Oddity> {
+    let end = today + Days::new(13);
+    let nights: Vec<_> = record.since(Property::Uluwatu, today).into_iter().filter(|night| night.stay_date <= end).collect();
+    let Some(last) = nights.last().map(|night| night.stay_date) else { return Vec::new() };
+    let ready = |night: &crate::on_the_books::ForecastNight| night.available_after_out_of_order;
+    let range = DateRange { start: today, end: last };
+    let rows: Vec<_> = range.dates().map(|date| {
+        let night = nights.iter().find(|night| night.stay_date == date);
+        vec![json!(date.to_string()), json!(night.map(|night| ready(night))), json!(night.map(|night| night.occupied)), json!(night.map(|night| night.active.saturating_sub(night.out_of_order))), json!(night.map(|night| night.out_of_order))]
+    }).collect();
+    if let Some(tonight) = nights.iter().find(|night| night.stay_date == today) {
+        out.kpis.push(Kpi { label: "Kamar siap jual malam ini".into(), unit: Unit::Count, value: json!(ready(tonight)) });
+    }
+    let section = Section::new("Ketersediaan kamar", Table::new(&[("Tanggal inap", Unit::Text), ("Kamar siap jual", Unit::Count), ("Kamar terisi", Unit::Count), ("Kamar aktif tanpa out of order", Unit::Count), ("Out of order", Unit::Count)], rows));
+    let purpose = "Malam mana yang kamarnya hampir habis?";
+    out.sections.push(if range.dates().count() > 1 {
+        section.chart(ChartSpec::line("Kamar terisi dan kamar aktif per malam", purpose, &[2, 3]))
+    } else {
+        section.chart(ChartSpec::ranking("Kamar terisi dan kamar aktif malam ini", purpose, &[2, 3]))
+    }.note(format!("Dicatat dari layar Daily Forecast VHP pada {}. Kamar siap jual sudah dikurangi kamar terisi dan out of order.", day(record.read_on))));
+    out.origins.push(Origin { name: "Daily Forecast VHP".into(), agent: "Operations Desk".into(), time: Some(format!("dicatat {}", day(record.read_on))), status: PARTIAL.into(), scope: "Kamar per malam inap GRÜN Uluwatu".into() });
+    nights.iter().filter(|night| ready(night) < 0)
+        .map(|night| (night.stay_date, format!("Kamar terisi dan out of order melebihi kamar aktif, selisih {}", ready(night).abs()), "Selesaikan perbaikan atau pindahkan booking"))
+        .collect()
+}
+
 /// Kamar yang tidak dapat dijual menurut VHP, hari ini ke depan. Akun Collective memuat beberapa properti tanpa pemisah.
 pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluwatu: bool, today: NaiveDate) -> Result<Document, String> {
     let nights = direct.map(|direct| direct.closed(uluwatu, today)).unwrap_or_default();
     let (Some(first), Some(last)) = (nights.first(), nights.last()) else { return Err(OPERATIONS_UNAVAILABLE.into()) };
     let mut out = Document::new(Kind::GuestHappiness, if uluwatu { "GRÜN Uluwatu" } else { "GRÜN Canggu dan Ubud" }, "tanggal inap WITA", first.date, last.date);
     out.sources = vec![Source::Vhp];
+    let mut odd = forecast.filter(|_| uluwatu).map(|record| availability(&mut out, record, today)).unwrap_or_default();
+    let places: &[Property] = if uluwatu { &[Property::Uluwatu] } else { &[Property::Canggu, Property::Ubud] };
+    if let Some(direct) = direct {
+        in_house(&mut out, direct, places, today);
+    }
     let peak = nights.iter().max_by_key(|night| night.rooms).expect("sudah ada malam");
     let mut kinds = BTreeMap::<&str, i64>::new();
     for (kind, rooms) in nights.iter().flat_map(|night| &night.kinds) {
@@ -171,6 +231,20 @@ pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluw
         out.sections.push(Section::new("Menurut tipe kamar", Table::new(&[("Tipe kamar VHP", Unit::Text), ("Room nights", Unit::Count)], kinds.iter().map(|(name, rooms)| vec![json!(name), json!(rooms)]).collect()))
             .chart(ChartSpec::ranking("Room nights out of order menurut tipe kamar", "Tipe kamar mana yang paling banyak tidak dapat dijual?", &[1])));
     }
+    odd.extend(nights.iter().filter_map(|night| {
+        let then = i64::from(forecast.filter(|_| uluwatu)?.night(Property::Uluwatu, night.date)?.out_of_order);
+        (then != night.rooms).then(|| (night.date, format!("Out of order {} di daftar VHP, {then} di Daily Forecast", night.rooms), "Samakan kedua catatan di VHP"))
+    }));
+    odd.sort_by_key(|found| found.0);
+    let urgent = odd.iter().find(|found| found.1.starts_with("Kamar terisi")).cloned();
+    if !odd.is_empty() {
+        out.sections.push(Section::new("Yang perlu diperiksa", Table::new(&[("Tanggal inap", Unit::Text), ("Yang ditemukan", Unit::Text), ("Tindakan", Unit::Text)],
+            odd.iter().take(14).map(|(date, found, action)| vec![json!(date.to_string()), json!(found), json!(action)]).collect())));
+    }
+    if let Some((date, _, action)) = &urgent {
+        out.findings.push(format!("Kamar tidak cukup pada {}.", day(*date)));
+        out.recommendations.push(format!("{action} untuk malam {}.", day(*date)));
+    }
     let jump = nights.windows(2).filter(|pair| pair[1].rooms > pair[0].rooms).max_by_key(|pair| pair[1].rooms - pair[0].rooms);
     if let Some([before, after]) = jump {
         out.findings.push(format!("Out of order naik dari {} menjadi {} kamar mulai {}.", before.rooms, after.rooms, day(after.date)));
@@ -191,7 +265,7 @@ pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluw
     out.origins.push(Origin { name: crate::sales_blocks::DIRECT.into(), agent: "Operations Desk".into(), time: Some(read_at(checked)), status: PARTIAL.into(), scope: "Kamar out of order per malam dan tipe kamar".into() });
     out.settle();
     // Isinya kamar, bukan kepuasan tamu, jadi judul berkasnya juga menyebut kamar.
-    out.title = format!("Kamar out of order · {}", out.property);
+    out.title = format!("Ketersediaan kamar · {}", out.property);
     Ok(out)
 }
 
@@ -203,7 +277,7 @@ fn read_at(at: DateTime<FixedOffset>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vhp::samples::{closed, direct};
+    use crate::vhp::samples::{closed, direct, night};
 
     #[test]
     fn the_room_fixture_becomes_one_labelled_document() {
@@ -246,7 +320,7 @@ mod tests {
         let found = current(Some(&direct(&folder)), None, true, today).unwrap();
         // Lewat jalan yang sama dengan halaman, PDF, dan HTML.
         let found = found.scheduled("uji".into(), "2026-12-31T16:00:00+08:00".parse().unwrap(), false);
-        assert_eq!(found.title, "Kamar out of order · GRÜN Uluwatu");
+        assert_eq!(found.title, "Ketersediaan kamar · GRÜN Uluwatu");
         found.validate().unwrap();
         assert_eq!(found.kpis.iter().map(|kpi| kpi.value.as_i64().unwrap()).collect::<Vec<_>>(), [4, 27, 37, 1]);
         assert!(found.findings[0].contains("dari 6 menjadi 27 kamar"), "{}", found.findings[0]);
@@ -254,6 +328,38 @@ mod tests {
         assert!(found.missing.iter().any(|gap| gap.title == "Guest Happiness"));
         assert!(current(Some(&direct(&folder)), None, false, today).err().unwrap().contains("belum tersedia"), "akun lain tidak dipakai sebagai pengganti");
         assert!(current(None, None, true, today).is_err());
+        assert!(found.missing.iter().any(|gap| gap.title == "Kamar in-house"), "in-house yang belum ditarik disebut, bukan nol");
         std::fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn availability_and_in_house_rooms_flag_the_nights_to_check() {
+        let folder = tempfile::tempdir().unwrap();
+        for (date, rooms) in [("2026-12-31", 6), ("2027-01-01", 6)] {
+            closed(folder.path(), "uluwatu", date, rooms);
+        }
+        night(folder.path(), "2026-12-28", 30, true);
+        night(folder.path(), "2026-12-30", 38, true);
+        let of = |date: &str, occupied: i64, out: i64| json!({"stay_date": date, "active": 50, "occupied": occupied, "out_of_order": out, "available": 50 - occupied, "available_after_out_of_order": 50 - occupied - out});
+        let record: Forecast = serde_json::from_value(json!({"property": "GRÜN Uluwatu", "read_on": "2026-12-30", "filters": {"simulate_guaranteed_as_in_house": true, "exclude_in_house": false, "show_occupied_include_tentative": false, "show_available_less_out_of_order": true},
+            "nights": [of("2026-12-31", 40, 6), of("2027-01-01", 46, 7), of("2027-01-20", 5, 0)]})).unwrap();
+        let today = "2026-12-31".parse().unwrap();
+        let found = current(Some(&direct(folder.path())), Some(&record), true, today).unwrap();
+        let found = found.scheduled("uji".into(), "2026-12-31T16:00:00+08:00".parse().unwrap(), false);
+        found.validate().unwrap();
+        let public = found.public();
+        let rows = |title: &str| public["sections"].as_array().unwrap().iter().find(|section| section["title"] == title).unwrap()["rows"].clone();
+        assert_eq!(rows("Ketersediaan kamar"), json!([["2026-12-31", "4", "40", "44", "6"], ["2027-01-01", "−3", "46", "43", "7"]]), "malam di luar 14 hari tidak ikut");
+        let house = rows("Kamar in-house per malam");
+        assert_eq!([&house[4], &house[5], &house[6]], [&json!(["2026-12-28", "30"]), &json!(["2026-12-29", null]), &json!(["2026-12-30", "38"])]);
+        let odd = rows("Yang perlu diperiksa");
+        assert_eq!(odd.as_array().unwrap().len(), 2, "{odd}");
+        assert!(odd[0][1].as_str().unwrap().contains("selisih 3") && odd[1][1].as_str().unwrap().contains("6 di daftar VHP, 7 di Daily Forecast"), "{odd}");
+        assert!(found.findings[0].contains("Kamar tidak cukup"), "{:?}", found.findings);
+        assert_eq!(found.kpis[..2].iter().map(|kpi| (kpi.label.as_str(), kpi.value.clone())).collect::<Vec<_>>(), [("Kamar siap jual malam ini", json!(4)), ("Kamar in-house malam terakhir", json!(38))]);
+        // Daily Forecast hanya mencatat Uluwatu, jadi akun lain tidak memakainya.
+        closed(folder.path(), "collective", "2026-12-31", 1);
+        let other = current(Some(&direct(folder.path())), Some(&record), false, today).unwrap();
+        assert!(!other.sections.iter().any(|section| section.title == "Ketersediaan kamar"));
     }
 }

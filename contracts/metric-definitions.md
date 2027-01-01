@@ -149,6 +149,9 @@ Pemberi keputusan: pemilik proses Operations, di Issue #10. Aturan lengkapnya ad
 | H7 | Masalah berulang | Kategori dengan sedikitnya 3 kasus dalam 30 hari, dibandingkan dengan 30 hari sebelumnya. Kategori di luar daftar digabung ke “Lainnya” | Apakah batasnya tepat, dan apa daftar kategori resminya? | Setuju untuk awal |
 | H8 | Prioritas perbaikan | Yang paling banyak belum selesai lebih dulu, lalu yang paling sering muncul | Apakah insiden berat harus mendahului? | Ya, setelah H5 diputuskan |
 | H9 | Rating gabungan | Rata-rata seluruh ulasan berskor, disetarakan ke skala 10. Platform dengan ulasan lebih banyak lebih berpengaruh | Apakah Google dan Booking.com perlu dipisah di angka utama? | Tampilkan gabungan, rinci per platform |
+| H10 | Kamar in-house | Kamar yang ditempati per malam menurut VHP, termasuk complimentary, hanya malam yang sudah selesai. Jumlah tamunya tidak dibaca | Apakah complimentary ikut dihitung? | Ya, karena kamarnya tetap perlu disiapkan |
+| H11 | Kamar siap jual | Kamar aktif dikurangi kamar terisi dan out of order, dari Daily Forecast VHP. Baru tersedia untuk Uluwatu | Setuju? | Setuju |
+| H12 | Malam yang perlu diperiksa | Kamar terisi dan out of order melebihi kamar aktif, atau jumlah out of order di dua laporan VHP berbeda | Setuju? | Setuju |
 
 ## Prioritas B2B
 
@@ -158,6 +161,9 @@ Pemberi keputusan: pemilik Sales CRM. Aturan lengkapnya ada di [cakupan Sales CR
 | --- | --- | --- | --- | --- |
 | C1 | Peluang diam | 14 hari tanpa kontak, atau belum ada kontak tercatat | Apakah batasnya sama untuk event dan travel agent? | Setuju untuk awal |
 | C2 | Urutan tindak lanjut | Giliran kita atau tenggat tiba, lalu perlu ditutup, lalu diam. Kedatangan dalam 30 hari lebih dulu, lalu potensi terbesar | Setuju? | Setuju |
+| C4 | Langkah yang belum selesai | Kontak aktif dengan langkah yang tercatat, tenggat yang tertulis, atau giliran kita. Yang sudah pasti hanya dihitung bila masih ada yang harus kita kerjakan | Setuju? | Setuju |
+| C5 | Jenis akun | Menurut kolom Type di tab EVENTS. Seluruh baris tab AGENTS dihitung sebagai travel agent | Apakah `Corporate` cukup untuk menandai akun corporate? | Setuju untuk awal |
+| C6 | Beban per pemilik | Peluang terbuka per isian Owner. Travel agent tidak ikut, karena tab AGENTS tidak punya kolom pemilik | Apakah AGENTS akan diberi kolom pemilik? | Ya |
 
 ## Setelah diputuskan
 

@@ -665,6 +665,32 @@ pub(crate) fn b2b_document(pipeline: &b2b::Pipeline, today: NaiveDate) -> Docume
             .chart(ChartSpec::ranking("Peluang menurut tahap", "Di tahap mana peluang paling banyak menunggu?", &[1, 2]).ordered())
             .note("Peluang acara dan grup yang belum lewat dan belum hilang, tanpa agen. Nilai yang kosong di CRM tidak dihitung."));
     }
+    let outstanding = pipeline.outstanding(today);
+    let waiting: usize = outstanding.iter().map(|(_, count)| count).sum();
+    if waiting > 0 {
+        out.sections.push(Section::new("Langkah yang belum selesai", Table::new(&[("Tenggat", Unit::Text), ("Kontak", Unit::Count)],
+            outstanding.iter().map(|(label, count)| vec![json!(label), json!(count)]).collect()).with_total(Some(vec![json!("Total"), json!(waiting)])))
+            .chart(ChartSpec::ranking("Langkah berikutnya menurut tenggat", "Langkah mana yang harus selesai lebih dulu?", &[1]).ordered())
+            .note("Langkah yang tercatat di CRM, atau kontak yang menunggu balasan kita. Yang sudah pasti hanya dihitung bila masih ada yang harus kita kerjakan."));
+    }
+    let accounts = pipeline.accounts(today);
+    if accounts.len() > 1 {
+        out.sections.push(Section::new("Jenis akun", Table::new(&[("Jenis", Unit::Text), ("Kontak", Unit::Count), ("Perlu ditindaklanjuti", Unit::Count), ("Nilai yang tercatat", Unit::Idr)],
+            accounts.iter().map(|(kind, deals, waiting, value)| vec![json!(kind), json!(deals), json!(waiting), json!(value)]).collect()))
+            .chart(ChartSpec::ranking("Kontak aktif menurut jenis akun", "Jenis akun mana yang paling banyak dikerjakan?", &[1, 2, 3])));
+    }
+    let partners = pipeline.partners(today);
+    if !partners.is_empty() {
+        out.sections.push(Section::new("Travel agent", Table::new(&[("Tahap kerja sama", Unit::Text), ("Agen", Unit::Count)],
+            partners.iter().map(|(stage, count)| vec![json!(stage), json!(count)]).collect()))
+            .chart(ChartSpec::ranking("Travel agent menurut tahap kerja sama", "Agen mana yang belum selesai diikat?", &[1])));
+    }
+    let owners = pipeline.owners(today);
+    if !owners.is_empty() {
+        out.sections.push(Section::new("Beban per pemilik", Table::new(&[("Pemilik", Unit::Text), ("Perlu ditindaklanjuti", Unit::Count), ("Peluang terbuka", Unit::Count)],
+            owners.iter().map(|(owner, deals, waiting)| vec![json!(owner), json!(waiting), json!(deals)]).collect()))
+            .chart(ChartSpec::ranking("Tindak lanjut per pemilik", "Siapa yang perlu dibantu lebih dulu?", &[1, 2])));
+    }
     if !found.is_empty() {
         out.sections.push(Section::new("Urutan tindak lanjut", Table::new(
             &[("Kontak", Unit::Text), ("Alasan", Unit::Text), ("Tindakan", Unit::Text), ("Pemilik", Unit::Text)],

@@ -198,7 +198,7 @@ Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak bol
 | Social Media | Kanal organik: LinkedIn, Instagram, Facebook, Pinterest | Social Media |
 | Paid Media | Google Ads, Meta Ads, website dan funnel, WhatsApp enquiries | Google Ads, Meta Ads |
 | Guest Analytics | Agregat tamu berulang, tanpa data pribadi | Belum ada |
-| Operations | Kamar out of order dari VHP. Guest Happiness dan kesiapan tim menunggu izin | Operations |
+| Operations | Ketersediaan kamar, kamar in-house, dan out of order dari VHP. Guest Happiness dan kesiapan tim menunggu izin | Operations |
 | B2B | Prioritas dan tahapan Sales CRM | GRÜN Mail |
 
 LinkedIn adalah kanal Social Media. Laporan LinkedIn lama tetap memakai ID, jenis, dan isinya; hanya pengelompokannya yang berpindah.

@@ -328,6 +328,55 @@ impl Pipeline {
         found.into_iter().map(|((_, name), (deals, value))| (name.to_owned(), deals, value)).collect()
     }
 
+    /// Akun yang masih hidup menurut jenisnya: kontak, yang perlu ditindaklanjuti, dan nilai yang tercatat.
+    pub fn accounts(&self, today: NaiveDate) -> Vec<(String, usize, usize, u64)> {
+        let mut found: BTreeMap<&str, (usize, usize, u64)> = BTreeMap::new();
+        for deal in self.live(today) {
+            let entry = found.entry(if deal.kind.is_empty() { UNKNOWN } else { &deal.kind }).or_default();
+            *entry = (entry.0 + 1, entry.1 + usize::from(deal.reason(today).is_some()), entry.2 + deal.value.unwrap_or(0));
+        }
+        let mut found: Vec<_> = found.into_iter().map(|(kind, (deals, waiting, value))| (capital(kind), deals, waiting, value)).collect();
+        found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        found
+    }
+
+    /// Travel agent menurut tahap kerja samanya di CRM.
+    pub fn partners(&self, today: NaiveDate) -> Vec<(String, usize)> {
+        let mut found: BTreeMap<&str, usize> = BTreeMap::new();
+        for deal in self.live(today).filter(|deal| deal.agent) {
+            *found.entry(&deal.stage_label).or_default() += 1;
+        }
+        found.into_iter().map(|(stage, count)| (stage.to_owned(), count)).collect()
+    }
+
+    /// Langkah yang belum selesai menurut tenggatnya: langkah yang tercatat, tenggat yang tertulis, atau giliran kita.
+    /// Yang sudah pasti hanya dihitung bila masih ada yang harus kita kerjakan.
+    pub fn outstanding(&self, today: NaiveDate) -> [(&'static str, usize); 4] {
+        let mut found = [("Sudah tiba", 0), ("1–7 hari lagi", 0), ("Setelah 7 hari", 0), ("Tanpa tenggat", 0)];
+        for deal in self.live(today).filter(|deal| deal.ball == Ball::Us || deal.due.is_some() || (deal.stage != Stage::Won && !deal.next.is_empty())) {
+            let at = match deal.due.map(|date| (date - today).num_days()) {
+                None => 3,
+                Some(days) if days <= 0 => 0,
+                Some(days) if days <= 7 => 1,
+                Some(_) => 2,
+            };
+            found[at].1 += 1;
+        }
+        found
+    }
+
+    /// Peluang terbuka dan yang perlu ditindaklanjuti per pemilik. Tab agen tidak punya kolom pemilik, jadi tidak ikut.
+    pub fn owners(&self, today: NaiveDate) -> Vec<(String, usize, usize)> {
+        let mut found: BTreeMap<Option<&str>, (usize, usize)> = BTreeMap::new();
+        for deal in self.open(today) {
+            let entry = found.entry(deal.owner.as_deref()).or_default();
+            *entry = (entry.0 + 1, entry.1 + usize::from(deal.reason(today).is_some()));
+        }
+        let mut found: Vec<_> = found.into_iter().map(|(owner, (deals, waiting))| (owner.unwrap_or("Tanpa pemilik").to_owned(), deals, waiting)).collect();
+        found.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)).then_with(|| a.0.cmp(&b.0)));
+        found
+    }
+
     pub fn note(&self) -> Option<String> {
         (self.unread > 0).then(|| format!("{} isian CRM tidak terbaca dan tidak dihitung.", self.unread))
     }
@@ -676,6 +725,14 @@ mod tests {
         assert_eq!(figures[3..7].iter().map(|row| row.1.as_str()).collect::<Vec<_>>(), ["5", "Rp1.410.000.000", "2", "0"]);
         assert_eq!(figures.last().unwrap(), &("Tanggalnya lewat, status belum ditutup", "1".into()));
         assert_eq!((found.stale_days(today), found.stale_days(day("2027-01-05"))), (None, Some(7)));
+        // Yang batal, sudah lewat, atau tidak terbaca tidak ikut dihitung di tabel mana pun.
+        let accounts = found.accounts(today);
+        assert_eq!(accounts[0], ("Retreat".into(), 2, 1, 900_000_000));
+        assert_eq!((accounts.len(), accounts.iter().map(|row| row.1).sum::<usize>()), (6, 7));
+        assert_eq!(accounts.iter().map(|row| row.2).sum::<usize>(), found.priorities(today).len());
+        assert_eq!(found.outstanding(today).map(|row| row.1), [1, 2, 0, 3], "acara yang sudah pasti tetap dihitung bila menunggu kita");
+        assert_eq!(found.partners(today), [("Negotiating".into(), 1)]);
+        assert_eq!(found.owners(today), [("Rani".into(), 3, 2), ("Bayu".into(), 2, 2)]);
     }
 
     #[test]

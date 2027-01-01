@@ -21,7 +21,7 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
 | E. Paid Media dan funnel | Belum ada | Google Ads, Meta Ads, funnel website, WhatsApp |
-| F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
+| F. Operations dan B2B | Ketersediaan kamar, kamar in-house, out of order | Guest Happiness, Sales CRM |
 | G. Koordinator dan A2A | Delegasi, riwayat, tanya jawab, dan revisi laporan | Persetujuan Luna per sumber |
 | H. Kesiapan produksi | Jadwal, pemeriksaan, cadangan, dan pemulihan di Asus | Windows dimulai ulang, login perusahaan, dan server |
 
@@ -112,12 +112,14 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Kamar out of order · permintaan manager | Operations | `historyOOO` VHP | Satu kamar dihitung sekali per malam. K2 untuk kapasitas | Garis, batang terurut | Nyata. Canggu dan Ubud masih satu angka | Aktif, ditarik manual | Cocok dengan Daily Forecast pada 11 dari 13 malam | Kode properti dan arti `ind` dari VHP (G2) |
+| Ketersediaan kamar, kamar in-house, dan malam yang perlu diperiksa · permintaan manager | Operations | Daily Forecast dan `inhouseGuestList` VHP | H10–H12 | Garis, tabel | Nyata. Ketersediaan baru untuk Uluwatu | Aktif, ditarik dan dicatat manual | In-house cocok dengan Supabase (lihat [VHP API](vhp-api.md)) | Daily Forecast untuk Canggu dan Ubud |
 | Guest Happiness · Morning Board | Operations | `ai_office_guest_happiness_daily_v1` | H1–H6 | Batang berkelompok | Uji | Menunggu A1, Issue #10 | Belum | Keputusan pemilik proses |
 | Volume, rating, distribusi, dan sentimen · Guest Happiness Board | Operations | `ai_office_guest_happiness_v1` | H1, H2, H6, H9 | Garis, batang terurut | Uji | Menunggu Issue #10 | Belum | Sama. Teks ulasan tidak dibaca |
 | Masalah berulang dan prioritas perbaikan · Guest Happiness Board | Operations | Sama | H7, H8 | Batang berkelompok | Uji | Menunggu Issue #10 | Belum | Daftar kategori resmi |
 | Kesiapan tim · Morning Board | Operations | Belum ada sumber yang disetujui | Beban per petugas, masih usulan | Batang berkelompok | Uji | Menunggu Issue #10 | Belum | Tentukan sumber jadwal petugas |
 | Prioritas B2B · Pick Up (15), Morning Board | GRÜN Mail dan Revenue & Yield | Sales CRM di Google Sheets | C1, C2 | Batang terurut | Uji | Menunggu C | Belum | Persetujuan pemilik CRM |
 | Tahapan Sales CRM · permintaan manager | GRÜN Mail | Sama | Peluang hidup menurut tahap CRM, tanpa agen | Batang menurut tahap | Uji | Menunggu C | Belum | Cocokkan jumlah per tahap dengan Sheet |
+| Jenis akun, langkah yang belum selesai, travel agent, dan beban per pemilik · Sales priorities | GRÜN Mail | Sama | C4–C6 | Batang terurut | Uji | Menunggu C | Belum | Sama |
 
 ## G. Koordinator dan A2A
 
