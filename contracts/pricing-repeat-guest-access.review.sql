@@ -79,7 +79,9 @@ terjual AS (
         m.stay_date,
         sum(m.kamar) AS kamar,
         -- Booking yang batal dalam 7 hari terakhir tidak terlihat, karena sumber tidak punya tanggal pembatalan.
+        sum(m.kamar) FILTER (WHERE m.creation_date <= b.hari_ini - 1) AS kamar_1_hari_lalu,
         sum(m.kamar) FILTER (WHERE m.creation_date <= b.hari_ini - 7) AS kamar_7_hari_lalu,
+        sum(m.kamar) FILTER (WHERE m.creation_date <= b.hari_ini - 14) AS kamar_14_hari_lalu,
         sum(m.revenue_malam) AS revenue
     FROM malam m
     CROSS JOIN batas b
@@ -90,7 +92,9 @@ SELECT
     n.hari::date AS stay_date,
     k.kamar AS rooms_for_sale,
     coalesce(kini.kamar, 0)::integer AS otb_rooms,
+    coalesce(kini.kamar_1_hari_lalu, 0)::integer AS otb_rooms_1d_ago,
     coalesce(kini.kamar_7_hari_lalu, 0)::integer AS otb_rooms_7d_ago,
+    coalesce(kini.kamar_14_hari_lalu, 0)::integer AS otb_rooms_14d_ago,
     round(p.kamar / k.kamar * 100, 1) AS standard_pace_pct,
     round(p7.kamar / k.kamar * 100, 1) AS standard_pace_pct_7d_ago,
     round(coalesce(kini.revenue, 0))::bigint AS otb_revenue_idr,

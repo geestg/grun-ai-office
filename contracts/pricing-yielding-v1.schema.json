@@ -21,7 +21,9 @@
           "stay_date",
           "rooms_for_sale",
           "otb_rooms",
+          "otb_rooms_1d_ago",
           "otb_rooms_7d_ago",
+          "otb_rooms_14d_ago",
           "standard_pace_pct",
           "standard_pace_pct_7d_ago",
           "otb_revenue_idr",
@@ -55,10 +57,20 @@
             "type": "integer",
             "minimum": 0
           },
+          "otb_rooms_1d_ago": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Kamar dari booking yang dibuat sedikitnya 1 hari lalu"
+          },
           "otb_rooms_7d_ago": {
             "type": "integer",
             "minimum": 0,
             "description": "Kamar dari booking yang dibuat sedikitnya 7 hari lalu"
+          },
+          "otb_rooms_14d_ago": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Kamar dari booking yang dibuat sedikitnya 14 hari lalu"
           },
           "standard_pace_pct": {
             "type": [

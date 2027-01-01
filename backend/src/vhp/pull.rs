@@ -303,7 +303,7 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let now = DateTime::parse_from_rfc3339("2026-12-30T12:30:00+08:00").unwrap();
         let keep = |date: &str, complete| write_json(&folder, &format!("{date}.json"), &Stored { version: 1, loaded_at: now, checked_at: now, failed_at: None, complete, synthetic: true,
-            figures: Figures::PickUp { totals: [1, 1, 1], channels: BTreeMap::new(), statuses: BTreeMap::new(), room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None },
+            figures: Figures::PickUp { totals: [1, 1, 1], channels: BTreeMap::new(), statuses: BTreeMap::new(), room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None, stay_months: None },
             properties: BTreeMap::new(), changed: None }).unwrap();
         keep("2026-12-28", true);
         keep("2026-12-30", false);
@@ -317,7 +317,7 @@ mod tests {
         let now = DateTime::parse_from_rfc3339("2026-12-31T12:30:00+08:00").unwrap();
         let day = |found: &[(&str, Totals)]| -> BTreeMap<String, Figures> {
             found.iter().map(|(name, totals)| (name.to_string(), Figures::PickUp { totals: *totals, channels: BTreeMap::new(), statuses: BTreeMap::new(),
-                room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None })).collect()
+                room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None, stay_months: None })).collect()
         };
         let old = day(&[("GRÜN Canggu", [2, 3, 100]), ("GRÜN Ubud", [1, 1, 50])]);
         let new = day(&[("GRÜN Canggu", [2, 3, 100]), ("Villa Canggu", [1, 1, 70])]);

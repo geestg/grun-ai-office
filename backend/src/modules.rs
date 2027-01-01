@@ -171,7 +171,9 @@ fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate,
     let record = sources.forecast.as_deref().and_then(|path| crate::on_the_books::Forecast::load(path).inspect_err(|error| eprintln!("Forecast VHP: {error:#}")).ok());
     let prices = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, today));
     let nights = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, today, days));
-    Ok(pricing::current(record.as_ref(), prices.as_ref(), nights.as_ref(), only.unwrap_or(Property::Uluwatu), today, days))
+    let property = only.unwrap_or(Property::Uluwatu);
+    let pickup = sources.sales.as_deref().and_then(|sales| sales.direct()).and_then(|direct| pricing::pickup(direct, property, today));
+    Ok(pricing::current(record.as_ref(), prices.as_ref(), nights.as_ref(), pickup, property, today, days))
 }
 
 fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {

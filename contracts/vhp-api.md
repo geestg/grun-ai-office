@@ -107,6 +107,7 @@ Server aplikasi hanya membaca agregat yang sudah ditarik. Ia tidak menerima kred
 - **Sumber:** tanggal yang diizinkan di Supabase tetap memakai Supabase. Tanggal lain memakai VHP dengan nama sumbernya sendiri. Satu laporan memakai satu sumber, dan kegagalan Supabase tidak ditutup dengan VHP.
 - **Revenue & Yield, Koordinator, dan Reporting Desk:** Pick Up, Channels, Property × Channel, Day by day, pembanding, dan jumlah kamar Room Production.
 - **Morning Board:** satu temuan tambahan di `:43112`. Isi briefing resmi dan jadwalnya tidak berubah.
+- **Pricing & Yielding:** booking baru 1, 7, dan 14 hari terakhir menurut bulan inapnya. Hanya dari simpanan yang ditarik mulai 2 Januari 2027, karena simpanan sebelumnya belum memuat bulan inap.
 - **Notifikasi:** muncul bila angka satu tanggal berubah di antara dua tarikan. Tarikan pertama bukan perubahan.
 - **Tetap belum tersedia:** Hour by hour (tidak ada jam booking), On the Books (`rsvList` hanya menyaring tanggal pembuatan, jadi seluruh riwayat perlu ditarik), persentase okupansi, dan target (kapasitas belum disahkan).
 

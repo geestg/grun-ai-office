@@ -51,7 +51,7 @@ Pemberi keputusan: pemilik operasional properti.
 
 ## Pricing & Yielding
 
-Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit dan belum tampil dengan data nyata. Y6 sudah tampil sebagai sinyal harga, bukan paritas tarif.
+Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit, dan Y7–Y9 mengikuti Brief AI Office. Semuanya belum tampil dengan data nyata. Y6 sudah tampil sebagai sinyal harga, bukan paritas tarif.
 
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
@@ -61,6 +61,10 @@ Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit dan be
 | Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
 | Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
 | Y6 | Selisih harga per malam inap | (Harga penjual termurah − Situs Resmi) ÷ Situs Resmi, dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Sampai 2% dibaca setara. Malam tanpa harga resmi yang sebanding dibiarkan kosong | Apakah tipe kamar dan syarat pembatalan wajib dicocokkan dulu, dan seberapa sering harganya diambil ulang? | Pakai sebagai sinyal untuk memeriksa booking engine. Paritas yang setara menunggu tarif resmi per tipe kamar (P4). Ambil ulang setiap hari setelah kuotanya disetujui |
+| Y7 | RevPAR | Revenue on the books dibagi seluruh kamar jual, terisi atau tidak | Dasar revenue sama dengan V4, dan kamar jual sama dengan K1 dan K2? | Setuju |
+| Y8 | Pickup yang dibutuhkan | (Target − revenue on the books) ÷ ADR bulan itu ÷ hari tersisa, dibandingkan dengan rata-rata pickup 14 hari terakhir. Sampai 1,0 kali on track, sampai 1,3 kali berisiko | Apakah 14 hari mewakili laju normal, dan batasnya tepat? | Setuju, mengikuti Brief AI Office |
+| Y9 | Dorong, tahan, naikkan | Dorong bila okupansi 10 poin atau lebih di bawah standard pace, naikkan bila 10 poin atau lebih di atasnya, selain itu tahan. Untuk 30 malam terdekat | Berapa poin batasnya, dan apakah berbeda per properti? Di Ubud satu kamar sudah beberapa poin | Tetapkan per properti |
+| Y10 | Booking baru per bulan inap | Room nights booking yang dibuat dalam 1, 7, dan 14 hari lengkap terakhir, dibagi menurut malam inapnya. Pembatalan booking lama tidak mengurangi | Apakah perlu dikurangi pembatalan? | Tampilkan seperti ini sampai tanggal pembatalan tersedia |
 
 Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
 
@@ -106,6 +110,7 @@ Pemberi keputusan: Marketing.
 | M2 | Engagement rate | Seluruh engagement periode dibagi seluruh tayangannya, pada platform yang sama. Bukan rata-rata persentase harian, karena hari yang sepi akan berbobot sama dengan hari yang ramai. Tren hariannya memakai tanggal yang sama; hari tanpa tayangan dibiarkan kosong | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
 | M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
 | M4 | Pertumbuhan followers | Followers baru organik, tanpa yang datang dari iklan. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
+| M5 | Skor dan grade konten | Interaksi berbobot dibagi median 90 hari untuk akun dan format yang sama. LinkedIn: suka 1, komentar 2, bagikan 3, klik 2. Instagram, Facebook, dan TikTok: simpan 3 menggantikan klik. Strong mulai 2,0, Good 1,3, OK 1,0, Below 0,8. Dinilai setelah 7 hari, dan hanya format dengan sedikitnya 5 konten | Apakah bobot, batas umur, dan jumlah minimumnya tepat? | Setuju, mengikuti Brief AI Office |
 
 ## Google Analytics dan iklan
 
