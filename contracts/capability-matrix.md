@@ -34,7 +34,7 @@ Sumber resminya Supabase. Tanggal yang belum diizinkan di sana memakai VHP Direc
 | Pick Up · Sales Production (4), Pick Up (15) | Revenue & Yield | Supabase 22 Des 2026, VHP untuk tanggal lain | V1–V7 | Batang terurut, garis harian | Nyata | Sebagian: A1, G3 | 22 Des cocok sampai kanal. 55 dari 56 hari-properti cocok | Penerimaan rekonsiliasi (G3) |
 | Channels · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V8 | Batang terurut | Nyata | Sebagian: A1, G3 | Jumlah kanal sama dengan total harian | Putuskan pengelompokan kanal (V8) |
 | Property × Channel · Sales Production (4) | Revenue & Yield | Sama | ADR per kanal, V4, V8 | Heatmap | Nyata | Sebagian: A1, G3 | Sama dengan Channels | Putuskan dasar ADR (V4) |
-| Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 55 dari 56 hari-properti cocok | Riwayat 92 hari lewat A2 |
+| Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 55 dari 56 hari-properti cocok. Tanggal tanpa data tampil sebagai celah, dan totalnya ditahan | Riwayat 92 hari lewat A2 |
 | MoM dan YoY · Sales Production (4) | Revenue & Yield | `ai_office_sales_daily_v3` | V9, dipotong pada tanggal yang sama | Batang berkelompok, selisih | Uji | Menunggu A1, A2 | Belum | Aktifkan view, lalu cocokkan satu bulan |
 | Room Production · Sales Production (4) | Revenue & Yield | `inhouseGuestList` VHP, nanti `ai_office_room_production_v1` | V11 | Garis | Nyata untuk jumlah kamar. Revenue belum | Sebagian: A2, V11 | In-house 24–30 Des cocok | Putuskan revenue nett atau termasuk pajak |
 | On the Books · Sales Production (4), Pick Up (15) | Revenue & Yield | Daily Forecast VHP yang dicatat manual | V10 | Garis | Nyata untuk kamar, 13 malam Uluwatu | Sebagian: A2, P1 | Out of order-nya cocok 11 dari 13 malam | View `ai_office_on_the_books_v1` |
@@ -60,7 +60,7 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
 | Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | Aturannya sama dengan laporan satu malam. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
-| Paritas tarif yang setara · permintaan manager | Paritas Tarif | Booking engine dan Google Hotels | Y6 | Selisih | Belum | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi | Tarif resmi per tipe kamar |
+| Paritas tarif yang setara · permintaan manager | Paritas Tarif | [Booking engine](booking-engine-rates.md) dan tarif OTA berpaket | Y6 | Selisih | Uji, lewat `/paritas` | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut | Tarif resmi per tipe kamar, pemetaan nama kamar, dan paket di sisi OTA |
 
 ## C. Social Media
 
@@ -68,7 +68,7 @@ Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperi
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
+| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Engagement rate dihitung ulang dari deret hariannya: total dibagi total, kedua brand, 7 dan 30 hari. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
 | Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
 | Facebook · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih halaman resmi |
 | Pinterest · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih akun resmi |
@@ -92,8 +92,8 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4 | Belum ada | Belum | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
-| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5 | Belum ada | Belum. Kontrak barisnya siap | Menunggu D | Belum | Akun dan izin `ads_read` |
+| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4, G7 | Garis, selisih | Uji: belanja, klik, CTR, biaya per klik | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
+| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5, G7 | Sama dengan Google Ads | Belum tampil. Kontrak dan pengolahannya sama dengan Google Ads | Menunggu D | Belum | Akun dan izin `ads_read` |
 | Google Analytics · Sales Production (4) | Belum ditetapkan | `ai_office_web_daily_v1` | G1–G3 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
 | WhatsApp enquiries · Sales Production (4) | Belum ditetapkan | `ai_office_whatsapp_hourly_v1` | W1–W4 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
 | Funnel · Sales Production (4) | Revenue & Yield | Keempat sumber di atas dan VHP | Rasio hanya pada periode dan properti yang sama | Tabel tahap | Nyata untuk booking dan room nights. Tahap lain kosong dengan alasannya | Menunggu A1, D | Belum | Kunci penghubung sebelum atribusi |

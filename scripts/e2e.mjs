@@ -1242,6 +1242,8 @@ try {
         document.dispatchEvent(new Event('visibilitychange'));
         for (const end = performance.now() + 2300; performance.now() < end;) { await new Promise((go) => setTimeout(go, 16)); const now = cells(); if (now[3]) lefts.add(Math.round(now[3].getBoundingClientRect().left)); glow ||= document.getElementById('desk-latest').classList.contains('fresh');
           const reels = [...now[2]?.querySelectorAll('.reel') || []]; if (reels.length) { read ||= now[2].querySelector('.sr').textContent; for (const reel of reels) columns.add(reel.textContent); places.add(Math.round(reels[0].getBoundingClientRect().top * 10)); } }
+        // Mesin yang sibuk menggulir lebih lama. Nilai akhirnya dibaca setelah digitnya berhenti.
+        for (const limit = performance.now() + 5000; performance.now() < limit && document.querySelector('#desk-latest .kpis .reel');) await new Promise((go) => setTimeout(go, 50));
         return { rolled: columns.size, columns: [...columns].join(' '), places: places.size, read, glow, lefts: lefts.size, final: cells().map((el) => el.textContent), checked: window.checks - checks, id: document.querySelector('#desk-latest .report').dataset.report }; })()` });
       const one = { id: 'uji-1', kpis: kpis('12', '31', 'Rp120.840.255', 'Rp3.554.125') };
       const two = { id: 'uji-2', kpis: kpis('14', '35', 'Rp125.900.000', 'Rp3.597.143') };

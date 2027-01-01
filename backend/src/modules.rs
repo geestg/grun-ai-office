@@ -11,11 +11,13 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use chrono::{DateTime, Days, FixedOffset, NaiveDate};
+use grun_ai_office::ads;
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 
 mod guests;
 mod operations;
+mod paid;
 mod pricing;
 mod sales;
 mod social;
@@ -68,7 +70,7 @@ pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<Fix
         "sales-pick-up" => sales_pick_up(sources, query, now),
         "pricing-yielding" => pricing_yielding(sources, query, now)?,
         "social-media" => social_media(query, now)?,
-        "paid-media" => paid_media(query),
+        "paid-media" => paid_media(query, now.date_naive())?,
         "repeat-guest" => Module { filters: Vec::new(), result: if synthetic() { Ok(guests::Guests::fixture()?.document()) } else { Err(guests::UNAVAILABLE.into()) }, version: None },
         "operations" => operations(sources, query, now.date_naive())?,
         "b2b-mail" => b2b(sources, now.date_naive()),
@@ -219,10 +221,19 @@ fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
     Ok(Module { filters: vec![platform, brand, metric, period], result, version: None })
 }
 
-fn paid_media(query: &Query) -> Module {
+fn paid_media(query: &Query, today: NaiveDate) -> Result<Module> {
     let platform = choose(query, "platform", "Platform", &[("google-ads", "Google Ads"), ("meta-ads", "Meta Ads")], "google-ads");
     let reason = reports::unavailable(&platform.value).unwrap_or_default();
-    Module { result: Err(format!("{reason} Iklan berbayar dihitung terpisah dari performa organik di Social Media.")), filters: vec![platform], version: None }
+    let missing = Err(format!("{reason} Iklan berbayar dihitung terpisah dari performa organik di Social Media."));
+    if !synthetic() {
+        return Ok(Module { result: missing, filters: vec![platform], version: None });
+    }
+    let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
+    let end = today - Days::new(1);
+    let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
+    let of = if platform.value == "meta-ads" { ads::Platform::Meta } else { ads::Platform::Google };
+    let result = paid::Feed::fixture(of, end)?.map_or(missing, |feed| Ok(feed.document(range)));
+    Ok(Module { filters: vec![platform, period], result, version: None })
 }
 
 fn operations(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Module> {

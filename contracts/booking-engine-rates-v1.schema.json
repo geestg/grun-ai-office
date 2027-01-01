@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "booking_engine_rates_v1",
+  "description": "Satu pembacaan tarif publik dari booking engine resmi untuk satu properti dan satu pencarian. Nilai yang tidak diberikan sumber ditulis null, bukan ditebak. Belum ada sumber yang disetujui (P4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "property", "readAt", "search", "currency", "rates"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1, "description": "Nama booking engine dan cara bacanya, misalnya API atau ekspor" },
+    "property": { "enum": ["GRÜN Uluwatu", "GRÜN Canggu", "GRÜN Ubud"] },
+    "readAt": { "type": "string", "format": "date-time", "description": "Waktu tarif dibaca, dengan zona waktu" },
+    "currency": { "const": "IDR" },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checkIn", "checkOut", "rooms", "adults", "children", "childAges"],
+      "properties": {
+        "checkIn": { "type": "string", "format": "date" },
+        "checkOut": { "type": "string", "format": "date", "description": "Setelah checkIn" },
+        "rooms": { "type": "integer", "minimum": 1 },
+        "adults": { "type": "integer", "minimum": 1 },
+        "children": { "type": "integer", "minimum": 0 },
+        "childAges": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 17 } }
+      }
+    },
+    "rates": {
+      "type": "array",
+      "description": "Semua tarif yang dapat dipesan pada pencarian ini. Kosong berarti tidak ada kamar yang dijual",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["roomType", "package", "cancellationPolicy", "publicRate", "taxIncluded", "serviceIncluded", "mandatoryFeesIncluded", "stayTotalMinor"],
+        "properties": {
+          "roomType": { "type": "string", "minLength": 1, "description": "Nama tipe kamar resmi, sama persis setiap kali dibaca" },
+          "sellerNames": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Nama kamar ini di OTA. Hanya pemetaan yang disahkan Revenue" },
+          "package": { "type": ["string", "null"], "description": "room-only, breakfast, atau nama paket lain" },
+          "cancellationPolicy": { "type": ["string", "null"], "description": "non-refundable, atau refundable until <waktu dengan zona>" },
+          "publicRate": { "type": ["boolean", "null"], "description": "true bila tamu biasa dapat memesannya tanpa kode atau keanggotaan" },
+          "taxIncluded": { "type": ["boolean", "null"] },
+          "serviceIncluded": { "type": ["boolean", "null"] },
+          "mandatoryFeesIncluded": { "type": ["boolean", "null"] },
+          "stayTotalMinor": { "type": ["integer", "null"], "minimum": 1, "description": "Total seluruh masa inap untuk semua kamar, dalam sen rupiah" }
+        }
+      }
+    }
+  }
+}

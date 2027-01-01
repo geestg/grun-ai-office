@@ -176,10 +176,14 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     const pdf = await app.get(`/api/office/modules/${id}/laporan.pdf?${query}`);
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
   }
-  // Paid Media terpisah dari organik dan menyebut alasannya.
+  // Paid Media terpisah dari organik dan menyebut alasannya. Google Ads hanya berisi data contoh yang berlabel.
   const paid = await module('paid-media?platform=meta-ads');
   assert.deepEqual([paid.document, paid.filters[0].value], [null, 'meta-ads']);
   assert.match(paid.reason, /terpisah dari performa organik/);
+  const google = await module('paid-media?platform=google-ads&periode=30');
+  assert.deepEqual([google.document.synthetic, google.document.status, google.document.kpis.map(({ label }) => label)], [true, 'parsial', ['Belanja iklan', 'Klik', 'CTR', 'Biaya per klik']]);
+  assert.deepEqual(google.document.sections.map(({ chart }) => chart?.form), ['line', 'diverging', 'line']);
+  assert.doesNotMatch(JSON.stringify(google.document.sections), /onversi|booking/i, 'klik tidak diatribusikan ke booking');
   // Tanpa data pribadi di jawaban Repeat Guest.
   assert.doesNotMatch(JSON.stringify(await module('repeat-guest')), /@|"(?:email|phone|guest_name|reservation_number)/i);
   assert.equal((await app.get('/api/office/modules/tidak-ada')).status, 404);
@@ -202,6 +206,24 @@ test('LinkedIn di dalam Social Media: merek terpisah, laporan lama dan ID-nya te
   for (const report of reports.filter(({ kind }) => kind === 'linkedin')) assert.match(report.id, /^\d{4}-\d{2}-\d{2}\.\d+\.social-media$/);
 });
 
+test('Satu tanggal yang belum dimuat meninggalkan celah di Day by Day, bukan laporan kosong atau total yang keliru', async (t) => {
+  const app = await startOffice();
+  t.after(app.stop);
+  const gap = wita(-3);
+  app.state.missing.add(gap);
+  const read = async (kind) => (await (await app.get(`/api/office/modules/sales-pick-up?laporan=${kind}&properti=uluwatu&periode=7-hari`)).json());
+  const { document } = await read('pick-up');
+  assert.equal(document.status, 'parsial');
+  const days = document.sections.find(({ title }) => title === 'Day by Day');
+  const values = days.chart.measures[0].series[0].values;
+  assert.deepEqual([values.length, values.filter((value) => value === null).length], [7, 1]);
+  assert.ok(document.kpis.slice(0, 4).every(({ value }) => !/\d/.test(value ?? '')), JSON.stringify(document.kpis));
+  assert.ok(!document.sections.some(({ title }) => ['Channels', 'Pembanding', 'Pick Up Report'].includes(title)), 'yang membutuhkan periode utuh ditahan');
+  assert.match(document.findings[0], /^6 dari 7 tanggal sudah terbaca/);
+  const channels = await read('channels');
+  assert.ok(!channels.document && /belum lengkap/.test(channels.reason), 'kanal tidak dapat dijawab dari periode yang berlubang');
+});
+
 test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filternya', async (t) => {
   const app = await startOffice();
   t.after(app.stop);
@@ -221,7 +243,7 @@ test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filter
   const sales = await asked('sales-pick-up', 'laporan=pick-up&properti=canggu&periode=terakhir', 'Berapa room nights?');
   assert.ok(sales.answer.text.includes('GRÜN Canggu') && sales.answer.text.includes(sales.document.kpis.find(({ label }) => label === 'Room nights').value), sales.answer.text);
   // Fungsi tanpa data menjawab alasannya, bukan dugaan.
-  const { answer: paid } = await asked('paid-media', 'platform=google-ads', 'Kenapa datanya kosong?');
+  const { answer: paid } = await asked('paid-media', 'platform=meta-ads', 'Kenapa datanya kosong?');
   assert.match(paid.text, /belum tersedia/);
   assert.doesNotMatch(paid.text, /Rp\d/);
   // Laporan historis menyebut ID versinya.

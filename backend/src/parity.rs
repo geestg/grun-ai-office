@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta};
 use serde::Deserialize;
 use std::fmt::Write;
 
@@ -6,10 +6,110 @@ pub const AGENT: &str = "rate-parity";
 const COMMAND: &str = "/paritas";
 const UNCOMPARABLE: &str = "Tidak dapat dibandingkan";
 
+/// Harga bergerak, jadi kedua sisi dibaca paling lama satu jam terpisah.
+const APART: TimeDelta = TimeDelta::hours(1);
+
 #[derive(Deserialize)]
 struct Pair {
     ota: Rate,
-    direct: Rate,
+    direct: Option<Rate>,
+    official: Option<Official>,
+}
+
+/// Satu pembacaan booking engine menurut `contracts/booking-engine-rates-v1.schema.json`. Sumbernya menunggu P4.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Official {
+    source: String,
+    property: String,
+    read_at: DateTime<FixedOffset>,
+    search: Search,
+    currency: String,
+    rates: Vec<Sold>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Search {
+    check_in: NaiveDate,
+    check_out: NaiveDate,
+    rooms: u32,
+    adults: u32,
+    children: u32,
+    child_ages: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Sold {
+    room_type: String,
+    /// Nama kamar ini di OTA, hanya yang disahkan Revenue.
+    #[serde(default)]
+    seller_names: Vec<String>,
+    package: Option<String>,
+    cancellation_policy: Option<String>,
+    public_rate: Option<bool>,
+    tax_included: Option<bool>,
+    service_included: Option<bool>,
+    mandatory_fees_included: Option<bool>,
+    stay_total_minor: Option<u64>,
+}
+
+impl Official {
+    fn rate(&self, sold: &Sold) -> Rate {
+        Rate {
+            property: Some(self.property.clone()),
+            room_type: Some(sold.room_type.clone()),
+            check_in: Some(self.search.check_in),
+            check_out: Some(self.search.check_out),
+            rooms: Some(self.search.rooms),
+            adults: Some(self.search.adults),
+            children: Some(self.search.children),
+            child_ages: Some(self.search.child_ages.clone()),
+            currency: Some(self.currency.clone()),
+            package: sold.package.clone(),
+            cancellation_policy: sold.cancellation_policy.clone(),
+            public_rate: sold.public_rate,
+            tax_included: sold.tax_included,
+            service_included: sold.service_included,
+            mandatory_fees_included: sold.mandatory_fees_included,
+            stay_total_minor: sold.stay_total_minor,
+            read_at: Some(self.read_at),
+        }
+    }
+
+    /// Tarif resmi yang setara dengan tarif OTA. Kamarnya hanya dipasangkan lewat nama yang sudah disahkan.
+    fn answer(&self, mut ota: Rate) -> String {
+        let refuse = |reason: String| format!("{UNCOMPARABLE}\n- {reason}");
+        if self.rates.is_empty() {
+            return refuse("Booking engine tidak menjual kamar pada pencarian ini.".into());
+        }
+        let Some(name) = text_field(&ota.room_type).map(str::to_owned) else {
+            return refuse("Tipe kamar OTA belum terkonfirmasi atau tidak valid.".into());
+        };
+        let rooms: Vec<_> = self.rates.iter().filter(|sold| sold.room_type == name || sold.seller_names.contains(&name)).collect();
+        let Some(first) = rooms.first() else {
+            return refuse(format!("Kamar OTA “{name}” belum dipasangkan dengan tipe kamar resmi."));
+        };
+        if rooms.iter().any(|sold| sold.room_type != first.room_type) {
+            return refuse(format!("Kamar OTA “{name}” dipasangkan dengan lebih dari satu tipe kamar resmi."));
+        }
+        let Some(read_at) = ota.read_at else {
+            return refuse("Waktu baca tarif OTA belum diketahui.".into());
+        };
+        if (read_at - self.read_at).abs() > APART {
+            return refuse("Kedua tarif dibaca lebih dari satu jam terpisah.".into());
+        }
+        ota.room_type = Some(first.room_type.clone());
+        // Tamu melihat tarif setara yang paling murah. Bila tidak ada yang setara, sebutkan sebab dari yang paling dekat.
+        let mut results: Vec<_> = rooms.iter().map(|sold| {
+            let direct = self.rate(sold);
+            (reasons(&ota, &direct), sold.stay_total_minor, direct)
+        }).collect();
+        results.sort_by_key(|(reasons, total, _)| (reasons.len(), *total));
+        let (_, _, direct) = &results[0];
+        format!("{}\nTarif resmi: {}, {}.", compare(&ota, direct), first.room_type, self.source)
+    }
 }
 
 #[derive(Deserialize)]
@@ -32,6 +132,7 @@ struct Rate {
     service_included: Option<bool>,
     mandatory_fees_included: Option<bool>,
     stay_total_minor: Option<u64>,
+    read_at: Option<DateTime<FixedOffset>>,
 }
 
 pub fn answer(request: &str) -> String {
@@ -51,7 +152,9 @@ pub fn answer(request: &str) -> String {
         );
     }
     match serde_json::from_str::<Pair>(body) {
-        Ok(pair) => compare(&pair.ota, &pair.direct),
+        Ok(Pair { ota, official: Some(official), direct: None }) => official.answer(ota),
+        Ok(Pair { ota, official: None, direct: Some(direct) }) => compare(&ota, &direct),
+        Ok(_) => format!("{UNCOMPARABLE}. Kirim salah satu: direct atau official."),
         Err(error) => format!(
             "{UNCOMPARABLE}. JSON tarif tidak valid pada baris {}, kolom {}.",
             error.line(),
@@ -102,7 +205,8 @@ fn same_field<T: PartialEq>(
     }
 }
 
-fn compare(ota: &Rate, direct: &Rate) -> String {
+/// Semua pembanding yang berbeda atau belum diketahui. Kosong berarti kedua tarif setara.
+fn reasons(ota: &Rate, direct: &Rate) -> Vec<String> {
     let mut reasons = Vec::new();
     for (label, first, second) in [
         (
@@ -210,6 +314,11 @@ fn compare(ota: &Rate, direct: &Rate) -> String {
             ));
         }
     }
+    reasons
+}
+
+fn compare(ota: &Rate, direct: &Rate) -> String {
+    let reasons = reasons(ota, direct);
     if !reasons.is_empty() {
         let mut output = UNCOMPARABLE.to_owned();
         for reason in reasons {
@@ -334,6 +443,54 @@ mod tests {
         assert!(actual.starts_with(UNCOMPARABLE));
         assert!(actual.contains("Usia anak OTA"));
         assert!(!actual.contains('%'));
+    }
+
+    fn official(change: impl FnOnce(&mut Value)) -> String {
+        let mut pair: Value = serde_json::from_str(include_str!("../fixtures/booking-engine-rates.json")).unwrap();
+        change(&mut pair);
+        answer(&format!("/paritas {pair}"))
+    }
+
+    #[test]
+    fn the_official_feed_answers_only_for_an_equivalent_rate() {
+        let found = official(|_| {});
+        assert!(found.starts_with("Undercut · Selisih -5.00%\nTarif resmi: Cabin Demo"), "{found}");
+        // Tarif setara yang termurah menjadi acuan, seperti yang dilihat tamu.
+        let cheaper = official(|pair| {
+            let mut same = pair["official"]["rates"][0].clone();
+            same["stayTotalMinor"] = json!(96000000);
+            pair["official"]["rates"].as_array_mut().unwrap().push(same);
+        });
+        assert!(cheaper.starts_with("Parity · Selisih -1.04%"), "{cheaper}");
+        for (reason, change) in [
+            ("Kebijakan pembatalan berbeda", Box::new(|pair: &mut Value| pair["ota"]["cancellationPolicy"] = json!("refundable until 2027-01-17T18:00:00+08:00")) as Box<dyn FnOnce(&mut Value)>),
+            // Google Hotels tidak menyebut paket, jadi harganya saja tidak pernah cukup.
+            ("Paket OTA belum terkonfirmasi", Box::new(|pair| pair["ota"]["package"] = Value::Null)),
+            ("belum dipasangkan", Box::new(|pair| pair["ota"]["roomType"] = json!("Cabin Demo OTA"))),
+            ("lebih dari satu tipe kamar resmi", Box::new(|pair| pair["official"]["rates"][3]["sellerNames"] = json!(["Cabin Demo (OTA)"]))),
+            ("lebih dari satu jam", Box::new(|pair| pair["ota"]["readAt"] = json!("2027-01-10T10:00:01+08:00"))),
+            ("Waktu baca tarif OTA", Box::new(|pair| pair["ota"]["readAt"] = Value::Null)),
+            ("tidak menjual kamar", Box::new(|pair| pair["official"]["rates"] = json!([]))),
+            ("Total masa inap direct", Box::new(|pair| for rate in pair["official"]["rates"].as_array_mut().unwrap() { rate["stayTotalMinor"] = Value::Null })),
+            ("Kirim salah satu", Box::new(|pair| pair["direct"] = pair["ota"].clone())),
+            ("JSON tarif tidak valid", Box::new(|pair| pair["official"]["guest"] = json!("x"))),
+        ] {
+            let found = official(change);
+            assert!(found.starts_with(UNCOMPARABLE) && found.contains(reason), "{reason}: {found}");
+            assert!(!found.contains('%'), "{found}");
+        }
+    }
+
+    #[test]
+    fn the_feed_matches_its_contract() {
+        let schema: Value = serde_json::from_str(include_str!("../../contracts/booking-engine-rates-v1.schema.json")).unwrap();
+        let fixture: Value = serde_json::from_str(include_str!("../fixtures/booking-engine-rates.json")).unwrap();
+        let keys = |value: &Value| value.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        let rate = &schema["properties"]["rates"]["items"];
+        for (spec, sample) in [(&schema, &fixture["official"]), (&schema["properties"]["search"], &fixture["official"]["search"]), (rate, &fixture["official"]["rates"][0])] {
+            assert_eq!(keys(&spec["properties"]), keys(sample));
+            assert_eq!(spec["additionalProperties"], false);
+        }
     }
 
     #[test]

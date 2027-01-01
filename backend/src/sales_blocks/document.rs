@@ -20,13 +20,13 @@ impl SalesReport {
     /// `Err` berisi alasan bila tidak ada angka untuk periode ini. Dokumen kosong tidak pernah dibuat.
     pub(crate) fn document(&self, kind: Kind) -> Result<Document, String> {
         let Some(totals) = &self.totals else {
+            if matches!(kind, Kind::PickUp | Kind::SalesProduction) && let Some(out) = self.known_days(kind) {
+                return Ok(out);
+            }
             return Err(match (self.status, &self.coverage) {
                 ("gagal dibaca", _) => "VHP di Supabase gagal dibaca. Coba lagi sebentar.".into(),
                 (_, Some(coverage)) => format!("Produksi {} untuk periode itu belum boleh dibaca. {coverage}", self.property),
-                _ => {
-                    let absent: Vec<_> = self.days.iter().filter(|day| day.date >= self.period_start && day.room_nights.is_none()).map(|day| crate::briefing::day(day.date)).collect();
-                    format!("Produksi {} belum lengkap untuk seluruh periode itu, jadi totalnya tidak dihitung. Tanpa data: {}.", self.property, absent.join(", "))
-                }
+                _ => format!("Produksi {} belum lengkap untuk seluruh periode itu, jadi totalnya tidak dihitung. Tanpa data: {}.", self.property, self.absent()),
             });
         };
         let range = DateRange { start: self.period_start, end: self.period_end };
@@ -109,6 +109,51 @@ impl SalesReport {
         });
         out.settle();
         Ok(out)
+    }
+
+    /// Tanggal periode ini yang tanpa data, sebagai rentang.
+    fn absent(&self) -> String {
+        let mut spans: Vec<DateRange> = Vec::new();
+        for day in self.days.iter().filter(|day| day.date >= self.period_start && day.room_nights.is_none()) {
+            match spans.last_mut().filter(|span| span.end.succ_opt() == Some(day.date)) {
+                Some(span) => span.end = day.date,
+                None => spans.push(DateRange::day(day.date)),
+            }
+        }
+        spans.iter().map(|span| crate::reports::span(span.start, span.end)).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Periode yang belum utuh: laju hariannya tetap tampil dengan celahnya, tanpa total, kanal, atau pembanding.
+    fn known_days(&self, kind: Kind) -> Option<Document> {
+        let days: Vec<_> = self.days.iter().filter(|day| (self.period_start..=self.period_end).contains(&day.date)).collect();
+        let known: Vec<_> = days.iter().filter_map(|day| Some((day.date, day.room_nights?))).collect();
+        if known.len() < 2 || self.status == "gagal dibaca" || self.coverage.is_some() {
+            return None;
+        }
+        let mut out = Document::new(kind, self.property, "tanggal booking WITA", self.period_start, self.period_end);
+        out.synthetic = self.synthetic;
+        out.sources = vec![Source::Vhp];
+        for (label, unit) in [("Booking", Unit::Count), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("ADR", Unit::Idr)] {
+            out.kpis.push(Kpi { label: label.into(), unit, value: Value::Null });
+        }
+        out.missing.push(Missing { title: "Total periode".into(), reason: format!("{} dari {} tanggal terbaca. Tanpa data: {}. Total, kanal, dan pembanding dihitung setelah semuanya ada.", known.len(), days.len(), self.absent()) });
+        if self.direct {
+            out.missing.push(Missing { title: "Penerimaan rekonsiliasi VHP".into(), reason: super::DIRECT_NOTE.into() });
+        }
+        out.sections.push(charts::days(&json!({"days": days}))?);
+        out.findings.push(format!("{} dari {} tanggal sudah terbaca, jadi total periode ini belum dihitung.", known.len(), days.len()));
+        let (date, top) = known.iter().rev().max_by_key(|(_, nights)| *nights)?;
+        out.findings.push(format!("Tertinggi sejauh ini {}: {} room nights.", crate::briefing::day(*date), text(top, Unit::Count)));
+        out.recommendations.push("Tunggu tanggal yang belum ada sebelum membandingkan periode ini dengan periode lain.".into());
+        out.origins.push(Origin {
+            name: self.source.into(),
+            agent: "Revenue & Yield".into(),
+            time: None,
+            status: PARTIAL.into(),
+            scope: format!("Produksi {} menurut tanggal booking. Booking batal dan complimentary tidak dihitung", self.property),
+        });
+        out.settle();
+        Some(out)
     }
 
     /// Room Production dari malam inap yang sudah ditarik. `None` bila belum ada satu pun.

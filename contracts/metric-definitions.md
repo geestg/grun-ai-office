@@ -103,9 +103,9 @@ Pemberi keputusan: Marketing.
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
 | M1 | Tayangan, reach, dan engagement | Definisi platformnya sendiri. Tidak dijumlahkan lintas platform, dan reach harian tidak dijumlahkan menjadi reach periode | Setuju? | Setuju |
-| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama. Trennya memakai tanggal yang sama; hari tanpa tayangan dibiarkan kosong | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
+| M2 | Engagement rate | Seluruh engagement periode dibagi seluruh tayangannya, pada platform yang sama. Bukan rata-rata persentase harian, karena hari yang sepi akan berbobot sama dengan hari yang ramai. Tren hariannya memakai tanggal yang sama; hari tanpa tayangan dibiarkan kosong | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
 | M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
-| M4 | Pertumbuhan followers | Followers baru organik. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
+| M4 | Pertumbuhan followers | Followers baru organik, tanpa yang datang dari iklan. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
 
 ## Google Analytics dan iklan
 
@@ -119,6 +119,7 @@ Pemberi keputusan: Marketing.
 | G4 | Konversi Google Ads | Kolom `conversions`, digabung dari semua akun dengan mata uang yang sama | Aksi mana yang dihitung sebagai konversi? | Hanya booking dan permintaan kamar |
 | G5 | Belanja Meta Ads | Kontrak meminta rupiah per tanggal akun | Mata uang, pajak, dan zona waktu akun | Ikuti angka Ads Manager |
 | G6 | Sinyal media sosial di briefing | Perubahan mingguan sedikitnya 20% | Apakah batas ini tepat? | Setuju untuk awal |
+| G7 | CTR dan biaya per klik | CTR = seluruh klik ÷ seluruh tayangan. Biaya per klik = seluruh belanja ÷ seluruh klik, pada platform dan periode yang sama. Bukan rata-rata harian. Biaya per booking tidak dihitung, karena klik dan booking belum punya kunci penghubung | Setuju? | Setuju |
 
 ## Guest Happiness
 
