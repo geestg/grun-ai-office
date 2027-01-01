@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "compset_prices_v1",
+  "description": "Harga tampil properti kita dan hotel pembandingnya per malam inap, dua dewasa, satu malam. Hotelnya dari daftar yang disahkan Revenue (P5), empat sampai enam per properti.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "property",
+      "stay_date",
+      "hotel",
+      "price_idr",
+      "previous_price_idr",
+      "read_at"
+    ],
+    "properties": {
+      "property": {
+        "type": "string",
+        "enum": [
+          "GRÜN Uluwatu",
+          "GRÜN Canggu",
+          "GRÜN Ubud"
+        ]
+      },
+      "stay_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "hotel": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Kosong berarti harga properti kita sendiri"
+      },
+      "price_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Harga termurah yang tampil. Kosong berarti habis terjual"
+      },
+      "previous_price_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Harga malam yang sama pada pembacaan sebelumnya. Kosong bila belum pernah dibaca atau saat itu habis terjual"
+      },
+      "read_at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  }
+}

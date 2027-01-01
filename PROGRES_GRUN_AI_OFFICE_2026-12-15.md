@@ -586,3 +586,11 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Jejak:** setiap perubahan status tugas tersimpan di `metadata.trail`. Tugas lama tanpa jejak tetap terbaca.
 - **Percobaan ulang:** pembacaan LinkedIn dan Drive diulang sekali bila jaringannya putus atau servernya menjawab 5xx. Unggahan, login, VHP, dan permintaan berbayar tidak diulang.
 - **Batasan:** kantor memakai satu PIN, jadi keputusan belum menyebut nama orangnya.
+
+## Pasar, jam booking, dan kotak masuk · 2 Januari 2027
+
+- **Empat analisis baru di fungsi yang sudah ada:** Hour by Hour, hotel pembanding, peringkat OTA, dan antrean kotak masuk. Masing-masing menjadi pilihan “Laporan”, tanpa halaman baru.
+- **Status:** semuanya fixture sintetis dengan kontrak data sendiri. Tanpa sumber, panel dan Koordinator hanya menyebut apa yang ditunggu: E, P3 dan P5, P6, dan C3.
+- **Kesalahan yang diperbaiki sebelum terbit:** pada malam yang pembandingnya hampir habis, tidak ada median, tetapi laporan sempat menyebut harga kita tidak di bawah median. Malam seperti itu kini disebut belum dapat dibandingkan.
+- **Grafik garis per jam:** sumbu waktu kini menerima jam yang berurutan, selain hari dan bulan. Jam yang belum berjalan tetap kosong.
+- **Kode definisi:** kode loop rekomendasi berubah dari L1–L3 menjadi J1–J3, karena L1 dan L2 sudah dipakai untuk Live Now dan Strength of the Day.

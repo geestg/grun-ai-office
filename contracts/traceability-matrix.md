@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 4 | 1 | 42 | 19 | 0 | 66 |
+| Baris | 0 | 1 | 46 | 19 | 0 | 66 |
 
 ## Grün · Sales Production (4)
 
@@ -29,7 +29,7 @@ Juga versi (3) dan versi awal, yang isinya sudah tercakup di versi ini.
 | Sales by Channels | Direct, OTA, B2B, Event | Sama | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/supabase-sales.test.js` | 4 | V8 |
 | Property × Channel | ADR dan booking per properti dan kanal | Sama | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/supabase-sales.test.js` | 4 | V4, V8 |
 | Live Now dan Today | Booking hari berjalan | VHP Direct API | Revenue & Yield | `backend/src/vhp/live.rs` | `src/modules.js` | `test/vhp.test.js` | 3 · nyata | G2. Satu tarikan ulang sudah menangkap booking baru; belum dicocokkan dengan layar VHP |
-| Hour by Hour | Booking per jam | Belum ada. VHP tidak mengirim jam | Revenue & Yield | Belum | Alasan tampil | Belum | 1 | E |
+| Hour by Hour | Booking, room nights, dan revenue booked berjalan per jam | Belum ada. VHP tidak mengirim jam | Revenue & Yield | `backend/src/modules/hours.rs` | `src/modules.js` | `backend/src/modules/hours.rs`, `test/architecture.test.js` | 3 | E, L1–L3 |
 | Strength of the Day | Hari ini terhadap kemarin dan hari yang sama pekan lalu | VHP Direct API | Revenue & Yield | `backend/src/vhp/live.rs` | `src/modules.js` | `backend/src/vhp/live.rs` | 4 | L2 |
 | Fill-up Target | Room nights terjual terhadap kamar jual | Keputusan kapasitas | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `backend/src/sales_blocks.rs` | 3 | B, K1–K3 |
 | On the Books 30 malam | Kamar terisi dan tersedia | Daily Forecast VHP yang dicatat manual | Revenue & Yield | `backend/src/on_the_books.rs` | `src/modules.js` | `backend/src/on_the_books.rs` | 4 | A2, P1. 13 malam Uluwatu |
@@ -77,7 +77,7 @@ Tampilan kerja Revenue.
 | RevPAR dan pickup 1, 7, 14 hari | Revenue per kamar tersedia, kamar baru per rentang | Sama | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | B, P1. Booking baru per bulan inap: G2, G3 |
 | Pickup dibutuhkan | Kamar per hari supaya target tercapai | Sama, ditambah target | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2, Y8 |
 | Action calendar | Dorong, tahan, atau naikkan per malam | Sama | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, Y9. Hanya saran; tarif tidak pernah diubah |
-| Harga pembanding kompetitor | Posisi harga terhadap median kompetitor | Belum ada daftar kompetitor yang disahkan | Paritas Tarif | Belum | Belum | Belum | 1 | P5 |
+| Harga pembanding kompetitor | Posisi harga terhadap median kompetitor, malam ramai di pasar | Belum ada daftar kompetitor yang disahkan | Paritas Tarif | `backend/src/modules/market.rs` | `src/modules.js` | `backend/src/modules/market.rs`, `test/architecture.test.js` | 3 | P3, P5, Y11, Y12 |
 | Penjualan menurut tanggal booking | Booking per hari dan properti | VHP Direct API | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/workspace.test.js` | 4 | G3 |
 
 ## Brief AI Office Grün (Revised)
@@ -86,14 +86,14 @@ Enam agen dan cara kerjanya.
 
 | Fungsi bisnis | Metrik | Sumber data | Agen | Backend | Dashboard | Pengujian | Status | Hambatan |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Rank OTA | Peringkat, zona visibilitas | Halaman OTA | Rank OTA | `backend/src/roster.rs` | Belum | Belum | 1 | P6: sumber peringkat yang sah. Pilotnya hanya data contoh |
+| Rank OTA | Peringkat, zona visibilitas, tersembunyi, diskon | Belum ada sumber yang diizinkan | Rank OTA | `backend/src/modules/market.rs` | `src/modules.js` | `backend/src/modules/market.rs`, `test/architecture.test.js` | 3 | P6, N1–N4 |
 | Paritas harga | Selisih terhadap situs resmi, undercut | Google Hotels | Paritas Tarif | `backend/src/google_hotels.rs` | `src/modules.js` | `backend/src/google_hotels.rs` | 3 · nyata | P3, P4 |
 | Performa konten | Tayangan, reach, interaksi, engagement rate, konten teratas | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 · nyata | S1 untuk selain LinkedIn |
 | Skor dan grade konten | Skor tiap format terhadap median 90 hari | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 | M5. Konten nyata masih terlalu sedikit untuk dinilai |
 | Iklan Meta | Hook rate, hold rate, CTR, biaya per chat, ROAS | Meta Ads | Meta Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | D |
 | Iklan Google | ROAS, search term, tema headline | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | S2. Search term dan tema headline belum dibuat |
 | Yielding | Occupancy, ADR, RevPAR, pace, pickup, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
-| Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan dan analisis | Koordinator | `backend/src/decisions.rs` | `src/report-layout.js`, `src/ask.js` | `test/reports.test.js` | 3 | L1–L3. Keputusan pertama dari manager |
+| Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan dan analisis | Koordinator | `backend/src/decisions.rs` | `src/report-layout.js`, `src/ask.js` | `test/reports.test.js` | 3 | J1–J3. Keputusan pertama dari manager |
 | Log setiap run agen | Agen, status, waktu, hasil | Tugas tersimpan | Koordinator | `backend/src/store.rs`, `backend/src/runtime.rs` | `src/activity.js` | `test/office.test.js` | 4 | Tidak ada |
 | Delegasi dan handoff A2A | Tugas antaragen, pembatalan, klarifikasi | Tugas tersimpan | Koordinator | `backend/src/planner.rs`, `backend/src/runtime.rs` | `src/ask.js` | `test/office.test.js`, `test/luna-sources.test.js` | 3 | F untuk pekerjaan yang memerlukan Luna |
 
@@ -136,7 +136,7 @@ Memuat nama klien, jadi isinya tidak disalin ke repo.
 | Prioritas dan tindak lanjut B2B | Menunggu kita, jatuh tempo, nilai | Sales CRM | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs`, `test/luna-sources.test.js` | 3 | C |
 | Pipeline per tahap | Jumlah peluang dan nilai per tahap | Sama | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs` | 3 | C |
 | Jenis akun, langkah yang belum selesai, beban per pemilik | Corporate, event, travel agent, tenggat, pemilik | Sama | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs` | 3 | C, C4–C6 |
-| Email yang perlu dijawab | Antrean kotak masuk | GRÜN Mail | GRÜN Mail | Belum | Alasan tampil | Belum | 1 | C3: akses resmi kotak masuk |
+| Email yang perlu dijawab | Antrean menurut umur dan jenis, masuk dan dibalas per hari | GRÜN Mail | GRÜN Mail | `backend/src/modules/mail.rs` | `src/modules.js` | `backend/src/modules/mail.rs`, `test/architecture.test.js` | 3 | C3: akses resmi kotak masuk. C7 |
 
 ## LinkedIn kedua brand
 

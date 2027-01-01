@@ -59,12 +59,12 @@ pub(crate) fn asks_here(text: &str) -> bool {
 fn family(kind: Kind) -> u8 {
     match kind {
         Kind::SalesProduction | Kind::PickUp | Kind::Channels | Kind::RoomProduction | Kind::Hours => 1,
-        Kind::Pricing | Kind::Prices | Kind::OnTheBooks => 2,
+        Kind::Pricing | Kind::Prices | Kind::OnTheBooks | Kind::Compset | Kind::OtaRank => 2,
         Kind::SocialMedia | Kind::Linkedin => 3,
         Kind::Ads | Kind::Audience => 4,
         Kind::RepeatGuest => 5,
         Kind::GuestHappiness => 6,
-        Kind::B2b => 7,
+        Kind::B2b | Kind::Mailbox => 7,
         Kind::MorningBoard => 8,
     }
 }

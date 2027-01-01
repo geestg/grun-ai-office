@@ -62,6 +62,9 @@ pub(crate) enum Kind {
     SocialMedia,
     Pricing,
     RepeatGuest,
+    Compset,
+    OtaRank,
+    Mailbox,
 }
 
 impl Kind {
@@ -83,13 +86,18 @@ impl Kind {
             Self::SocialMedia => "Social Media",
             Self::Pricing => "Pricing & Yielding",
             Self::RepeatGuest => "Repeat Guest",
+            Self::Compset => "Hotel pembanding",
+            Self::OtaRank => "Peringkat OTA",
+            Self::Mailbox => "Kotak masuk GRÜN Mail",
         }
     }
 
     /// Agen yang memegang sumbernya.
     pub(crate) fn reader(self) -> &'static str {
         match self {
-            Self::Prices => parity::AGENT,
+            Self::Prices | Self::Compset => parity::AGENT,
+            Self::OtaRank => "ota-rank",
+            Self::Mailbox => "grun-mail",
             Self::Linkedin | Self::SocialMedia => "social-media",
             Self::MorningBoard | Self::GuestHappiness => reporting::DESK,
             Self::Ads => "google-ads",
@@ -105,6 +113,9 @@ impl Kind {
             Self::GuestHappiness => crate::hermes::OPERATIONS_UNAVAILABLE,
             Self::Audience => "Agregat percakapan WhatsApp dan sesi situs sudah ada di database, tetapi role pembaca aplikasi belum diberi akses.",
             Self::Ads => "Agregat Google Ads belum boleh dibaca aplikasi, dan akun Meta Ads belum dihubungkan.",
+            Self::Compset => sources::COMPSET_UNCONNECTED,
+            Self::OtaRank => sources::OTA_RANK_UNCONNECTED,
+            Self::Mailbox => sources::MAIL_UNCONNECTED,
             _ => return None,
         })
     }

@@ -16,14 +16,13 @@ use crate::{
 use chrono::{DateTime, Days, FixedOffset, NaiveDate};
 use serde_json::{Value, json};
 
-const PROPERTIES: [Property; 3] = [Property::Uluwatu, Property::Canggu, Property::Ubud];
 /// Batas kuat dan lemah menurut acuan, dalam persen terhadap rata-rata pembandingnya.
-const STRONG: f64 = 10.0;
+pub(super) const STRONG: f64 = 10.0;
 
 /// Produksi hari berjalan. Angkanya milik saat simpanan itu dibaca, jadi waktunya selalu ditulis.
 fn live_now(direct: &Direct, today: NaiveDate) -> Option<Section> {
     let range = DateRange::day(today);
-    let found: Vec<_> = PROPERTIES.into_iter().filter_map(|property| Some((property.label(), direct.produced(property, range, range)?.remove(&today)?))).collect();
+    let found: Vec<_> = Property::ALL.into_iter().filter_map(|property| Some((property.label(), direct.produced(property, range, range)?.remove(&today)?))).collect();
     let checked = found.iter().map(|(_, day)| day.loaded).min()?;
     Some(Section::new("Live Now", Table::new(&[("Properti", Unit::Text), ("Room nights", Unit::Count), ("Booking", Unit::Count), ("Revenue booked", Unit::Idr)],
         found.iter().map(|(name, day)| vec![json!(name), json!(day.metrics[1]), json!(day.metrics[0]), json!(day.metrics[2])]).collect()))
@@ -137,7 +136,7 @@ pub(super) fn read(sources: &Sources, kind: Kind, property: Property, range: Dat
 /// Bagian yang tersimpan bersama briefing, dengan harga dari pemindaian yang sama.
 pub(super) fn stored(stored: &crate::briefing::Stored) -> Result<Document, String> {
     let mut out = stored.sales_document().ok_or("Briefing ini tidak memuat Sales Production.")?;
-    if let (Some(property), Some(prices)) = (PROPERTIES.into_iter().find(|property| out.property == property.label()), &stored.prices) {
+    if let (Some(property), Some(prices)) = (Property::ALL.into_iter().find(|property| out.property == property.label()), &stored.prices) {
         price_check(&mut out, PriceCheck::stored(prices), property, stored.briefing.date);
     }
     out.settle();

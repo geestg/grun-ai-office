@@ -228,10 +228,11 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
       });
       return node;
     }) : []));
+    const step = /^\d{2}\.00$/.test(spec.labels[0]) ? 'jam' : 'tanggal';
     note.textContent = [
       drawn.hidden > 0 && `${drawn.nodes.length} dari ${drawn.nodes.length + drawn.hidden} baris. Seluruhnya ada di PDF dan HTML.`,
-      drawn.absent > 0 && `${drawn.absent} dari ${spec.labels.length} tanggal belum tersedia, garisnya terputus di sana.`,
-      drawn.broken && 'Garis terputus di tanggal yang datanya belum tersedia.',
+      drawn.absent > 0 && `${drawn.absent} dari ${spec.labels.length} ${step} belum tersedia, garisnya terputus di sana.`,
+      drawn.broken && `Garis terputus di ${step} yang datanya belum tersedia.`,
       form === 'line' && spec.partial.length > 0 && 'Titik kosong masih parsial.',
       spec.measures[measure].outliers.length > 0 && 'Pencilan: jauh di atas hari lain.',
       form === 'heatmap' && 'Makin gelap, makin besar. Tanda — berarti tidak tercatat.',

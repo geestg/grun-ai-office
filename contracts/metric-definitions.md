@@ -2,7 +2,7 @@
 
 Status 1 Januari 2027: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
 
-Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
+Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Kode di sini terpisah dari kode [permintaan akses](data-access-request.md), jadi tulis “metrik G3” bila hurufnya sama. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
 
 ## Didahulukan
 
@@ -65,8 +65,21 @@ Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit, dan Y
 | Y8 | Pickup yang dibutuhkan | (Target − revenue on the books) ÷ ADR bulan itu ÷ hari tersisa, dibandingkan dengan rata-rata pickup 14 hari terakhir. Sampai 1,0 kali on track, sampai 1,3 kali berisiko | Apakah 14 hari mewakili laju normal, dan batasnya tepat? | Setuju, mengikuti Brief AI Office |
 | Y9 | Dorong, tahan, naikkan | Dorong bila okupansi 10 poin atau lebih di bawah standard pace, naikkan bila 10 poin atau lebih di atasnya, selain itu tahan. Untuk 30 malam terdekat | Berapa poin batasnya, dan apakah berbeda per properti? Di Ubud satu kamar sudah beberapa poin | Tetapkan per properti |
 | Y10 | Booking baru per bulan inap | Room nights booking yang dibuat dalam 1, 7, dan 14 hari lengkap terakhir, dibagi menurut malam inapnya. Pembatalan booking lama tidak mengurangi | Apakah perlu dikurangi pembatalan? | Tampilkan seperti ini sampai tanggal pembatalan tersedia |
+| Y11 | Posisi harga terhadap pembanding | Harga tampil kita ÷ median hotel pembanding − 1, per malam inap. Median perlu sedikitnya tiga hotel yang masih menampilkan harga | Hotel mana saja, empat sampai enam per properti (P5)? | Hotel sejenis di area yang sama, ditinjau tiap kuartal |
+| Y12 | Malam ramai di pasar | Sedikitnya separuh pembanding habis terjual, atau menaikkan harga 10% atau lebih sejak pembacaan sebelumnya | Apakah 50% dan 10% sesuai? | Setuju untuk awal |
 
 Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
+
+## Peringkat OTA
+
+Pemberi keputusan: pengelola OTA. Aturannya dari Brief AI Office, dan berlaku setelah sumbernya disetujui (P6).
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| N1 | Posisi | Median posisi dari pencarian yang menampilkan properti kita: dua dewasa, dua malam, check-in Jumat, tanpa login | Setuju? | Setuju |
+| N2 | Zona | 1–15 layar pertama, 16–60 lewat filter, 61 ke bawah | Apakah batasnya sama untuk keempat OTA? | Setuju untuk awal |
+| N3 | Tersembunyi | Dapat dibooking, tetapi tidak ada di 400 hasil teratas. Dihitung terpisah, tidak ikut median | Setuju? | Setuju |
+| N4 | Diskon dan posisi | Korelasi peringkat per OTA, sedikitnya delapan pencarian. Tidak disebut sebab-akibat | Setuju? | Setuju |
 
 ## Repeat Guest
 
@@ -90,6 +103,7 @@ Pemberi keputusan: Revenue. Bagian ini juga menunggu jam booking dari VHP.
 | --- | --- | --- | --- | --- |
 | L1 | Live Now | Hari ini dibanding kemarin dan hari yang sama minggu lalu, pada jam yang sama | Apakah kedua pembanding cukup? | Setuju |
 | L2 | Strength of the Day | Kuat bila sedikitnya 10% di atas rata-rata kedua pembanding, lemah bila lebih dari 10% di bawahnya | Batas 10% dan jumlah booking minimum | Tambahkan jumlah minimum, karena properti kecil mudah melewati 10% |
+| L3 | Hari biasa | Rata-rata hari yang sama pada empat minggu terakhir, pada jam yang sama | Apakah hari libur dikeluarkan? | Ya, setelah kalender liburnya ada |
 
 ## WhatsApp
 
@@ -164,6 +178,7 @@ Pemberi keputusan: pemilik Sales CRM. Aturan lengkapnya ada di [cakupan Sales CR
 | C4 | Langkah yang belum selesai | Kontak aktif dengan langkah yang tercatat, tenggat yang tertulis, atau giliran kita. Yang sudah pasti hanya dihitung bila masih ada yang harus kita kerjakan | Setuju? | Setuju |
 | C5 | Jenis akun | Menurut kolom Type di tab EVENTS. Seluruh baris tab AGENTS dihitung sebagai travel agent | Apakah `Corporate` cukup untuk menandai akun corporate? | Setuju untuk awal |
 | C6 | Beban per pemilik | Peluang terbuka per isian Owner. Travel agent tidak ikut, karena tab AGENTS tidak punya kolom pemilik | Apakah AGENTS akan diberi kolom pemilik? | Ya |
+| C7 | Antrean email | Email yang belum dibalas, menurut umurnya. Lebih dari 24 jam berarti terlambat | Apakah 24 jam berlaku untuk semua jenis? | 24 jam, dan 4 jam untuk keluhan |
 
 ## Keputusan rekomendasi
 
@@ -171,9 +186,9 @@ Pemberi keputusan: manager Sales & Marketing. Aturannya dari Brief AI Office.
 
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
-| L1 | Kode rekomendasi | `R-tahun-minggu-urutan` menurut minggu ISO, dibuat saat pertama kali diputuskan. Rekomendasi yang sama di versi berikutnya memakai kode yang sama | Setuju? | Setuju |
-| L2 | Hasil | Berhasil atau gagal, dicatat manager. Hanya untuk rekomendasi yang disetujui | Siapa yang mencatat hasil? | Orang yang menyetujuinya |
-| L3 | Keyakinan per fungsi | Naik setelah 3 hasil berhasil berturut-turut, turun setelah 2 gagal berturut-turut, selain itu tetap | Apakah keyakinan dihitung per fungsi atau per jenis rekomendasi? | Per fungsi untuk awal |
+| J1 | Kode rekomendasi | `R-tahun-minggu-urutan` menurut minggu ISO, dibuat saat pertama kali diputuskan. Rekomendasi yang sama di versi berikutnya memakai kode yang sama | Setuju? | Setuju |
+| J2 | Hasil | Berhasil atau gagal, dicatat manager. Hanya untuk rekomendasi yang disetujui | Siapa yang mencatat hasil? | Orang yang menyetujuinya |
+| J3 | Keyakinan per fungsi | Naik setelah 3 hasil berhasil berturut-turut, turun setelah 2 gagal berturut-turut, selain itu tetap | Apakah keyakinan dihitung per fungsi atau per jenis rekomendasi? | Per fungsi untuk awal |
 
 ## Setelah diputuskan
 
