@@ -8,6 +8,7 @@ Laporan yang diminta dan revisinya tetap disimpan di sini. Skrip ini tidak punya
 
     python3 scripts/preview_workspace.py            bangun HEAD lalu ganti preview workspace
     python3 scripts/preview_workspace.py --restart  jalankan ulang rilis terakhir
+    python3 scripts/preview_workspace.py --layani   nyalakan rilis terakhir hanya bila port-nya kosong
 """
 
 import os
@@ -29,9 +30,10 @@ def environment():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--restart"]):
+    if sys.argv[1:] not in ([], ["--restart"], ["--layani"]):
         sys.exit(__doc__)
     os.umask(0o077)
     preview.environment = environment
     preview.main()
-    print("Briefing resmi dibaca dari :43102.")
+    if sys.argv[1:] != ["--layani"]:
+        print("Briefing resmi dibaca dari :43102.")

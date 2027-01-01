@@ -449,7 +449,7 @@ PR #31 sudah masuk `main` sebagai `76ecf9d` dan terpasang di `:43112`. Diperiksa
 
 | Modul | Nyata sekarang | Yang menahan sisanya |
 | --- | --- | --- |
-| A. Sales Production | Pick Up, Day by Day, kanal, properti, pembanding tahun lalu untuk 7 hari, kamar in-house per malam | A3 untuk angka resmi. A1 dan A2 untuk MoM, YoY bulanan, dan On the Books. B untuk target. E untuk jam booking |
+| A. Sales Production | Pick Up, Day by Day, kanal, properti, pembanding periode sebelumnya untuk 7 hari, kamar in-house per malam | A3 untuk angka resmi. A1 dan A2 untuk MoM, YoY bulanan, dan On the Books. B untuk target. E untuk jam booking |
 | B. Pricing & Yielding | Kamar terisi 12 malam ke depan di Uluwatu, harga tampil, selisih harga per malam | P1 dan P2 untuk pace, gap, dan forecast. P3 untuk harga terbaru. P4 untuk paritas yang setara |
 | C. Social Media | LinkedIn kedua brand: tayangan, reach, interaksi, engagement rate, followers, konten | S1 untuk kanal lain |
 | D. Guest Analytics | Belum ada | R1 |
@@ -459,3 +459,36 @@ PR #31 sudah masuk `main` sebagai `76ecf9d` dan terpasang di `:43112`. Diperiksa
 | H. Kesiapan produksi | Briefing terjadwal memulihkan run yang terputus dan tidak menerbitkan versi kembar | Asus atau WSL yang mati melewatkan jadwal. `:43102` dan `:43112` tidak menyala sendiri setelahnya |
 
 Pick Up resmi belum bertambah sejak sesi Supabase ditolak. Langkah pertama berikutnya tetap A3.
+
+## Handoff: sesi Supabase, jadwal briefing, dan pemulihan preview · 2 Januari 2027, dini hari
+
+**Supabase:** login ulang berhasil 1 Januari pukul 23.50 WITA. Refresh sesi, yang sebelumnya ditolak, sudah dicoba sekali dan berhasil.
+
+| Diperiksa | Hasil |
+| --- | --- |
+| Cakupan role | Hanya `SELECT` pada dua view pilot. Tabel mentah ditolak (42501), sembilan view usulan belum ada (404), dan skema lain tidak terbuka lewat API |
+| Hanya baca | Role tidak punya hak tulis pada objek data perusahaan. |
+| Periode | Kedua view hanya memuat 22 Desember 2026 |
+| Isi | Booking, room nights, revenue, dan kanal sama dengan snapshot briefing 30 Desember sampai 1 Januari |
+| VHP yang tersimpan | 22 Desember dicocokkan ulang tanpa tarikan baru: total dan kedua kanal sama |
+
+**Jadwal yang gagal**
+
+| Jadwal (WITA) | Sebab | Bukti |
+| --- | --- | --- |
+| 31 Des 19.05, 1 Jan 08.05 dan 13.05 | Laptop mati | Windows dimatikan 31 Des 18.18 dan menyala lagi 1 Jan 22.32 |
+| 1 Jan 19.05, mulai 22.33 | WSL berhenti | WSL hanya hidup 27 detik. Pada 22.41 terulang, 37 detik |
+| 1 Jan 19.05, 22.59 sampai 23.34 | Autentikasi ditolak | Tiga run, sembilan percobaan, semuanya gagal memperbarui sesi. Data sumbernya sendiri sudah siap sejak 18.57 |
+
+Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah tercatat, jadi sebab Supabase menolaknya tidak diketahui. Mulai versi ini kodenya ditulis.
+
+**Yang diperbaiki di kode**
+
+- Sesi yang ditolak tidak lagi dicoba berulang, baik oleh backend maupun oleh job. Login baru membuka lagi jadwal yang sama tanpa menambah versi atau notifikasi.
+- `scripts/pemulihan.py` menyiapkan unit yang menyalakan kedua preview dari rilis tercatat. Unitnya diuji sebagai unit sementara: menyala, pulih setelah mati mendadak, dan tidak melawan penggantian rilis.
+
+**Belum diubah di Asus:** jadwal resmi masih memakai job `c949a54`, dan unit pemulihan serta `.wslconfig` belum dipasang. Ketiganya menunggu O1, O2, dan O3.
+
+`:43102` dinyalakan lagi pukul 23.52 WITA dari rilis lamanya, `0d98940`. Biner dan 38 berkas penyimpanannya tidak berubah, dan `:3101` tidak tersentuh.
+
+**Koreksi:** handoff sebelumnya menyebut pembanding tahun lalu sudah tampil untuk 7 hari. Yang tampil hanya pembanding periode sebelumnya. Pembanding tahun lalu untuk 25–31 Desember membutuhkan 1 Januari 2026, yang belum ditarik dari VHP.

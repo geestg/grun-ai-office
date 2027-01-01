@@ -286,6 +286,8 @@ fn gap(title: &str, reason: &str) -> Gap {
     Gap { title: title.into(), reason: reason.into(), failed: None }
 }
 
+const REFUSED: &str = "Supabase menolak sesi pembaca. Login ulang di Asus diperlukan.";
+
 fn failure(title: &str, source: &str, topic: Topic) -> Gap {
     Gap { title: title.into(), reason: format!("{source} gagal dibaca."), failed: Some(topic) }
 }
@@ -356,6 +358,10 @@ impl Collected {
                 return;
             }
         };
+        let broken = |title: &str| {
+            let gap = failure(title, "Supabase", Topic::Penjualan);
+            if source.refused().is_some() { Gap { reason: REFUSED.into(), ..gap } } else { gap }
+        };
         self.pick_up = reading.snapshot.as_ref().map(|snapshot| Checked::new(snapshot, reading.failed));
         let report = reading.report;
         // Bila sumber gagal, ini tanggal snapshot terakhir.
@@ -364,7 +370,7 @@ impl Collected {
         self.sales_text = Some(report.markdown(Blocks::ALL));
         let Some((bookings, nights, revenue, adr)) = report.figures() else {
             self.gaps.push(if report.failed() {
-                failure(TITLE, "Supabase", Topic::Penjualan)
+                broken(TITLE)
             } else {
                 gap(TITLE, "Produksi belum tersedia pada cakupan yang diizinkan.")
             });
@@ -372,7 +378,7 @@ impl Collected {
         };
         if reading.failed {
             let title = if self.pick_up.is_some() { TITLE } else { "Rincian kanal Pick Up" };
-            self.gaps.push(failure(title, "Supabase", Topic::Penjualan));
+            self.gaps.push(broken(title));
         }
         let target = report.target();
         let age = (date - booked).num_days();
