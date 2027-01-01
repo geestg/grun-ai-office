@@ -5,7 +5,7 @@ use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Semaphore, SemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 
 const MAX_LUNA_LINE: usize = 256 * 1024;
@@ -31,7 +31,30 @@ pub struct Luna {
     endpoint: Url,
     key: Option<String>,
     configured: bool,
-    inference: Semaphore,
+    queue: Queue,
+}
+
+tokio::task_local! {
+    /// Benar selama pekerjaan ini menjawab manager yang sedang menunggu.
+    pub static MANAGER: bool;
+}
+
+/// Satu permintaan pada satu waktu. Tugas latar mengantre sendiri dulu, jadi manager paling lama menunggu permintaan yang
+/// sedang berjalan dan satu tugas latar.
+struct Queue {
+    turn: Semaphore,
+    background: Semaphore,
+}
+
+impl Queue {
+    fn new() -> Self {
+        Self { turn: Semaphore::new(1), background: Semaphore::new(1) }
+    }
+
+    async fn enter(&self, manager: bool) -> Result<(Option<SemaphorePermit<'_>>, SemaphorePermit<'_>)> {
+        let line = if manager { None } else { Some(self.background.acquire().await?) };
+        Ok((line, self.turn.acquire().await?))
+    }
 }
 
 pub const MODEL: &str = "gpt-6-luna";
@@ -58,7 +81,7 @@ impl Luna {
             endpoint: config.luna_url.clone(),
             key: config.luna_key.clone(),
             configured: config.luna_configured(),
-            inference: Semaphore::new(1),
+            queue: Queue::new(),
         })
     }
 
@@ -70,7 +93,7 @@ impl Luna {
         tokio::select! {
             _ = call.cancel.cancelled() => bail!("Tugas dibatalkan."),
             response = async {
-                let _slot = self.inference.acquire().await?;
+                let _slot = self.queue.enter(MANAGER.try_with(|manager| *manager).unwrap_or(true)).await?;
                 if !self.configured {
                     eprintln!("luna time={} task={} status=belum_dikonfigurasi", crate::store::timestamp(), call.task);
                     bail!("{NAME} belum dikonfigurasi. Isi GRUN_RUST_OPENAI_API_KEY pada backend lalu jalankan ulang.");

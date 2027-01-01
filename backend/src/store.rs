@@ -91,6 +91,12 @@ impl Message {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Change {
+    pub state: Phase,
+    pub at: String,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metadata {
@@ -103,6 +109,9 @@ pub struct Metadata {
     pub from_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial: Option<bool>,
+    /// Setiap perubahan status beserta waktunya, dari diajukan sampai berakhir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trail: Vec<Change>,
     /// Sumber yang benar-benar dibaca untuk angka dalam hasil tugas ini.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Source>,
@@ -151,6 +160,12 @@ pub struct Task {
 }
 
 impl Task {
+    /// Satu-satunya jalan mengubah status, supaya setiap perubahannya ikut tercatat.
+    pub fn turn(&mut self, status: Status) {
+        self.metadata.trail.push(Change { state: status.state, at: status.timestamp.clone() });
+        self.status = status;
+    }
+
     pub fn sources(&self) -> Vec<Source> {
         let mut sources = self.metadata.sources.clone();
         if self.reporting_evidence.is_some() {
@@ -200,10 +215,10 @@ impl Store {
         for record in store.iter()? {
             let mut task = record?;
             if task.status.state.running() {
-                task.status = Status::new(
+                task.turn(Status::new(
                     Phase::Failed,
                     Some("Server berhenti saat tugas berjalan. Ajukan tugas kembali.".into()),
-                );
+                ));
                 store.save(&task)?;
             }
         }

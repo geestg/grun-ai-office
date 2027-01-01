@@ -104,6 +104,7 @@ const ask = createAsk({
   onOpenReport: (id) => { if (narrow.matches) ask.close(); go(pageHash(REPORT_VIEW, id)); },
   onOpenBoard: (id) => { if (narrow.matches) ask.close(); go(pageHash(REPORT_VIEW, id)); },
   onReport: (report) => { notifications.known(`laporan:${report.id}`); desk.load(); },
+  onDecided: () => { forgetReports(); desk.renew(); },
   onActivity: showActivity,
   onPhase: showPhase,
   onNeedCode: needCode,

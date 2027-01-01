@@ -57,7 +57,7 @@ export function carried({ pending, subject, dropped }) {
   return { context: report ? { report } : { module, query }, about: subject.label };
 }
 
-export function createAsk({ archive, version, onOpenReport, onOpenBoard, onReport, onActivity, onPhase, onNeedCode, onToggle }) {
+export function createAsk({ archive, version, onOpenReport, onOpenBoard, onReport, onDecided, onActivity, onPhase, onNeedCode, onToggle }) {
   const root = $('ask');
   const messages = $('messages');
   const input = $('input');
@@ -224,6 +224,7 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
         },
         onPhase: (event) => { if (live === mine) onPhase(event); },
         onReport: (report) => { mine.report = report; },
+        onDecided,
         onTask: (event) => {
           if (live !== mine) return;
           tasks.set(event.id, event);

@@ -224,6 +224,7 @@ body[data-panel='page']:not(.crossing) #stage { visibility: hidden; }
 .points li { position: relative; padding-left: 20px; }
 .points li::before { content: ''; position: absolute; left: 0; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 ol.points li { counter-increment: point; }
+.points li small { display: block; margin-top: 2px; color: var(--accent); font-size: var(--t2); font-weight: 500; }
 ol.points li::before { content: counter(point); top: 0; width: auto; height: auto; background: none; color: var(--accent); font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* digit yang bergulir saat nilainya benar-benar berubah */

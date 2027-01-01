@@ -15,6 +15,9 @@ const HANDOFF_HELP: &str = "Gunakan /handoff <id-agen-atau-skill> <tugas>.";
 pub struct Assignment {
     pub target: String,
     pub brief: String,
+    /// Agen yang hasilnya dibutuhkan lebih dulu.
+    #[serde(default)]
+    pub after: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +38,19 @@ pub enum Plan {
     },
 }
 
+/// Benar bila setiap tugas akhirnya dapat dimulai.
+fn sortable(tasks: &[Assignment]) -> bool {
+    let mut done = HashSet::new();
+    while done.len() < tasks.len() {
+        let ready: Vec<_> = tasks.iter().filter(|task| !done.contains(&task.target) && task.after.iter().all(|id| done.contains(id))).map(|task| task.target.clone()).collect();
+        if ready.is_empty() {
+            return false;
+        }
+        done.extend(ready);
+    }
+    true
+}
+
 fn parse_plan(text: &str, agent: &Agent) -> Option<Plan> {
     let output: Output = serde_json::from_str(text).ok()?;
     let question = output.question.trim();
@@ -46,7 +62,7 @@ fn parse_plan(text: &str, agent: &Agent) -> Option<Plan> {
         "delegate" | "handoff" => {
             let handoff = output.action == "handoff";
             let mut seen = HashSet::new();
-            let assignments: Vec<_> = output
+            let mut assignments: Vec<_> = output
                 .tasks
                 .into_iter()
                 .filter(|task| {
@@ -61,6 +77,15 @@ fn parse_plan(text: &str, agent: &Agent) -> Option<Plan> {
                     ..task
                 })
                 .collect();
+            let chosen: Vec<_> = assignments.iter().map(|task| task.target.clone()).collect();
+            for task in &mut assignments {
+                let own = task.target.clone();
+                task.after.retain(|id| *id != own && chosen.contains(id));
+            }
+            // Tugas yang saling menunggu tidak akan pernah mulai, jadi urutannya dilepas dan semuanya berjalan bersamaan.
+            if !sortable(&assignments) {
+                assignments.iter_mut().for_each(|task| task.after.clear());
+            }
             (!assignments.is_empty()).then_some(Plan::Share {
                 handoff,
                 assignments,
@@ -97,6 +122,7 @@ pub async fn plan(
                     assignments: vec![Assignment {
                         target: selected.id.clone(),
                         brief: brief.trim().to_owned(),
+                        after: Vec::new(),
                     }],
                 });
             }
@@ -116,7 +142,8 @@ pub async fn plan(
             "tasks": { "type": "array", "maxItems": MAX_RECIPIENTS,
               "items": { "type": "object", "required": ["target", "brief"],
                 "properties": { "target": { "enum": team.iter().map(|a| &a.id).collect::<Vec<_>>() },
-                    "brief": { "type": "string" } } } }
+                    "brief": { "type": "string" },
+                    "after": { "type": "array", "items": { "enum": team.iter().map(|a| &a.id).collect::<Vec<_>>() } } } } }
         }
     });
     let catalog = team
@@ -144,7 +171,7 @@ pub async fn plan(
         "{}\nMODE PERENCANAAN TUGAS. Pilih satu action.\n\
         reply: agen ini dapat menjawab sendiri. clarify: tulis satu pertanyaan untuk input penting.\n\
         delegate: beri tugas pada satu sampai tiga spesialis dan rangkum hasilnya. handoff: satu spesialis memberi jawaban akhir.\n\
-        {team_preference}\nTulis tujuan dan hasil yang diharapkan pada setiap brief. Hanya rencanakan tindakan yang tersedia.\n{catalog}",
+        {team_preference}\nTulis tujuan dan hasil yang diharapkan pada setiap brief. Isi after hanya bila tugas itu memerlukan hasil agen lain; tugas lainnya berjalan bersamaan. Hanya rencanakan tindakan yang tersedia.\n{catalog}",
         roster::system_prompt(agent),
     );
     let text = luna
@@ -193,5 +220,20 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["grun-mail", "social-media"]
         );
+    }
+
+    #[test]
+    fn tasks_wait_only_for_chosen_agents_and_never_for_each_other() {
+        let after = |tasks: &str| {
+            let text = format!(r#"{{"action":"delegate","tasks":[{tasks}]}}"#);
+            let Some(Plan::Share { assignments, .. }) = parse_plan(&text, roster::find("coordinator").unwrap()) else { panic!("expected delegation") };
+            assignments.into_iter().map(|task| task.after).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            after(r#"{"target":"social-media","brief":"Metrik"},{"target":"grun-mail","brief":"Draf","after":["social-media","meta-ads","grun-mail"]}"#),
+            [vec![], vec!["social-media".to_owned()]],
+            "agen di luar rencana dan dirinya sendiri tidak ditunggu"
+        );
+        assert!(after(r#"{"target":"social-media","brief":"A","after":["grun-mail"]},{"target":"grun-mail","brief":"B","after":["social-media"]}"#).iter().all(Vec::is_empty));
     }
 }

@@ -54,12 +54,14 @@ impl Drive<'_> {
         body: Option<(&str, &[u8])>,
         token: Option<&str>,
     ) -> Result<Response> {
-        Self::send(method, url, body, token, false)
+        let send = || Self::send(method, url, body, token, false);
+        // Hanya pembacaan yang diulang. Unggahan yang terputus bisa saja sudah diterima Google.
+        if method == "GET" && body.is_none() { crate::retry::read(|found: &Response| found.status, send) } else { send() }
     }
 
     /// Unduhan yang dialihkan Google ke host lain. curl tidak meneruskan token ke host itu.
     pub fn download(&self, url: &str) -> Result<Response> {
-        Self::send("GET", url, None, Some(self.token), true)
+        crate::retry::read(|found: &Response| found.status, || Self::send("GET", url, None, Some(self.token), true))
     }
 
     fn send(

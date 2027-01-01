@@ -577,3 +577,12 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **B2B:** ditambah langkah yang belum selesai menurut tenggat, jenis akun, tahap kerja sama travel agent, dan beban per pemilik. Aturannya C4 sampai C6.
 - **Diperiksa pada data nyata:** Operations Uluwatu lolos validasi dan terbit dengan lima bagian. Dua dari tujuh malam in-house kosong karena belum ditarik, dan tampil kosong, bukan nol.
 - **Status:** B2B masih fixture sintetis dan menunggu C. Kotak masuk GRÜN Mail menunggu C3. Tidak ada email yang dikirim dan CRM tidak diubah.
+
+## Koordinator dan A2A · 2 Januari 2027
+
+- **Loop rekomendasi:** manager menyetujui atau menolak rekomendasi lewat Tanya Koordinator. Keputusan mendapat kode, angka saat diusulkan ikut disimpan, dan hasilnya dicatat kemudian. Tidak ada tindakan yang dijalankan.
+- **Bersamaan:** dua topik dalam satu pesan dibaca dua agen pada saat yang sama. Sebelumnya topik kedua tidak dijawab. Tugas yang memerlukan hasil agen lain menunggu hasil itu.
+- **Prioritas:** pertanyaan manager mendahului tugas A2A di antrean Luna, dan tiga tempat antrean selalu tersisa untuk manager.
+- **Jejak:** setiap perubahan status tugas tersimpan di `metadata.trail`. Tugas lama tanpa jejak tetap terbaca.
+- **Percobaan ulang:** pembacaan LinkedIn dan Drive diulang sekali bila jaringannya putus atau servernya menjawab 5xx. Unggahan, login, VHP, dan permintaan berbayar tidak diulang.
+- **Batasan:** kantor memakai satu PIN, jadi keputusan belum menyebut nama orangnya.

@@ -378,6 +378,11 @@ impl Document {
         self.kpis.iter().map(|kpi| json!({"label": kpi.label, "value": shown(&kpi.value, kpi.unit)})).collect()
     }
 
+    /// Angka utama yang tersedia, sebagai kalimat pendek.
+    pub(crate) fn figures(&self, count: usize) -> Vec<String> {
+        self.kpis.iter().filter_map(|kpi| Some(format!("{} {}", kpi.label, shown(&kpi.value, kpi.unit)?))).take(count).collect()
+    }
+
     /// Agen yang menghasilkan laporan ini.
     pub(crate) fn agent(&self) -> &'static str {
         if self.kind == Kind::MorningBoard { "coordinator" } else { self.kind.reader() }

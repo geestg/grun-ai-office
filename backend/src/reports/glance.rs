@@ -46,6 +46,11 @@ impl Document {
         FUNCTIONS.iter().find(|(_, _, kinds)| kinds.contains(&self.kind)).map(|known| known.0)
     }
 
+    /// Nama fungsi bisnisnya, misalnya untuk mengelompokkan keputusan manager.
+    pub(crate) fn function_name(&self) -> &'static str {
+        FUNCTIONS.iter().find(|(_, _, kinds)| kinds.contains(&self.kind)).map_or_else(|| self.kind.label(), |known| known.1)
+    }
+
     fn lead(&self) -> Option<&ChartSpec> {
         self.sections.iter().find_map(|section| section.chart.as_ref())
     }

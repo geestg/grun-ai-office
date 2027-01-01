@@ -4,7 +4,7 @@ use crate::{
     hermes::Room,
     luna::ChatMessage,
     roster::{self, Agent},
-    runtime::{ApiError, ApiResult, Runtime, emit},
+    runtime::{ApiError, ApiResult, Prepared, Runtime, emit},
     store::{Message, Phase, Task},
     supabase_sales::SalesSource,
 };
@@ -563,8 +563,13 @@ fn stored_document(runtime: &Runtime, id: &str) -> anyhow::Result<Option<crate::
 const NO_REPORT: &str = "Laporan tidak ditemukan.";
 
 async fn report(State(state): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    stored(&state, &headers, move |runtime| stored_document(&runtime, &id), |found| match found {
-        Some(document) => Json(document.public()).into_response(),
+    let read = move |runtime: Arc<Runtime>| Ok(stored_document(&runtime, &id)?.map(|document| {
+        let mut public = document.public();
+        public["decisions"] = json!(runtime.decisions.marks(&document));
+        public
+    }));
+    stored(&state, &headers, read, |found| match found {
+        Some(public) => Json(public).into_response(),
         None => error(StatusCode::NOT_FOUND, NO_REPORT),
     })
     .await
@@ -657,7 +662,13 @@ async fn module(
         return response;
     }
     let mut response = match analysis(&state, &id, query, false, peer.ip()).await {
-        Ok(found) => Json(found.public(&id)).into_response(),
+        Ok(found) => {
+            let mut public = found.public(&id);
+            if let Some(document) = found.document() {
+                public["document"]["decisions"] = json!(state.runtime.decisions.marks(document));
+            }
+            Json(public).into_response()
+        }
         Err(response) => response,
     };
     response.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
@@ -864,22 +875,40 @@ async fn chat(
         true => open_document(&state, &body, peer.ip()).await,
         false => None,
     };
-    let mut known = None;
+    let mut known: Option<Prepared> = None;
     let subject = match subject {
         Some(Err(reason)) => {
             // Pertanyaan tentang fungsi yang belum punya data dijawab dengan alasannya, bukan dengan dugaan.
-            known = messages.last().filter(|m| m.role == "user" && crate::reports::asks_here(&m.content)).map(|_| (format!("Data untuk tampilan ini belum tersedia. {reason}"), Vec::new()));
+            known = messages.last().filter(|m| m.role == "user" && crate::reports::asks_here(&m.content)).map(|_| (format!("Data untuk tampilan ini belum tersedia. {reason}"), Vec::new()).into());
             None
         }
         found => found.and_then(Result::ok),
     };
-    if let Some(document) = &subject
+    // Keputusan atas rekomendasi dicatat di belakang PIN kantor, dari laporan yang sedang dibuka atau menurut kodenya.
+    let decision = messages.last().filter(|m| m.role == "user" && agent.id == "coordinator" && body.get("taskId").is_none() && body.get("room").is_none())
+        .and_then(|m| crate::decisions::Ask::parse(&m.content));
+    if let Some(ask) = decision {
+        if let Some(response) = state.office_pin_error(&headers) {
+            return response;
+        }
+        let (ledger, document) = (state.runtime.decisions.clone(), subject.clone());
+        let found = tokio::task::spawn_blocking(move || ledger.answer(&ask, document.as_ref(), Utc::now().fixed_offset())).await;
+        let (text, sources) = match found.map_err(anyhow::Error::from).and_then(|found| found) {
+            Ok(found) => found,
+            Err(cause) => {
+                eprintln!("Keputusan rekomendasi: {cause:#}");
+                return error(StatusCode::INTERNAL_SERVER_ERROR, "Keputusan tidak dapat disimpan atau dibaca. Coba lagi.");
+            }
+        };
+        known = Some(Prepared { text, sources, closed: true });
+    }
+    if let Some(document) = subject.as_ref().filter(|_| known.as_ref().is_none_or(|known| !known.closed))
         && let Some(last) = messages.last_mut().filter(|m| m.role == "user")
     {
         let now = Utc::now().fixed_offset();
         match crate::reports::Request::revision(document, &last.content, now) {
             Some(request) => last.content = request,
-            None if !document.is_briefing() => known = document.answer(&last.content, now).map(|text| (text, document.sources.clone())),
+            None if !document.is_briefing() => known = document.answer(&last.content, now).map(|text| (text, document.sources.clone()).into()),
             None => {}
         }
     }
@@ -986,7 +1015,7 @@ async fn chat(
             });
             found.await.ok().and_then(|found| {
                 found.inspect_err(|error| eprintln!("Briefing: {error:#}")).ok()
-            }).flatten()
+            }).flatten().map(Prepared::from)
         }
         _ => None,
     };
