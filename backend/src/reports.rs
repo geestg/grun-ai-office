@@ -6,7 +6,7 @@ use crate::{
     b2b::{self, Reason},
     briefing::{Briefings, day},
     consent::Source,
-    google_hotels::PriceCheck,
+    google_hotels::{PRICE_NIGHTS, PriceCheck, PriceNights},
     modules, parity, reporting,
     sales_blocks::{self, Blocks},
     sales_production::WITA,
@@ -27,11 +27,13 @@ use std::{
 use uuid::Uuid;
 
 mod chart;
+mod glance;
 mod html;
 mod pdf;
 mod question;
 mod request;
 mod spec;
+pub(crate) use glance::{archive, functions};
 pub(crate) use html::render as html;
 pub(crate) use pdf::render as pdf;
 pub(crate) use question::asks_here;
@@ -587,9 +589,12 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
         }
         Kind::Prices => {
             let check = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, order.range.start));
-            let Some(draft) = check.and_then(|check| check.document(order.property, today)) else {
+            let Some(mut draft) = check.and_then(|check| check.document(order.property, today)) else {
                 return gone(format!("Belum ada harga tampil tersimpan untuk inap {}.", day(order.range.start)));
             };
+            if let Some(nights) = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, order.range.start, PRICE_NIGHTS)) {
+                nights.extend(&mut draft, order.property, today);
+            }
             draft
         }
         Kind::B2b => match sources.pipeline(today) {

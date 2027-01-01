@@ -182,6 +182,12 @@ impl ChartSpec {
         self
     }
 
+    /// Untuk grafik kecil di daftar: ukuran pertama saja, dengan paling banyak `series` seri.
+    pub(super) fn first_measure(&mut self, series: usize) {
+        self.measures.truncate(1);
+        self.measures[0].truncate(series);
+    }
+
     /// Dijalankan sebelum laporan terbit.
     pub(super) fn validate(&self, table: &Table) -> Result<()> {
         let title = &self.title;
@@ -206,7 +212,9 @@ impl ChartSpec {
             let drawn = self.rows(table);
             let values = || drawn.iter().flat_map(|row| series.iter().filter_map(|at| table.rows[*row][*at].as_f64()));
             ensure!(values().next().is_some(), "Grafik {title} tidak punya angka.");
-            ensure!(self.form == Form::Diverging || values().all(|value| value >= 0.0), "Grafik {title} memuat nilai negatif pada sumbu yang mulai dari nol.");
+            // Garis selisih boleh turun di bawah nol, asal nolnya bernama.
+            let signed = self.form == Form::Diverging || (self.form == Form::Line && self.baseline.as_ref().is_some_and(|baseline| baseline.value == 0.0));
+            ensure!(signed || values().all(|value| value >= 0.0), "Grafik {title} memuat nilai negatif pada sumbu yang mulai dari nol.");
             ensure!(self.top.is_none_or(|top| self.form == Form::Line && values().all(|value| value <= top)), "Puncak sumbu {title} tidak memuat semua nilainya.");
             ensure!(self.form != Form::Bullet || drawn.iter().any(|row| table.rows[*row][series[1]].is_number()), "Grafik {title} belum punya target.");
         }
@@ -251,7 +259,9 @@ impl ChartSpec {
                 _ => {}
             }
             let outliers = if self.form == Form::Line && series.len() == 1 && self.top.is_none() && table.rows.iter().all(|row| row[self.label].as_str().is_none_or(|label| month(label).is_none())) { outliers(&series[0].values) } else { Vec::new() };
-            Plot { unit: table.columns[columns[0]].unit, series, order, outliers }
+            // Hanya garis: batang selisih sudah berangkat dari titik acuannya.
+            let signed = self.form == Form::Line && series.iter().flat_map(|series: &Series| series.values.iter().flatten()).any(|value| *value < 0.0);
+            Plot { unit: table.columns[columns[0]].unit, series, order, outliers, signed }
         }).collect()
     }
 
@@ -319,13 +329,18 @@ pub(super) struct Plot {
     pub(super) series: Vec<Series>,
     pub(super) order: Vec<usize>,
     pub(super) outliers: Vec<usize>,
+    /// Garis selisih yang turun di bawah nol.
+    pub(super) signed: bool,
 }
 
 impl Plot {
-    /// Baris dengan nilai terbesar, yang terakhir bila sama besar.
+    /// Baris dengan nilai terbesar, yang terakhir bila sama besar. Pada selisih yang turun di bawah nol, yang disebut titik
+    /// terendahnya.
     pub(super) fn peak(&self, series: usize) -> Option<usize> {
         let values = &self.series[series].values;
-        self.order.iter().copied().filter(|at| values[*at].is_some()).max_by(|a, b| values[*a].partial_cmp(&values[*b]).unwrap())
+        let known = self.order.iter().copied().filter(|at| values[*at].is_some());
+        let order = |a: &usize, b: &usize| values[*a].partial_cmp(&values[*b]).unwrap();
+        if self.signed { known.min_by(order) } else { known.max_by(order) }
     }
 }
 

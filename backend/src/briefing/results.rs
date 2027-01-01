@@ -302,9 +302,9 @@ mod tests {
             "check_in": "2026-12-30", "check_out": "2026-12-31",
             "properties": [
                 {"property": "Uluwatu", "checked_at": null, "official": null, "lowest": null, "offers": 0},
-                {"property": "Canggu", "checked_at": "2026-12-30 13:05:00 WITA", "official": 1400000.0, "lowest": ["Agoda", -6.1], "offers": 2},
+                {"property": "Canggu", "checked_at": "2026-12-30 13:05:00 WITA", "official": 1400000.0, "lowest": ["Agoda", -5.0], "offers": 2},
             ],
-            "platforms": [{"name": "Agoda", "prices": [null, {"amount": 1314624.0, "difference_idr": -85376.0, "difference_pct": -6.1}], "average_pct": -6.1}],
+            "platforms": [{"name": "Agoda", "prices": [null, {"amount": 1330000.0, "difference_idr": -70000.0, "difference_pct": -5.0}], "average_pct": -5.0}],
         });
         let check = PriceCheck::stored(&value).unwrap();
         assert_eq!(serde_json::to_value(&check).unwrap(), value);

@@ -829,12 +829,143 @@ pub fn plan(start: NaiveDate) -> Value {
     json!({"properties": PROPERTIES, "check_in_dates_wita": dates, "searches": dates.len() * PROPERTIES.len()})
 }
 
+/// Selisih harga terendah setiap malam inap, dari cuplikan yang sudah tersimpan. Aturannya sama dengan laporan satu malam:
+/// penjual termurah dibanding Situs Resmi pada pengambilan yang sama. Malam tanpa cuplikan, tanpa penawaran, atau tanpa
+/// harga resmi yang sebanding tetap kosong.
+pub(crate) struct PriceNights {
+    rows: Vec<(NaiveDate, [Option<(String, f64)>; 3])>,
+    /// Tanggal pengambilan paling lama dan paling baru.
+    captured: (NaiveDate, NaiveDate),
+    /// Banyaknya malam yang diperiksa, termasuk yang sesudah malam terakhir yang terbaca.
+    asked: usize,
+}
+
+/// Google Hotels dipindai untuk 30 malam ke depan, dan 90 malam setiap Senin.
+pub(crate) const PRICE_NIGHTS: usize = 30;
+
+impl PriceNights {
+    /// `None` bila kurang dari dua malam punya selisih, karena satu malam bukan pola.
+    pub(crate) fn read(directory: &Path, start: NaiveDate, days: usize) -> Option<Self> {
+        let mut captured = Vec::new();
+        let mut rows: Vec<_> = start.iter_days().take(days).map(|night| {
+            let mut lowest = [None, None, None];
+            for (at, scan) in PriceCheck::read(directory, night).into_iter().flat_map(|check| check.properties).enumerate() {
+                if scan.lowest.is_some() {
+                    captured.extend(scan.checked_at.as_deref().and_then(|at| at.get(..10)?.parse::<NaiveDate>().ok()));
+                }
+                lowest[at] = scan.lowest;
+            }
+            (night, lowest)
+        }).collect();
+        let known = |(_, lowest): &(NaiveDate, [Option<(String, f64)>; 3])| lowest.iter().any(Option::is_some);
+        rows.truncate(rows.iter().rposition(known)? + 1);
+        let captured = (*captured.iter().min()?, *captured.iter().max()?);
+        (rows.iter().filter(|row| known(row)).count() > 1).then_some(Self { rows, captured, asked: days })
+    }
+
+    /// Menambahkan pola per malam ke laporan harga tampil, untuk satu properti atau ketiganya.
+    pub(crate) fn extend(&self, out: &mut crate::reports::Document, only: Option<crate::sales_scope::Property>, today: NaiveDate) {
+        use crate::{briefing::day, reports::{ChartSpec, Missing, Section, Table, Unit, shown, span}};
+
+        let places: Vec<_> = PROPERTIES.iter().enumerate().filter(|(at, name)| {
+            only.is_none_or(|property| property.label().ends_with(*name)) && self.rows.iter().filter(|(_, lowest)| lowest[*at].is_some()).count() > 1
+        }).collect();
+        if places.is_empty() {
+            return;
+        }
+        let mut columns = vec![("Tanggal inap", Unit::Text)];
+        columns.extend(places.iter().map(|(_, name)| (**name, Unit::Change)));
+        if places.len() == 1 {
+            columns.push(("Penjual termurah", Unit::Text));
+        }
+        let table = Table::new(&columns, self.rows.iter().map(|(night, lowest)| {
+            let mut row = vec![json!(night.to_string())];
+            row.extend(places.iter().map(|(at, _)| json!(lowest[*at].as_ref().map(|found| found.1))));
+            if let [(at, _)] = places[..] {
+                row.push(json!(lowest[at].as_ref().map_or("—", |found| found.0.as_str())));
+            }
+            row
+        }).collect());
+        let mut notes = Vec::new();
+        for (at, name) in &places {
+            let known: Vec<_> = self.rows.iter().filter_map(|(night, lowest)| Some((*night, lowest[*at].as_ref()?))).collect();
+            let below = known.iter().filter(|(_, found)| found.1 < -2.0).count();
+            notes.push(format!("{name}: {below} dari {} malam.", known.len()));
+            let Some((night, (seller, gap))) = known.iter().min_by(|a, b| a.1.1.total_cmp(&b.1.1)).filter(|(_, found)| found.1 < -2.0) else { continue };
+            let gap = shown(&json!(gap), Unit::Change).unwrap_or_default();
+            out.findings.push(format!("{name}: {below} dari {} malam punya penawaran lebih dari 2% di bawah Situs Resmi. Terjauh {}, {gap} di {seller}.", known.len(), day(*night)));
+        }
+        let covered: Vec<_> = PROPERTIES.iter().enumerate().filter(|(_, name)| only.is_none_or(|property| property.label().ends_with(**name)))
+            .map(|(at, name)| (name, self.rows.iter().filter(|(_, lowest)| lowest[at].is_some()).count())).collect();
+        if covered.iter().any(|(_, nights)| *nights < self.asked) {
+            let nights = covered.iter().map(|(name, nights)| format!("{name} {nights}")).collect::<Vec<_>>().join(", ");
+            out.missing.push(Missing { title: "Harga per malam inap".into(), reason: format!("Dari {} malam yang diperiksa, yang punya harga sebanding: {nights}.", self.asked) });
+        }
+        let (oldest, newest) = self.captured;
+        out.sections.push(Section::new("Selisih harga per malam inap", table)
+            .chart(ChartSpec::line("Selisih harga terendah per malam inap", "Malam mana yang tampil lebih murah di penjual lain daripada di situs resmi?", &(1..=places.len()).collect::<Vec<_>>()).against("Situs Resmi", 0.0))
+            .note(format!("Penjual termurah dibanding Situs Resmi pada pengambilan yang sama, diambil {}. Lebih dari 2% di bawah Situs Resmi: {} Syarat pembatalan dan tipe kamarnya belum dicocokkan.", span(oldest, newest), notes.join(" "))));
+        let age = (today - oldest).num_days();
+        if age > 0 {
+            out.missing.push(Missing { title: "Kesegaran harga per malam".into(), reason: format!("Harga tertua di antara malam ini diambil {age} hari lalu.") });
+        }
+        out.settle();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn fixture() -> Snapshot {
         serde_json::from_str(include_str!("../fixtures/google-hotels-snapshot.json")).unwrap()
+    }
+
+    /// Cuplikan buatan: harga resmi 1.000.000 dan selisih persen setiap penjual. Daftar kosong berarti tanpa penawaran.
+    fn capture(folder: &Path, property: &str, night: &str, fetched: &str, sellers: &[(&str, f64)]) {
+        let offer = |name: &str, amount: f64| json!({"source": name, "total_rate": {"extracted_after_taxes_fees": amount}});
+        let night: NaiveDate = night.parse().unwrap();
+        let mut official = offer(OFFICIAL, 1_000_000.0);
+        official["official"] = json!(true);
+        let snapshot = json!({"property": property, "check_in": night, "fetched_at": format!("{fetched}T06:00:00Z"), "response": {
+            "name": format!("Grün {property}"), "search_metadata": {"id": "uji", "status": "Success", "processed_at": format!("{fetched}T06:00:00Z")},
+            "search_parameters": {"engine": "google_hotels", "gl": "id", "currency": "IDR", "check_in_date": night, "check_out_date": night + Days::new(1), "adults": 2, "children": 0},
+            "featured_prices": if sellers.is_empty() { json!([]) } else { json!([official]) },
+            "prices": sellers.iter().map(|(name, gap)| offer(name, 1_000_000.0 * (1.0 + gap / 100.0))).collect::<Vec<_>>(),
+        }});
+        fs::write(folder.join(format!("{property}-{night}.json")), snapshot.to_string()).unwrap();
+    }
+
+    #[test]
+    fn price_nights_keep_gaps_empty_and_name_the_furthest_night() {
+        use crate::sales_scope::Property;
+        let folder = tempfile::tempdir().unwrap();
+        let today: NaiveDate = "2026-12-31".parse().unwrap();
+        capture(folder.path(), "Canggu", "2026-12-31", "2026-12-31", &[("Agoda", -1.0), ("Traveloka", 6.0)]);
+        assert!(PriceNights::read(folder.path(), today, 30).is_none(), "satu malam bukan pola");
+        capture(folder.path(), "Canggu", "2027-01-01", "2026-12-31", &[("Agoda", -5.0), ("Traveloka", -12.0)]);
+        capture(folder.path(), "Canggu", "2027-01-02", "2026-12-31", &[]);
+        capture(folder.path(), "Canggu", "2027-01-04", "2026-12-29", &[("Agoda", 4.0)]);
+        capture(folder.path(), "Uluwatu", "2026-12-31", "2026-12-31", &[("Agoda", 0.0)]);
+        let nights = PriceNights::read(folder.path(), today, 30).unwrap();
+        let report = |only| {
+            let mut out = PriceCheck::read(folder.path(), today).unwrap().document(only, today).unwrap();
+            nights.extend(&mut out, only, today);
+            out.validate().unwrap();
+            serde_json::to_value(&out).unwrap()
+        };
+        let one = report(Some(Property::Canggu));
+        let section = one["sections"].as_array().unwrap().last().unwrap();
+        // Malam tanpa penawaran (2 Januari) dan tanpa cuplikan (3 Januari) tetap kosong, dan berhenti di malam terakhir yang terbaca.
+        assert_eq!(section["table"]["rows"], json!([["2026-12-31", -1.0, "Agoda"], ["2027-01-01", -12.0, "Traveloka"], ["2027-01-02", null, "—"], ["2027-01-03", null, "—"], ["2027-01-04", 4.0, "Agoda"]]));
+        assert!(one["findings"].as_array().unwrap().iter().any(|text| text.as_str().unwrap().starts_with("Canggu: 1 dari 3 malam punya penawaran lebih dari 2% di bawah Situs Resmi. Terjauh 1 Januari 2027, −12% di Traveloka")), "{}", one["findings"]);
+        assert_eq!(one["status"], "parsial");
+        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Harga per malam inap" && gap["reason"] == "Dari 30 malam yang diperiksa, yang punya harga sebanding: Canggu 3."), "{}", one["missing"]);
+        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Kesegaran harga per malam" && gap["reason"].as_str().unwrap().contains("2 hari lalu")));
+        // Uluwatu hanya punya satu malam, jadi tidak digambar sebagai garis bersama Canggu.
+        let all = report(None);
+        assert_eq!(all["sections"].as_array().unwrap().last().unwrap()["table"]["columns"].as_array().unwrap().len(), 3);
+        assert_eq!(report(Some(Property::Uluwatu))["sections"].as_array().unwrap().len(), 1);
     }
 
     #[test]

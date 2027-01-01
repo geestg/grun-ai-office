@@ -5,7 +5,7 @@
 use crate::{
     briefing::day,
     consent::Source,
-    google_hotels::PriceCheck,
+    google_hotels::{PriceCheck, PriceNights},
     on_the_books::Forecast,
     reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
     sales_scope::{DateRange, MONTHS, Property},
@@ -303,7 +303,7 @@ pub(super) fn forecast(record: &Forecast, property: Property, today: NaiveDate, 
 }
 
 /// Yang dapat dijawab sumber produksi hari ini: kamar per malam dan harga tampil.
-pub(super) fn current(record: Option<&Forecast>, prices: Option<&PriceCheck>, property: Property, today: NaiveDate, days: usize) -> Result<Document, String> {
+pub(super) fn current(record: Option<&Forecast>, prices: Option<&PriceCheck>, nights: Option<&PriceNights>, property: Property, today: NaiveDate, days: usize) -> Result<Document, String> {
     let rooms = record.and_then(|record| forecast(record, property, today, days));
     let priced = prices.and_then(|check| check.document(Some(property), today));
     if rooms.is_none() && priced.is_none() {
@@ -339,6 +339,9 @@ pub(super) fn current(record: Option<&Forecast>, prices: Option<&PriceCheck>, pr
             out.sources.push(Source::GoogleHotels);
         }
         None => out.missing.push(Missing { title: "Harga tampil".into(), reason: "Belum ada harga Google Hotels tersimpan untuk malam ini.".into() }),
+    }
+    if let Some(nights) = nights.filter(|_| out.sources.contains(&Source::GoogleHotels)) {
+        nights.extend(&mut out, Some(property), today);
     }
     if out.recommendations.is_empty() {
         out.recommendations.push("Catat ulang Daily Forecast VHP sebelum mengubah harga.".into());
@@ -387,11 +390,11 @@ mod tests {
         let night = |date: &str, occupied: i64| json!({"stay_date": date, "active": 50, "occupied": occupied, "out_of_order": 6, "available": 50 - occupied, "available_after_out_of_order": 44 - occupied});
         let record: Forecast = serde_json::from_value(json!({"property": "GRÜN Uluwatu", "read_on": "2026-12-30", "filters": {"simulate_guaranteed_as_in_house": true, "exclude_in_house": false, "show_occupied_include_tentative": false, "show_available_less_out_of_order": true},
             "nights": [night("2026-12-30", 41), night("2026-12-31", 40), night("2027-01-02", 20)]})).unwrap();
-        let found = current(Some(&record), None, Property::Uluwatu, today(), 30).unwrap();
+        let found = current(Some(&record), None, None, Property::Uluwatu, today(), 30).unwrap();
         found.validate().unwrap();
         let public = found.public();
         assert_eq!(public["sections"][0]["chart"]["measures"][0]["series"][0]["values"], json!([40.0, null, 20.0]), "malam tanpa catatan tetap kosong");
         assert!(!public["sections"].to_string().contains('%'));
-        assert!(current(Some(&record), None, Property::Canggu, today(), 30).is_err(), "catatan Uluwatu tidak dipakai untuk Canggu");
+        assert!(current(Some(&record), None, None, Property::Canggu, today(), 30).is_err(), "catatan Uluwatu tidak dipakai untuk Canggu");
     }
 }
