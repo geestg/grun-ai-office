@@ -16,6 +16,8 @@ pub enum Source {
     SalesCrm,
     Operations,
     Ads,
+    Website,
+    Whatsapp,
 }
 
 impl Source {
@@ -28,6 +30,8 @@ impl Source {
             Self::SalesCrm => "Sales CRM",
             Self::Operations => "Operations",
             Self::Ads => "iklan berbayar",
+            Self::Website => "Google Analytics",
+            Self::Whatsapp => "percakapan WhatsApp",
         }
     }
 }
@@ -80,6 +84,9 @@ impl Consent {
                     "Data Operations belum dapat dikirim ke Luna. Izin dan penyaring kolomnya menunggu Issue #10."
                 ),
                 "ads" => Source::Ads,
+                "website" | "whatsapp" => bail!(
+                    "Data website dan WhatsApp belum dapat dikirim ke Luna. Pemilik datanya belum menyetujui pembacaannya."
+                ),
                 _ => bail!("GRUN_LUNA_APPROVED_SOURCES memuat sumber yang tidak dikenal."),
             };
             add(&mut approved, &[source]);

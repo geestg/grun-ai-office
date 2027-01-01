@@ -127,6 +127,12 @@ Pemberi keputusan: Marketing.
 | G5 | Belanja Meta Ads | Kontrak meminta rupiah per tanggal akun | Mata uang, pajak, dan zona waktu akun | Ikuti angka Ads Manager |
 | G6 | Sinyal media sosial di briefing | Perubahan mingguan sedikitnya 20% | Apakah batas ini tepat? | Setuju untuk awal |
 | G7 | CTR dan biaya per klik | CTR = seluruh klik ÷ seluruh tayangan. Biaya per klik = seluruh belanja ÷ seluruh klik, pada platform dan periode yang sama. Bukan rata-rata harian. Biaya per booking tidak dihitung, karena klik dan booking belum punya kunci penghubung | Setuju? | Setuju |
+| G8 | Konversi, biaya per konversi, dan ROAS | Menurut catatan platform itu sendiri. ROAS = nilai konversi ÷ belanja, dari total periode. Selalu disebut “menurut Google Ads” atau “menurut Meta Ads”, tidak dijumlahkan antarplatform, dan tidak dicocokkan dengan booking VHP | Aksi mana yang dihitung, jendela atribusinya, dan berapa target ROAS per platform? | Hanya Purchase, dengan jendela atribusi yang sama setiap bulan |
+| G9 | Batas data sebelum memberi saran | Sedikitnya 20 konversi pada periode ini dan periode sebelumnya, dan ROAS turun lebih dari 10% | Apakah batasnya tepat untuk kedua akun? | Setuju, mengikuti Brief AI Office |
+| G10 | Reach, CPM, dan biaya per chat | Reach per hari, tidak dijumlahkan. CPM = belanja ÷ tayangan × 1.000. Biaya per chat = belanja ÷ percakapan dimulai | Setuju? | Setuju |
+| G11 | Hook rate dan hold rate | Tayangan tiga detik ÷ tayangan iklan video, lalu ThruPlay ÷ tayangan tiga detik. Hanya Meta | Setuju? | Setuju, mengikuti Brief AI Office |
+| G12 | Funnel website | Sesi website, sesi yang membuka booking engine, sesi yang mulai memesan, lalu sesi dengan transaksi. Booking conversion = tahap terakhir ÷ tahap pertama. Semuanya dari Google Analytics | Event mana yang menandai setiap tahap? | Tetapkan bersama pengelola website |
+| G13 | Funnel WhatsApp | Chat tamu, tanya kamar, lalu terkonfirmasi, menurut W1–W4. Terpisah dari funnel website, karena satuannya percakapan | Setuju? | Setuju |
 
 ## Guest Happiness
 

@@ -15,6 +15,7 @@ use grun_ai_office::ads;
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 
+mod audience;
 mod guests;
 mod happiness;
 mod operations;
@@ -230,18 +231,28 @@ fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
 }
 
 fn paid_media(query: &Query, today: NaiveDate) -> Result<Module> {
-    let platform = choose(query, "platform", "Platform", &[("google-ads", "Google Ads"), ("meta-ads", "Meta Ads")], "google-ads");
-    let reason = reports::unavailable(&platform.value).unwrap_or_default();
-    let missing = Err(format!("{reason} Iklan berbayar dihitung terpisah dari performa organik di Social Media."));
+    let platform = choose(query, "platform", "Sumber", &[("google-ads", "Google Ads"), ("meta-ads", "Meta Ads"), ("website", "Website dan funnel"), ("whatsapp", "WhatsApp enquiries")], "google-ads");
+    let missing = Err(match platform.value.as_str() {
+        "website" => audience::WEB_UNAVAILABLE.into(),
+        "whatsapp" => audience::WHATSAPP_UNAVAILABLE.into(),
+        ads => format!("{} Iklan berbayar dihitung terpisah dari performa organik di Social Media.", reports::unavailable(ads).unwrap_or_default()),
+    });
     if !synthetic() {
         return Ok(Module { result: missing, filters: vec![platform], version: None });
     }
     let period = choose(query, "periode", "Periode", &[("7", "7 hari"), ("30", "30 hari")], "7");
     let end = today - Days::new(1);
     let range = DateRange { start: end - Days::new(period.value.parse::<u64>()? - 1), end };
-    let of = if platform.value == "meta-ads" { ads::Platform::Meta } else { ads::Platform::Google };
-    let result = paid::Feed::fixture(of, end)?.map_or(missing, |feed| Ok(feed.document(range)));
-    Ok(Module { filters: vec![platform, period], result, version: None })
+    let of = match platform.value.as_str() {
+        "website" => return Ok(Module { result: Ok(audience::Web::fixture(end)?.document(range)), filters: vec![platform, period], version: None }),
+        "whatsapp" => return Ok(Module { result: Ok(audience::WhatsApp::fixture(end)?.document(range)), filters: vec![platform, period], version: None }),
+        "meta-ads" => ads::Platform::Meta,
+        _ => ads::Platform::Google,
+    };
+    // Belanja dan klik dipisah dari hasil, karena hasilnya mengikuti aturan atribusi platform itu.
+    let kind = choose(query, "laporan", "Laporan", &[("belanja", "Belanja dan klik"), ("hasil", "Hasil menurut platform")], "belanja");
+    let result = paid::Feed::fixture(of, end)?.map_or(missing, |feed| Ok(if kind.value == "hasil" { feed.results(range) } else { feed.document(range) }));
+    Ok(Module { filters: vec![platform, kind, period], result, version: None })
 }
 
 /// Repeat Guest dan Guest Happiness. Keduanya hanya agregat, dan izinnya terpisah.

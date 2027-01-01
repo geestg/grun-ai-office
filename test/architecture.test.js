@@ -159,6 +159,10 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['repeat-guest?laporan=guest-happiness', ['line', 'ranking', 'grouped']],
     ['social-media?platform=linkedin&metrik=interaksi&periode=30', ['line']],
     ['social-media?platform=semua&metrik=engagement-rate&periode=30', ['line', 'diverging']],
+    ['paid-media?platform=google-ads&laporan=hasil&periode=30', ['line', 'ranking']],
+    ['paid-media?platform=meta-ads&laporan=hasil&periode=30', ['line', 'ranking', 'grouped']],
+    ['paid-media?platform=website&periode=7', ['line', 'ranking', 'diverging']],
+    ['paid-media?platform=whatsapp&periode=7', ['line', 'ranking', 'diverging']],
     ['operations', ['grouped', 'bullet']],
     ['b2b-mail', []],
   ]) {
@@ -177,14 +181,25 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     const pdf = await app.get(`/api/office/modules/${id}/laporan.pdf?${query}`);
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
   }
-  // Paid Media terpisah dari organik dan menyebut alasannya. Google Ads hanya berisi data contoh yang berlabel.
-  const paid = await module('paid-media?platform=meta-ads');
-  assert.deepEqual([paid.document, paid.filters[0].value], [null, 'meta-ads']);
-  assert.match(paid.reason, /terpisah dari performa organik/);
-  const google = await module('paid-media?platform=google-ads&periode=30');
-  assert.deepEqual([google.document.synthetic, google.document.status, google.document.kpis.map(({ label }) => label)], [true, 'parsial', ['Belanja iklan', 'Klik', 'CTR', 'Biaya per klik']]);
-  assert.deepEqual(google.document.sections.map(({ chart }) => chart?.form), ['line', 'diverging', 'line']);
-  assert.doesNotMatch(JSON.stringify(google.document.sections), /onversi|booking/i, 'klik tidak diatribusikan ke booking');
+  // Belanja dan klik terpisah dari hasil, dan kedua platform memakai aturan yang sama. Semuanya data contoh yang berlabel.
+  for (const platform of ['google-ads', 'meta-ads']) {
+    const ads = await module(`paid-media?platform=${platform}&periode=30`);
+    assert.deepEqual([ads.filters[0].value, ads.document.synthetic, ads.document.status, ads.document.kpis.map(({ label }) => label)], [platform, true, 'parsial', ['Belanja iklan', 'Klik', 'CTR', 'Biaya per klik']]);
+    assert.deepEqual(ads.document.sections.map(({ chart }) => chart?.form), ['line', 'diverging', 'line']);
+    assert.doesNotMatch(JSON.stringify(ads.document.sections), /onversi|booking/i, 'klik tidak diatribusikan ke booking');
+    // Hasilnya selalu menyebut platform yang mencatatnya, dan tidak memuat angka VHP.
+    const { document } = await module(`paid-media?platform=${platform}&laporan=hasil&periode=30`);
+    const name = platform === 'meta-ads' ? 'Meta Ads' : 'Google Ads';
+    assert.ok(document.kpis.every(({ label }) => label.endsWith(`menurut ${name}`)), JSON.stringify(document.kpis));
+    assert.ok(document.gaps.some(({ reason }) => /tidak dijumlahkan dengan platform lain/.test(reason)));
+    assert.doesNotMatch(JSON.stringify(document.sections), /VHP/);
+  }
+  // Setiap funnel memakai satu kelompok hitungan: tidak ada tahap yang lebih besar daripada tahap sebelumnya.
+  for (const [platform, title] of [['website', 'Funnel website'], ['whatsapp', 'Tahap percakapan']]) {
+    const { document } = await module(`paid-media?platform=${platform}&periode=30`);
+    const { values } = document.sections.find((section) => section.title === title).chart.measures[0].series[0];
+    assert.ok(values.length > 2 && values.every((value, at) => !at || value <= values[at - 1]), `${platform}: ${values}`);
+  }
   // Tanpa data pribadi di jawaban Repeat Guest.
   for (const path of ['repeat-guest', 'repeat-guest?laporan=guest-happiness']) assert.doesNotMatch(JSON.stringify(await module(path)), /@|"(?:email|phone|guest_name|reservation_number)/i, path);
   assert.equal((await app.get('/api/office/modules/tidak-ada')).status, 404);
@@ -265,10 +280,6 @@ test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filter
     assert.match(answer.text, told, text);
     assert.equal(answer.text.split('\n').filter((line) => line.startsWith('| ')).length, 3, `${text} dijawab satu baris: ${answer.text}`);
   }
-  // Fungsi tanpa data menjawab alasannya, bukan dugaan.
-  const { answer: paid } = await asked('paid-media', 'platform=meta-ads', 'Kenapa datanya kosong?');
-  assert.match(paid.text, /belum tersedia/);
-  assert.doesNotMatch(paid.text, /Rp\d/);
   // Laporan historis menyebut ID versinya.
   await app.get('/api/office/briefing');
   const id = `${wita()}.1`;
@@ -291,6 +302,16 @@ test('Mode nyata tanpa sumber menyebut alasannya dan tidak pernah memakai data c
     assert.ok(found.reason.length > 20, `${id}: ${found.reason}`);
     assert.doesNotMatch(text, /sintetis|data contoh/i, id);
   }));
+  // Setiap sumber Paid Media menyebut alasannya sendiri, terpisah dari performa organik.
+  for (const [platform, told] of [['google-ads', /terpisah dari performa organik/], ['meta-ads', /terpisah dari performa organik/], ['website', /Google Analytics/], ['whatsapp', /pemilik data WhatsApp/]]) {
+    const paid = await (await app.get(`/api/office/modules/paid-media?platform=${platform}`)).json();
+    assert.deepEqual([paid.document, paid.filters[0].value], [null, platform]);
+    assert.match(paid.reason, told);
+    // Fungsi tanpa data menjawab alasannya, bukan dugaan.
+    const why = await app.ask('Kenapa datanya kosong?', { context: { module: 'paid-media', query: `platform=${platform}` } });
+    assert.match(why.text, /belum tersedia/);
+    assert.doesNotMatch(why.text, /Rp\d/);
+  }
   const answer = await app.ask('Buat laporan LinkedIn');
   assert.match(answer.text, /belum dapat dibuat.*belum terhubung/s);
   assert.equal(answer.report, undefined);

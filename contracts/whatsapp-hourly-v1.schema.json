@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "whatsapp_hourly_v1",
+  "description": "Percakapan WhatsApp per jam menurut pesan pertama. Hanya jumlah: tanpa nomor telepon, nama, atau isi pesan. Jam tanpa percakapan boleh tidak dikirim.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "business_date",
+      "hour",
+      "guest_chats",
+      "room_enquiries",
+      "confirmed_enquiries"
+    ],
+    "properties": {
+      "business_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Tanggal WITA"
+      },
+      "hour": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 23
+      },
+      "guest_chats": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "room_enquiries": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Paling banyak sebesar guest_chats"
+      },
+      "confirmed_enquiries": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Terkonfirmasi di chat. Bukan booking VHP"
+      }
+    }
+  }
+}

@@ -20,7 +20,7 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil, selisih harga per malam inap | Standard pace, revenue, forecast, target |
 | C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
-| E. Paid Media dan funnel | Belum ada | Akun iklan, Google Analytics, WhatsApp |
+| E. Paid Media dan funnel | Belum ada | Google Ads, Meta Ads, funnel website, WhatsApp |
 | F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
 | G. Koordinator dan A2A | Delegasi, riwayat, tanya jawab, dan revisi laporan | Persetujuan Luna per sumber |
 | H. Kesiapan produksi | Jadwal, pemeriksaan, cadangan, dan pemulihan di Asus | Windows dimulai ulang, login perusahaan, dan server |
@@ -97,14 +97,14 @@ Pencocokan identitas terjadi di dalam database. Aplikasi menolak respons yang me
 
 ## E. Paid Media dan marketing funnel
 
-Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena itu aplikasi tidak menghitung konversi atau atribusi antartahap.
+Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena itu setiap funnel hanya memakai satu sumber, dan konversi selalu disebut menurut platform yang mencatatnya. Aplikasi tidak menghitung atribusi antarsumber.
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4, G7 | Garis, selisih | Uji: belanja, klik, CTR, biaya per klik | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
-| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5, G7 | Sama dengan Google Ads | Belum tampil. Kontrak dan pengolahannya sama dengan Google Ads | Menunggu D | Belum | Akun dan izin `ads_read` |
-| Google Analytics · Sales Production (4) | Belum ditetapkan | `ai_office_web_daily_v1` | G1–G3 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
-| WhatsApp enquiries · Sales Production (4) | Belum ditetapkan | `ai_office_whatsapp_hourly_v1` | W1–W4 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
+| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4, G7–G9 | Garis, selisih | Uji: belanja, klik, CTR, biaya per klik, konversi, biaya per konversi, ROAS, dan CPM menurut Google Ads | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
+| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5, G7–G11 | Sama dengan Google Ads | Uji: sama dengan Google Ads, ditambah reach, biaya per chat, hook rate, dan hold rate | Menunggu D | Belum | Akun dan izin `ads_read` |
+| Website dan funnel · Sales Production (4) | Reporting Desk | `ai_office_web_daily_v1`, lalu [kontrak funnel](web-funnel-v1.schema.json) | G1–G3, G12 | Garis, batang per tahap, selisih | Uji | Menunggu A1, A2. Tahap booking engine dan checkout belum dimuat ke database | Belum | Persetujuan sumber dan nama event |
+| WhatsApp enquiries · Sales Production (4) | Reporting Desk | `ai_office_whatsapp_hourly_v1`, [kontrak](whatsapp-hourly-v1.schema.json) | W1–W4, G13 | Garis, batang per tahap dan per jam, selisih | Uji. Tanggal tanpa penandaan tidak dipakai sebagai pembanding | Menunggu A1, A2 | Belum | Persetujuan sumber |
 | Funnel · Sales Production (4) | Revenue & Yield | Keempat sumber di atas dan VHP | Rasio hanya pada periode dan properti yang sama | Tabel tahap | Nyata untuk booking dan room nights. Tahap lain kosong dengan alasannya | Menunggu A1, D | Belum | Kunci penghubung sebelum atribusi |
 
 ## F. Operations dan B2B

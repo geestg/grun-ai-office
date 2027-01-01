@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 7 | 4 | 35 | 18 | 0 | 64 |
+| Baris | 5 | 1 | 40 | 18 | 0 | 64 |
 
 ## Grün · Sales Production (4)
 
@@ -37,11 +37,11 @@ Juga versi (3) dan versi awal, yang isinya sudah tercakup di versi ini.
 | MoM dan YoY | Periode yang sama bulan lalu dan tahun lalu | Supabase RO | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/supabase-sales.test.js` | 3 | A1, A2. YoY tujuh hari belum pernah tampil dengan data nyata |
 | Periode sebelumnya | Selisih terhadap periode dengan panjang yang sama | VHP Direct API | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/workspace.test.js` | 4 | G3 |
 | Price check | Selisih harga tampil OTA terhadap situs resmi | Google Hotels | Paritas Tarif | `backend/src/google_hotels.rs` | `src/modules.js` | `backend/src/google_hotels.rs` | 3 · nyata | P3. Indikator, bukan bukti paritas. Belum dibandingkan ulang dengan halamannya |
-| Google Ads | Belanja, tayangan, klik, CTR, biaya per klik | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | A1 dan A2, atau S2 |
-| Meta Ads | Sama, ditambah reach dan chat | Meta Ads | Meta Ads | `backend/src/ads.rs` | Alasan tampil | `backend/src/ads.rs` | 2 | D |
-| Google Analytics | Sesi dan sumber kunjungan | Google Analytics | Belum ditetapkan | Belum | Alasan tampil | Belum | 1 | A1, A2, G1–G3 |
-| WhatsApp enquiries | Percakapan masuk per jam | WhatsApp | Belum ditetapkan | Belum | Alasan tampil | Belum | 1 | A1, A2, W1–W4 |
-| Full funnel | Tahap dari iklan sampai booking | Keempat sumber di atas dan VHP | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `backend/src/sales_blocks/charts.rs` | 2 | A1, D. Belum ada kunci penghubung |
+| Google Ads | Belanja, tayangan, klik, CTR, biaya per klik, konversi, ROAS, CPM | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | A1 dan A2, atau S2 |
+| Meta Ads | Sama, ditambah reach dan chat | Meta Ads | Meta Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | D |
+| Google Analytics | Sesi, sesi berbayar, booking conversion | Google Analytics | Reporting Desk | `backend/src/modules/audience.rs` | `src/modules.js` | `backend/src/modules/audience.rs` | 3 | A1, A2, G1–G3, G12 |
+| WhatsApp enquiries | Percakapan masuk per hari dan per jam | WhatsApp | Reporting Desk | `backend/src/modules/audience.rs` | `src/modules.js` | `backend/src/modules/audience.rs` | 3 | A1, A2, W1–W4 |
+| Full funnel | Tahap dari iklan sampai booking | Keempat sumber di atas dan VHP | Revenue & Yield | `backend/src/modules/audience.rs` | `src/modules.js` | `backend/src/modules/audience.rs` | 3 | A1, D. Funnel website dan WhatsApp masing-masing satu sumber. Sambungan ke booking VHP menunggu kunci penghubung |
 
 ## Pick Up GRÜN Uluwatu 30 Desember 2026 (15)
 
@@ -90,8 +90,8 @@ Enam agen dan cara kerjanya.
 | Paritas harga | Selisih terhadap situs resmi, undercut | Google Hotels | Paritas Tarif | `backend/src/google_hotels.rs` | `src/modules.js` | `backend/src/google_hotels.rs` | 3 · nyata | P3, P4 |
 | Performa konten | Tayangan, reach, interaksi, engagement rate, konten teratas | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 · nyata | S1 untuk selain LinkedIn |
 | Skor dan grade konten | Skor tiap format terhadap median 90 hari | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 | M5. Konten nyata masih terlalu sedikit untuk dinilai |
-| Iklan Meta | Hook rate, hold rate, CTR, biaya per chat, ROAS | Meta Ads | Meta Ads | `backend/src/ads.rs` | Alasan tampil | `backend/src/ads.rs` | 2 | D |
-| Iklan Google | ROAS, search term, tema headline | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | S2. Konversi belum dihitung |
+| Iklan Meta | Hook rate, hold rate, CTR, biaya per chat, ROAS | Meta Ads | Meta Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | D |
+| Iklan Google | ROAS, search term, tema headline | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | S2. Search term dan tema headline belum dibuat |
 | Yielding | Occupancy, ADR, RevPAR, pace, pickup, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
 | Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan tersimpan | Koordinator | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Koordinator |
 | Log setiap run agen | Agen, status, waktu, hasil | Tugas tersimpan | Koordinator | `backend/src/store.rs`, `backend/src/runtime.rs` | `src/activity.js` | `test/office.test.js` | 4 | Tidak ada |

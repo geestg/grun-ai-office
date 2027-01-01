@@ -561,3 +561,12 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Status:** fixture sintetis. Angka nyata menunggu R1 dan Issue #10.
 - **Gerbang Luna:** analisis tanpa sumber yang tercatat kini ditahan, dan Guest Happiness tercatat sebagai data Operations. Datanya tetap tertutup untuk Luna sampai Issue #10 dijawab.
 - **Tes:** Rust 206, Node 114, build produksi, dan 19 langkah E2E lulus. “Gerak” dijalankan sendirian.
+
+## Paid Media dan funnel · 2 Januari 2027
+
+- **Iklan:** Google Ads dan Meta Ads kini punya dua laporan. “Belanja dan klik” tetap tanpa konversi. “Hasil menurut platform” memuat konversi, biaya per konversi, ROAS, dan CPM, ditambah reach, biaya per chat, hook rate, dan hold rate untuk Meta. Nilainya selalu disebut menurut platform yang mencatatnya.
+- **Funnel:** website dihitung dari sesi, WhatsApp dari percakapan. Keduanya tidak disambung ke booking VHP, dan data yang tahapnya lebih besar daripada tahap sebelumnya ditolak.
+- **W4:** 28 November sampai 5 Desember 2026 tidak dipakai sebagai pembanding WhatsApp, karena penandaan percakapan mati.
+- **Kesalahan yang diperbaiki:** baris iklan tanpa kolom wajib dulu dibaca sebagai kosong. Sekarang ditolak.
+- **Perubahan tes:** Meta Ads kini punya data contoh, jadi pemeriksaan “alasan Meta Ads tampil” dipindah ke tes mode nyata dan berlaku untuk keempat sumber.
+- **Status:** fixture sintetis. Angka nyata menunggu A1, A2, S2, dan D. Data website dan WhatsApp punya izin Luna sendiri dan masih ditolak.
