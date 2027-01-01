@@ -25,7 +25,7 @@ const OTAS: [&str; 4] = ["Booking.com", "Traveloka", "Trip.com", "Expedia"];
 /// Korelasi diskon dan posisi perlu sedikitnya delapan pasangan per OTA.
 const PAIRS: usize = 8;
 
-fn median(mut values: Vec<f64>) -> Option<f64> {
+pub(super) fn median(mut values: Vec<f64>) -> Option<f64> {
     values.sort_by(f64::total_cmp);
     let middle = values.len() / 2;
     match values.len() {

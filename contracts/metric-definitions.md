@@ -147,6 +147,13 @@ Pemberi keputusan: Marketing.
 | G11 | Hook rate dan hold rate | Tayangan tiga detik ÷ tayangan iklan video, lalu ThruPlay ÷ tayangan tiga detik. Hanya Meta | Setuju? | Setuju, mengikuti Brief AI Office |
 | G12 | Funnel website | Sesi website, sesi yang membuka booking engine, sesi yang mulai memesan, lalu sesi dengan transaksi. Booking conversion = tahap terakhir ÷ tahap pertama. Semuanya dari Google Analytics | Event mana yang menandai setiap tahap? | Tetapkan bersama pengelola website |
 | G13 | Funnel WhatsApp | Chat tamu, tanya kamar, lalu terkonfirmasi, menurut W1–W4. Terpisah dari funnel website, karena satuannya percakapan | Setuju? | Setuju |
+| G14 | Kata yang layak dikecualikan | Rangkaian satu sampai tiga kata dari search term 30 hari, dengan belanja sedikitnya satu kali sasaran biaya per konversi dan tanpa satu pun konversi. Hanya usulan, selalu diperiksa orang | Berapa sasaran biaya per Purchase? | Setuju dengan caranya, mengikuti Brief AI Office |
+| G15 | Search term yang layak ditambahkan | Belum menjadi keyword, sudah menghasilkan konversi, dan ROAS-nya mencapai sasaran | Berapa sasaran ROAS Google Ads? | Ikuti sasaran di Brief AI Office |
+| G16 | Headline yang menang | CTR dan konversi di atas median ad group-nya, dengan sedikitnya 1.000 tayangan dan tiga headline di ad group itu. Temanya dari kata di dalam headline: harga, treehouse, romantis, alam, atau lokasi | Apakah daftar temanya cukup? | Setuju untuk awal |
+| G17 | ROAS per negara, perangkat, dan jam | Nilai konversi ÷ belanja tiap bagian. Penyesuaian bid hanya diusulkan bila konversinya sedikitnya 20 | Setuju? | Setuju, mengikuti Brief AI Office |
+| G18 | Iklan Meta yang dinilai | Belanja sedikitnya dua kali sasaran biaya per booking, atau 5.000 tayangan. Iklan dibandingkan dengan ROAS menurut Meta bila semuanya punya nilai konversi, atau dengan biaya per chat bila belum. Iklan dengan biaya per chat dua kali median disarankan untuk diganti | Berapa sasaran biaya per booking? | Setuju. Selama booking belum dikirim ke Meta, pakai biaya per chat |
+| G19 | ROAS riil per penawaran | Revenue booking dari chat yang pesan pertamanya menyebut penawaran itu ÷ belanja iklan penawaran yang sama | Siapa yang mencatat penawaran di setiap chat? | Pakai teks pembuka WhatsApp per campaign |
+| G20 | ROAS blended | Revenue semua booking direct, dari booking engine dan WhatsApp tanpa booking ganda ÷ semua belanja iklan di kedua platform. Tidak dijumlahkan dengan ROAS menurut platform | Booking mana yang disebut direct? | Ikuti keputusan V8 |
 
 ## Guest Happiness
 

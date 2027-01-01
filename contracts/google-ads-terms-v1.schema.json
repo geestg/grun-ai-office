@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "google_ads_terms_v1",
+  "description": "Search term dan headline Google Ads selama 30 hari. Search term yang memuat email atau tujuh angka atau lebih ditolak. Kedua sasaran diisi Marketing; selama kosong, usulannya tidak dibuat.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target_cpa_idr",
+    "target_roas",
+    "terms",
+    "headlines",
+    "segments"
+  ],
+  "properties": {
+    "target_cpa_idr": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Sasaran biaya per konversi"
+    },
+    "target_roas": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Sasaran ROAS"
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "term",
+          "keyword",
+          "cost_idr",
+          "clicks",
+          "conversions",
+          "conversion_value_idr"
+        ],
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "boolean",
+            "description": "Sudah menjadi keyword di akun"
+          },
+          "cost_idr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clicks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "conversions": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Hanya purchase, menurut Google Ads"
+          },
+          "conversion_value_idr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "headlines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ad_group",
+          "text",
+          "impressions",
+          "clicks",
+          "conversions"
+        ],
+        "properties": {
+          "ad_group": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "impressions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clicks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "conversions": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "by",
+          "name",
+          "cost_idr",
+          "conversions",
+          "conversion_value_idr"
+        ],
+        "properties": {
+          "by": {
+            "enum": [
+              "country",
+              "device",
+              "hours"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "cost_idr": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "conversions": {
+            "type": "number",
+            "minimum": 0
+          },
+          "conversion_value_idr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

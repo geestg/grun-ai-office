@@ -161,6 +161,8 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['social-media?platform=semua&metrik=engagement-rate&periode=30', ['line', 'diverging']],
     ['paid-media?platform=google-ads&laporan=hasil&periode=30', ['line', 'ranking']],
     ['paid-media?platform=meta-ads&laporan=hasil&periode=30', ['line', 'ranking', 'grouped']],
+    ['paid-media?platform=google-ads&laporan=kata-kunci', ['ranking']],
+    ['paid-media?platform=meta-ads&laporan=materi', ['ranking']],
     ['paid-media?platform=website&periode=7', ['line', 'ranking', 'diverging']],
     ['paid-media?platform=whatsapp&periode=7', ['line', 'ranking', 'diverging']],
     ['operations', ['grouped', 'bullet']],
