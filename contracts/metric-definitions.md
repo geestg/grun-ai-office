@@ -103,7 +103,7 @@ Pemberi keputusan: Marketing.
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
 | M1 | Tayangan, reach, dan engagement | Definisi platformnya sendiri. Tidak dijumlahkan lintas platform, dan reach harian tidak dijumlahkan menjadi reach periode | Setuju? | Setuju |
-| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
+| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama. Trennya memakai tanggal yang sama; hari tanpa tayangan dibiarkan kosong | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
 | M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
 | M4 | Pertumbuhan followers | Followers baru organik. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
 

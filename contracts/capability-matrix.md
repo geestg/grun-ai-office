@@ -67,7 +67,7 @@ Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperi
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
+| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
 | Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
 | Facebook · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih halaman resmi |
 | Pinterest · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih akun resmi |

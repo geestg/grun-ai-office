@@ -157,6 +157,7 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['social-media?platform=linkedin&brand=semua&periode=30', ['line', 'diverging', 'ranking']],
     ['repeat-guest', ['line', 'ranking']],
     ['social-media?platform=linkedin&metrik=interaksi&periode=30', ['line']],
+    ['social-media?platform=semua&metrik=engagement-rate&periode=30', ['line', 'diverging']],
     ['operations', ['grouped', 'bullet']],
     ['b2b-mail', []],
   ]) {

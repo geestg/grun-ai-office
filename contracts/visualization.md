@@ -53,6 +53,7 @@ Aturan tambahan:
 - Lebih dari 15 baris dipotong pada grafik dan jumlahnya disebutkan. Tabelnya tetap lengkap.
 - Baris jumlah tidak digambar bersama bagian-bagiannya.
 - Garis mulai dari nol. Hanya garis selisih dengan acuan bernama di nol yang boleh turun di bawahnya. Yang diberi angka titik terendahnya, bukan puncaknya.
+- Pada garis beberapa seri, hanya puncak seri pertama yang ditandai dan diberi angka. Nilai seri lain dibaca dari tooltip atau tabelnya.
 - Nama titik acuan ditulis di ruang paling lengang di sepanjang garisnya, di layar maupun di PDF dan HTML.
 - Harga tampil Google Hotels bukan paritas tarif yang sudah divalidasi. Selisih sampai 2% dibaca setara.
 
@@ -76,7 +77,7 @@ Aturan tambahan:
 | --- | --- | --- |
 | Sales & Pick Up | Day by day, Strength of the Day, kanal, Property × Channel, MoM/YoY | Ya, untuk tanggal dan properti yang terbaca |
 | Pricing & Yielding | Pace, gap per pekan, heatmap okupansi, target | Jumlah kamar per malam, harga tampil malam ini, dan selisih harga per malam inap. Sisanya menunggu P1 dan P2 di [permintaan akses](data-access-request.md) |
-| Social Media | Tayangan harian, perbandingan periode, engagement, followers, konten | LinkedIn kedua brand. Kanal lain menunggu akses |
+| Social Media | Tayangan, reach, interaksi, engagement rate, dan followers baru per hari, perbandingan periode, konten | LinkedIn kedua brand. Kanal lain menunggu akses |
 | Repeat Guest | Tren bulanan, distribusi kunjungan, sumber, asal tamu | Belum. Menunggu R1 |
 
 Metrik lintas platform tidak pernah dijumlahkan. Setiap baris dan seri menyebut platform dan brand-nya. Forecast hanya digambar bila metode, sumber, dan asumsinya tercatat.
