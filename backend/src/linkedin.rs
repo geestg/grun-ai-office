@@ -135,6 +135,10 @@ fn fetch(key: &str, accounts: &str, start: NaiveDate, end: NaiveDate) -> Result<
 }
 
 fn get(key: &str, connector: &str, params: &[(&str, &str)]) -> Result<(String, String)> {
+    crate::retry::read(|(_, code): &(String, String)| code.parse().unwrap_or(0), || get_once(key, connector, params))
+}
+
+fn get_once(key: &str, connector: &str, params: &[(&str, &str)]) -> Result<(String, String)> {
     let mut url = Url::parse("https://connectors.windsor.ai/")?.join(connector)?;
     url.query_pairs_mut()
         .append_pair("api_key", key)

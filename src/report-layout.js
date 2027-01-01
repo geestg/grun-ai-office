@@ -18,12 +18,13 @@ export function viewsOf(sections) {
   return out;
 }
 // Paling banyak tiga temuan yang tidak mengulang angka utama, dan tiga rekomendasi.
-export function summaryOf({ findings, recommendations, kpis }) {
+export function summaryOf({ findings, recommendations, kpis, decisions = [] }) {
   const told = meaningful(findings, kpis.slice(0, KPIS));
-  return { insights: told.slice(0, TOP), actions: recommendations.slice(0, TOP) };
+  return { insights: told.slice(0, TOP), actions: recommendations.slice(0, TOP), decided: decisions.slice(0, TOP) };
 }
-export function points({ insights, actions }) {
-  const list = (title, tag, items) => items.length > 0 && el('section', {}, el('h4', { textContent: title }), el(tag, { className: 'points' }, ...items.map((textContent) => el('li', { textContent }))));
+// `decided` berisi keputusan manager per rekomendasi, misalnya "Disetujui 2 Januari 2027 · R-2026-53-01".
+export function points({ insights, actions, decided = [] }) {
+  const list = (title, tag, items) => items.length > 0 && el('section', {}, el('h4', { textContent: title }), el(tag, { className: 'points' }, ...items.map((text, at) => el('li', {}, text, tag === 'ol' && decided[at] && el('small', { textContent: decided[at] })))));
   return el('div', { className: 'summary' }, list('Temuan', 'ul', insights), list('Rekomendasi', 'ol', actions));
 }
 

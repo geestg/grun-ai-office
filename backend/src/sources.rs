@@ -103,6 +103,41 @@ pub fn owner(request: &str) -> Option<&'static str> {
     }
 }
 
+/// Pesan kepada Koordinator, dipecah menurut pemilik sumbernya. Dipecah hanya bila dua bagian pesan punya pemilik yang
+/// berbeda, dan setiap bagian membawa tanggal serta propertinya sendiri.
+pub fn parts(request: &str) -> Vec<(&'static str, String)> {
+    let Some(whole) = owner(request) else { return Vec::new() };
+    let mut clauses: Vec<String> = vec![String::new()];
+    for word in request.split_whitespace() {
+        if matches!(word.to_lowercase().as_str(), "dan" | "serta" | "&") {
+            clauses.push(String::new());
+            continue;
+        }
+        let clause = clauses.last_mut().expect("selalu ada bagian");
+        if !clause.is_empty() {
+            clause.push(' ');
+        }
+        clause.push_str(word.trim_end_matches([',', ';']));
+        if word.ends_with([',', ';']) {
+            clauses.push(String::new());
+        }
+    }
+    let mut found: Vec<(Option<&'static str>, String)> = Vec::new();
+    for clause in clauses.into_iter().filter(|clause| !clause.is_empty()) {
+        let holder = owner(&clause);
+        // Bagian tanpa pemilik, misalnya properti kedua, melengkapi bagian sebelumnya.
+        let same = |known: &(Option<&'static str>, String)| known.0 == holder;
+        match if holder.is_none() { found.len().checked_sub(1) } else { found.iter().position(same) } {
+            Some(at) => found[at].1 = format!("{} dan {clause}", found[at].1),
+            None => found.push((holder, clause)),
+        }
+    }
+    if found.len() < 2 || found.iter().any(|(holder, _)| holder.is_none()) {
+        return vec![(whole, request.to_owned())];
+    }
+    found.into_iter().filter_map(|(holder, clause)| Some((holder?, clause))).collect()
+}
+
 impl Sources {
     /// Memanggil konektor, jadi jalankan di thread blocking.
     pub fn lookup(&self, agent: &str, request: &str) -> Option<Lookup> {
@@ -764,6 +799,22 @@ mod tests {
             ("Susun agenda rapat minggu depan", None),
         ] {
             assert_eq!(owner(request), agent, "{request}");
+        }
+    }
+
+    #[test]
+    fn two_topics_go_to_their_own_specialists_with_their_own_dates() {
+        let split = |request: &str| parts(request).into_iter().map(|(agent, part)| format!("{agent}: {part}")).collect::<Vec<_>>();
+        assert_eq!(split("Tampilkan Pick Up Uluwatu 22 Desember 2026 dan berapa tayangan LinkedIn bulan lalu?"),
+            ["reporting-desk: Tampilkan Pick Up Uluwatu 22 Desember 2026", "social-media: berapa tayangan LinkedIn bulan lalu?"]);
+        assert_eq!(split("Berapa tayangan LinkedIn 7 hari terakhir, serta prospek B2B mana yang perlu follow-up?"),
+            ["social-media: Berapa tayangan LinkedIn 7 hari terakhir", "revenue-yield: prospek B2B mana yang perlu follow-up?"]);
+        // Satu topik tetap utuh, juga bila menyebut dua properti atau dua brand.
+        for request in ["Berapa tayangan LinkedIn GRÜN Resorts dan Stilt Studios?", "Tampilkan Pick Up Uluwatu dan Canggu 22 Desember 2026", "/harga-tampil Uluwatu 2026-12-30"] {
+            assert_eq!(parts(request).into_iter().map(|part| part.1).collect::<Vec<_>>(), [request]);
+        }
+        for request in ["Kirim email tentang Pick Up Uluwatu dan tayangan LinkedIn", "Susun agenda rapat dan notulen"] {
+            assert!(parts(request).is_empty(), "{request}");
         }
     }
 

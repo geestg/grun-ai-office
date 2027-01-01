@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 5 | 1 | 41 | 19 | 0 | 66 |
+| Baris | 4 | 1 | 42 | 19 | 0 | 66 |
 
 ## Grün · Sales Production (4)
 
@@ -93,7 +93,7 @@ Enam agen dan cara kerjanya.
 | Iklan Meta | Hook rate, hold rate, CTR, biaya per chat, ROAS | Meta Ads | Meta Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | D |
 | Iklan Google | ROAS, search term, tema headline | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | S2. Search term dan tema headline belum dibuat |
 | Yielding | Occupancy, ADR, RevPAR, pace, pickup, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
-| Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan tersimpan | Koordinator | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Koordinator |
+| Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan dan analisis | Koordinator | `backend/src/decisions.rs` | `src/report-layout.js`, `src/ask.js` | `test/reports.test.js` | 3 | L1–L3. Keputusan pertama dari manager |
 | Log setiap run agen | Agen, status, waktu, hasil | Tugas tersimpan | Koordinator | `backend/src/store.rs`, `backend/src/runtime.rs` | `src/activity.js` | `test/office.test.js` | 4 | Tidak ada |
 | Delegasi dan handoff A2A | Tugas antaragen, pembatalan, klarifikasi | Tugas tersimpan | Koordinator | `backend/src/planner.rs`, `backend/src/runtime.rs` | `src/ask.js` | `test/office.test.js`, `test/luna-sources.test.js` | 3 | F untuk pekerjaan yang memerlukan Luna |
 

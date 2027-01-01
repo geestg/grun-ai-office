@@ -165,6 +165,16 @@ Pemberi keputusan: pemilik Sales CRM. Aturan lengkapnya ada di [cakupan Sales CR
 | C5 | Jenis akun | Menurut kolom Type di tab EVENTS. Seluruh baris tab AGENTS dihitung sebagai travel agent | Apakah `Corporate` cukup untuk menandai akun corporate? | Setuju untuk awal |
 | C6 | Beban per pemilik | Peluang terbuka per isian Owner. Travel agent tidak ikut, karena tab AGENTS tidak punya kolom pemilik | Apakah AGENTS akan diberi kolom pemilik? | Ya |
 
+## Keputusan rekomendasi
+
+Pemberi keputusan: manager Sales & Marketing. Aturannya dari Brief AI Office.
+
+| Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| L1 | Kode rekomendasi | `R-tahun-minggu-urutan` menurut minggu ISO, dibuat saat pertama kali diputuskan. Rekomendasi yang sama di versi berikutnya memakai kode yang sama | Setuju? | Setuju |
+| L2 | Hasil | Berhasil atau gagal, dicatat manager. Hanya untuk rekomendasi yang disetujui | Siapa yang mencatat hasil? | Orang yang menyetujuinya |
+| L3 | Keyakinan per fungsi | Naik setelah 3 hasil berhasil berturut-turut, turun setelah 2 gagal berturut-turut, selain itu tetap | Apakah keyakinan dihitung per fungsi atau per jenis rekomendasi? | Per fungsi untuk awal |
+
 ## Setelah diputuskan
 
 Catat jawabannya di Issue #18, atau Issue #10 untuk Guest Happiness, beserta peran pemberi keputusan dan tanggalnya. Aplikasi dan rancangan view lalu disesuaikan sebelum angkanya dibuka.

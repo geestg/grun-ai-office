@@ -240,7 +240,7 @@ mod tests {
                 created_at: String::new(),
                 parent_task_id: None,
                 from_agent_id: None,
-                partial: None,
+                partial: None, trail: Vec::new(),
                 sources,
             },
             history: Vec::new(),

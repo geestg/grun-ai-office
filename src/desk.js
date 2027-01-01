@@ -502,6 +502,11 @@ export function createDesk({ onSubject, onNeedCode, onSeen, onAddress, onFeed, c
     reader,
     welcome,
     cover,
+    // Keputusan manager tampil di bawah rekomendasinya begitu tercatat.
+    renew() {
+      if (reader.key.startsWith('fungsi:')) analysis?.reload();
+      else if (reader.key.startsWith('laporan:')) reader.renew(reader.key);
+    },
     get feed() { return feed; },
     show(view = '', id = '', query = '') {
       headline();

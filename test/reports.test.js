@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -139,6 +139,61 @@ test('Hari pencilan tetap dihitung apa adanya dan manager diminta memastikan boo
   const answer = await app.ask('Buat laporan pick up uluwatu kemarin');
   assert.match(answer.text, /jauh di atas hari lain\. Pastikan booking terbesarnya/);
   assert.match(answer.text, new RegExp(`Room nights: ${produced('GRÜN Uluwatu', wita(-1)).room_nights + 400}\\n`));
+});
+
+test('Keputusan atas rekomendasi tercatat lewat Koordinator, tampil di laporannya, dan tidak menjalankan apa pun', async (t) => {
+  const app = await office(t);
+  const module = (query) => app.get(`/api/office/modules/b2b-mail${query}`).then((response) => response.json());
+  const { document } = await module('');
+  const context = { module: 'b2b-mail', query: '' };
+  assert.deepEqual(document.decisions, document.recommendations.map(() => null));
+
+  const unopened = await app.ask('Setujui rekomendasi 1');
+  assert.match(unopened.text, /Buka dulu laporannya/);
+  assert.ok(!unopened.events.some((event) => event.decided));
+  const denied = await fetch(`${app.base}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentId: 'coordinator', context, messages: [{ role: 'user', content: 'Setujui rekomendasi 1' }] }) });
+  assert.equal(denied.status, 401);
+
+  const approved = await app.ask('Setujui rekomendasi 2, target dua balasan pekan ini', { context });
+  const [, code] = /\*\*(R-\d{4}-\d{2}-01)\*\* · Disetujui/.exec(approved.text);
+  assert.ok(approved.text.includes(document.recommendations[1]) && approved.text.includes('target dua balasan pekan ini') && approved.text.includes('tidak diubah'), approved.text);
+  assert.deepEqual([approved.last, approved.events.some((event) => event.decided)], [{ done: true }, true]);
+  assert.ok(!approved.text.includes('Luna'), 'keputusan tidak memerlukan ringkasan');
+  assert.match((await module('')).document.decisions[1], new RegExp(`^Disetujui .+ · ${code}$`));
+
+  assert.match((await app.ask(`${code} berhasil, dua klien membalas`)).text, /Berhasil[^]*Keyakinan B2B: tetap, 1 berhasil berturut-turut dari 1 hasil/);
+  const list = (await app.ask('Rekomendasi apa yang sudah disetujui?', { context })).text;
+  assert.ok(list.includes(`| ${code} | B2B |`) && list.includes('dua klien membalas'), list);
+  // Pertanyaan biasa tentang rekomendasi tetap dijawab dari laporannya.
+  assert.ok((await app.ask('Apa rekomendasinya?', { context })).text.includes(document.recommendations[0]));
+
+  const report = (await app.ask('Buat laporan Pick Up Uluwatu kemarin')).report.id;
+  const stored = () => app.get(`/api/office/reports/${report}`).then((response) => response.json());
+  const before = await stored();
+  assert.match((await app.ask('Tolak rekomendasi 1 karena stok habis', { context: { report } })).text, /Ditolak[^]*Catatan: stok habis/);
+  const { decisions, ...after } = await stored();
+  assert.match(decisions[0], /^Ditolak /);
+  assert.deepEqual(after, (({ decisions: _, ...rest }) => rest)(before), 'isi laporan tersimpan tidak berubah');
+  assert.equal(app.state.luna, 0);
+});
+
+test('Dua topik dalam satu pesan dikerjakan dua agen pada saat yang sama, dan setiap perubahan statusnya tercatat', async (t) => {
+  const app = await office(t);
+  const answer = await app.ask(`Tampilkan Pick Up Uluwatu ${wita(-1)} dan prospek B2B mana yang perlu follow-up?`);
+  const children = answer.tasks.filter((task) => task.parentTaskId);
+  const states = children.map((task) => `${task.agentId} ${task.state.replace('TASK_STATE_', '')}`);
+  const at = (text) => states.indexOf(text);
+  assert.ok(Math.max(at('reporting-desk WORKING'), at('revenue-yield WORKING')) < Math.min(at('reporting-desk COMPLETED'), at('revenue-yield COMPLETED')), states.join(', '));
+  assert.ok(at('revenue-yield WORKING') >= 0 && answer.text.includes('### Reporting Desk') && answer.text.includes('### Revenue & Yield'), answer.text);
+  assert.ok(answer.text.includes(String(produced('GRÜN Uluwatu', wita(-1)).room_nights)) && answer.text.includes('Contoh Retret Pagi'));
+
+  const files = (await readdir(app.directory)).filter((name) => /^[0-9a-f-]{36}\.json$/.test(name));
+  const saved = await Promise.all(files.map(async (name) => JSON.parse(await readFile(resolve(app.directory, name), 'utf8'))));
+  assert.equal(saved.length, 3);
+  for (const { metadata: { trail }, status } of saved) {
+    assert.deepEqual(trail.map(({ state }) => state.replace('TASK_STATE_', '')), ['SUBMITTED', 'WORKING', 'COMPLETED']);
+    assert.ok(trail[0].at <= trail[1].at && trail[1].at <= trail[2].at && trail[2].at === status.timestamp);
+  }
 });
 
 test('Laporan dan notifikasi memerlukan PIN, dan ID asing ditolak', async (t) => {

@@ -100,7 +100,7 @@ export function functionView({ fn, query: first = '', reader, onNeedCode, onAddr
   form.addEventListener('change', () => select(new URLSearchParams([...new FormData(form)]).toString()));
 
   return {
-    key, name: fn.name, select,
+    key, name: fn.name, select, reload: load,
     get address() { return [FUNCTION_VIEW, fn.id, query]; },
     // Pertanyaan manajer membawa filter yang sedang tampil, juga selama isinya masih dimuat.
     get subject() { return moduleSubject(fn, query, request ? {} : found || {}); },

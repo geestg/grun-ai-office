@@ -5,6 +5,7 @@ mod company_drive;
 mod config;
 mod consent;
 mod coordinator_report;
+mod decisions;
 mod google_hotels;
 mod hermes;
 mod http;
@@ -155,6 +156,7 @@ async fn main() -> Result<()> {
         std::mem::take(&mut config.consent),
         briefing::Briefings::new(&config.task_dir).following(config.official_briefings.take()),
         reports::Library::new(&config.task_dir),
+        decisions::Ledger::new(&config.task_dir),
     );
     let app = http::app(config, runtime, access);
     println!("GRÜN AI Office · Rust · http://{address}");

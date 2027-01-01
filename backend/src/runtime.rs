@@ -1,7 +1,8 @@
 use crate::{
     briefing::Briefings,
+    decisions::Ledger,
     consent::{self, Consent, Shown, Source},
-    luna::{Call, ChatMessage, Luna},
+    luna::{Call, ChatMessage, Luna, MANAGER},
     parity,
     planner::{self, Plan},
     reporting::{self, Period},
@@ -11,6 +12,7 @@ use crate::{
     store::{Artifact, Message, Metadata, Part, Phase, Status, Store, Task, timestamp},
 };
 use anyhow::{Result, ensure};
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -21,9 +23,22 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// Jawaban backend yang sudah tersedia beserta sumbernya, misalnya dari briefing yang sedang dibahas.
-pub type Prepared = (String, Vec<Source>);
+pub struct Prepared {
+    pub text: String,
+    pub sources: Vec<Source>,
+    /// Jawaban yang sudah selesai, misalnya keputusan yang dicatat: tanpa ringkasan Luna dan tanpa laporan baru.
+    pub closed: bool,
+}
+
+impl From<(String, Vec<Source>)> for Prepared {
+    fn from((text, sources): (String, Vec<Source>)) -> Self {
+        Self { text, sources, closed: false }
+    }
+}
 pub type Events = Option<mpsc::Sender<Value>>;
 const MAX_QUEUED_JOBS: usize = 12;
+/// Tempat yang selalu tersisa untuk pertanyaan manager saat antrean penuh tugas dari agen luar.
+const KEPT_FOR_MANAGER: usize = 3;
 const CANCELED: &str = "Tugas dibatalkan.";
 
 #[derive(Debug)]
@@ -49,6 +64,7 @@ pub struct Runtime {
     panels: Mutex<Vec<Shown>>,
     pub briefings: Arc<Briefings>,
     pub(crate) reports: Arc<Library>,
+    pub(crate) decisions: Arc<Ledger>,
     active: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -72,6 +88,7 @@ impl Runtime {
         consent: Consent,
         briefings: Briefings,
         reports: Library,
+        decisions: Ledger,
     ) -> Self {
         Self {
             store,
@@ -82,6 +99,7 @@ impl Runtime {
             panels: Mutex::default(),
             briefings: Arc::new(briefings),
             reports: Arc::new(reports),
+            decisions: Arc::new(decisions),
             active: Mutex::new(HashMap::new()),
         }
     }
@@ -158,7 +176,7 @@ impl Runtime {
         if !record.status.state.running() && record.status.state != Phase::InputRequired {
             return Err(ApiError(-32002, "Tugas sudah berakhir."));
         }
-        record.status = Status::new(Phase::Canceled, Some(CANCELED.into()));
+        record.turn(Status::new(Phase::Canceled, Some(CANCELED.into())));
         self.store.save(&record)?;
         if let Some(token) = active.get(id) {
             token.cancel();
@@ -175,8 +193,11 @@ impl Runtime {
         events: Events,
     ) -> ApiResult<Job> {
         let cancel = CancellationToken::new();
+        // Percakapan manager selalu punya aliran jawaban. Tugas A2A diambil kemudian, jadi boleh menunggu.
+        let manager = events.is_some();
+        let limit = if manager { MAX_QUEUED_JOBS } else { MAX_QUEUED_JOBS - KEPT_FOR_MANAGER };
         let mut active = self.active.lock().expect("mutex runtime");
-        if active.len() >= MAX_QUEUED_JOBS {
+        if active.len() >= limit {
             return Err(ApiError(-32603, "Antrean penuh. Silakan coba kembali."));
         }
         let mut record = if let Some(id) = &message.task_id {
@@ -226,7 +247,7 @@ impl Runtime {
         message.task_id = Some(record.id.clone());
         message.context_id = Some(record.context_id.clone());
         record.history.push(message);
-        record.status = Status::new(Phase::Submitted, None);
+        record.turn(Status::new(Phase::Submitted, None));
         self.store.save(&record)?;
         active.insert(record.id.clone(), cancel.clone());
         drop(active);
@@ -235,9 +256,8 @@ impl Runtime {
         let runtime = self.clone();
         let done = tokio::spawn(async move {
             let id = record.id.clone();
-            let result = runtime
-                .process(record, agent, conversation, prepared, &events, &cancel)
-                .await;
+            let work = runtime.process(record, agent, conversation, prepared, &events, &cancel);
+            let result = MANAGER.scope(manager, work).await;
             runtime.active.lock().expect("mutex runtime").remove(&id);
             result
         });
@@ -273,7 +293,8 @@ impl Runtime {
                     .collect()
             });
             let request = &messages.last().expect("tugas memiliki pesan").content;
-            let output = if let Some(request) = self.report_request(&task, agent, request) {
+            let closed = prepared.as_ref().is_some_and(|prepared| prepared.closed);
+            let output = if let Some(request) = self.report_request(&task, agent, request).filter(|_| !closed) {
                 self.document(&mut task, agent, &request, events, cancel).await
             } else if let Some(output) = self
                 .sourced(&mut task, agent, &messages, prepared, events, cancel)
@@ -314,7 +335,7 @@ impl Runtime {
         } else {
             Status::new(Phase::Working, None)
         };
-        task.status = status;
+        task.turn(status);
         self.store.save(task)?;
         Ok(())
     }
@@ -327,7 +348,7 @@ impl Runtime {
         cancel: &CancellationToken,
     ) -> ApiResult<()> {
         let _active = self.active.lock().expect("mutex runtime");
-        task.status = if cancel.is_cancelled() {
+        let status = if cancel.is_cancelled() {
             Status::new(Phase::Canceled, Some(CANCELED.into()))
         } else {
             match output {
@@ -351,6 +372,7 @@ impl Runtime {
                 ),
             }
         };
+        task.turn(status);
         self.store.save(task)?;
         Ok(())
     }
@@ -375,24 +397,48 @@ impl Runtime {
     ) -> Option<Result<Output>> {
         self.sources.as_ref()?;
         let request = messages.last().expect("tugas memiliki pesan").content.as_str();
+        let mut unanswered = 0;
         let (text, sources) = if let Some(prepared) = prepared {
-            prepared
-        } else if agent.id == "coordinator" {
-            let desk = roster::find(sources::owner(request)?).expect("pemilik sumber aktif");
-            let child = match self
-                .child(task, desk, request.to_owned(), request, events, cancel)
-                .await
-            {
-                Ok(child) => child,
-                Err(error) => return Some(Err(anyhow::anyhow!(error.1))),
-            };
-            if child.status.state != Phase::Completed {
-                return Some(Err(anyhow::anyhow!(
-                    "{} belum menghasilkan jawaban.",
-                    desk.name
-                )));
+            if prepared.closed {
+                emit(events, json!({"t": prepared.text})).await;
+                // Laporan yang sedang dibuka menandai rekomendasinya begitu keputusannya tersimpan.
+                if !prepared.sources.is_empty() {
+                    emit(events, json!({"decided": true})).await;
+                }
+                consent::add(&mut task.metadata.sources, &prepared.sources);
+                return Some(Ok(Output::answer(prepared.text)));
             }
-            (child.output(), child.metadata.sources)
+            (prepared.text, prepared.sources)
+        } else if agent.id == "coordinator" {
+            // Dua topik dalam satu pesan dikerjakan pemiliknya masing-masing pada saat yang sama.
+            let parts = sources::parts(request);
+            if parts.is_empty() {
+                return None;
+            }
+            let parent = &*task;
+            let found = join_all(parts.iter().map(|(owner, part)| async move {
+                let desk = roster::find(owner).expect("pemilik sumber aktif");
+                (desk, self.child(parent, desk, part.clone(), part, events, cancel).await)
+            })).await;
+            let (mut texts, mut sources) = (Vec::new(), Vec::new());
+            let several = found.len() > 1;
+            for (desk, child) in found {
+                let child = match child {
+                    Ok(child) => child,
+                    Err(error) => return Some(Err(anyhow::anyhow!(error.1))),
+                };
+                let text = if child.status.state == Phase::Completed {
+                    consent::add(&mut sources, &child.metadata.sources);
+                    child.output()
+                } else if several && !cancel.is_cancelled() {
+                    unanswered += 1;
+                    format!("{} belum menghasilkan jawaban. {}", desk.name, child.output())
+                } else {
+                    return Some(Err(anyhow::anyhow!("{} belum menghasilkan jawaban.", desk.name)));
+                };
+                texts.push(if several { format!("### {}\n\n{text}", desk.name) } else { text });
+            }
+            (texts.join("\n\n"), sources)
         } else {
             if request.trim_start().starts_with('/')
                 && !(agent.id == parity::AGENT && request.trim_start().starts_with("/harga-tampil"))
@@ -414,7 +460,7 @@ impl Runtime {
         };
         emit(events, json!({"t": text})).await;
         if sources.is_empty() {
-            return Some(Ok(Output::answer(text)));
+            return Some(Ok(Output::Answer { text, partial: unanswered > 0 }));
         }
         consent::add(&mut task.metadata.sources, &sources);
         if self.consent.blocked(&sources).is_empty() {
@@ -429,7 +475,7 @@ impl Runtime {
         emit(events, json!({"t": summary})).await;
         Some(Ok(Output::Answer {
             text: text + &summary,
-            partial,
+            partial: partial || unanswered > 0,
         }))
     }
 
@@ -853,24 +899,42 @@ impl Runtime {
                     .map(|m| format!("{}: {}", m.role, m.content))
                     .collect::<Vec<_>>()
                     .join("\n");
-                let mut results = Vec::new();
-                for assignment in assignments {
+                let order: Vec<_> = assignments.iter().map(|assignment| assignment.target.clone()).collect();
+                let mut results: Vec<(&Agent, Task)> = Vec::new();
+                let mut waiting = assignments;
+                // Tugas yang tidak saling menunggu berjalan bersamaan. Sisanya menyusul begitu hasil yang dibutuhkan ada.
+                while !waiting.is_empty() {
                     ensure!(!cancel.is_cancelled(), CANCELED);
-                    let member = roster::find(&assignment.target).expect("sasaran terverifikasi");
-                    let brief = format!(
-                        "Penugasan dari {}: {}\n\nKonteks tugas dari pemohon:\n{}",
-                        agent.name,
-                        assignment.brief,
-                        tail(&context, 10000)
-                    );
-                    // Brief buatan model bisa mengubah tanggal atau nama, jadi sumber memakai pesan asli.
-                    let question = if handed_off { &assignment.brief } else { question };
-                    let child = self
-                        .child(root, member, brief, question, events, cancel)
-                        .await
-                        .map_err(|error| anyhow::anyhow!(error.1))?;
-                    results.push((member, child));
+                    let (ready, later): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|assignment| {
+                        assignment.after.iter().all(|id| results.iter().any(|(member, _)| member.id == *id))
+                    });
+                    ensure!(!ready.is_empty(), "Rencana tugas saling menunggu.");
+                    waiting = later;
+                    let (parent, known) = (&*root, &results);
+                    let context = tail(&context, 10000);
+                    let done = join_all(ready.iter().map(|assignment| async move {
+                        let member = roster::find(&assignment.target).expect("sasaran terverifikasi");
+                        let needed: Vec<_> = known.iter().filter(|(member, _)| assignment.after.contains(&member.id)).collect();
+                        let mut brief = format!(
+                            "Penugasan dari {}: {}\n\nKonteks tugas dari pemohon:\n{context}",
+                            agent.name, assignment.brief,
+                        );
+                        for (from, task) in &needed {
+                            brief += &format!("\n\nHasil {}:\n{}", from.name, tail(&task.output(), 4000));
+                        }
+                        // Brief buatan model bisa mengubah tanggal atau nama, jadi sumber memakai pesan asli.
+                        let question = if handed_off { &assignment.brief } else { question };
+                        let child = match needed.iter().find(|(_, task)| task.status.state != Phase::Completed) {
+                            Some((from, _)) => self.refuse_child(parent, member, brief, format!("Tidak dikerjakan karena hasil {} belum ada.", from.name), events, cancel).await,
+                            None => self.child(parent, member, brief, question, events, cancel).await,
+                        };
+                        (member, child)
+                    })).await;
+                    for (member, child) in done {
+                        results.push((member, child.map_err(|error| anyhow::anyhow!(error.1))?));
+                    }
                 }
+                results.sort_by_key(|(member, _)| order.iter().position(|id| *id == member.id));
                 let completed = results
                     .iter()
                     .filter(|(_, task)| task.status.state == Phase::Completed)
@@ -940,12 +1004,24 @@ impl Runtime {
         message.task_id = Some(child.id.clone());
         message.context_id = Some(child.context_id.clone());
         child.history.push(message);
+        child.turn(Status::new(Phase::Submitted, None));
         let cancel = parent_cancel.child_token();
         let mut active = self.active.lock().expect("mutex runtime");
         self.store.save(&child)?;
         active.insert(child.id.clone(), cancel.clone());
         drop(active);
         Ok((child, cancel))
+    }
+
+    /// Tugas turunan yang hasil prasyaratnya gagal. Tercatat gagal beserta alasannya, tanpa dikerjakan.
+    async fn refuse_child(&self, parent: &Task, agent: &Agent, brief: String, reason: String, events: &Events, parent_cancel: &CancellationToken) -> ApiResult<Task> {
+        let (mut child, cancel) = self.open_child(parent, agent, brief, parent_cancel)?;
+        emit_status(events, &child).await;
+        let done = self.finish(&mut child, agent, Err(anyhow::anyhow!(reason)), &cancel);
+        self.active.lock().expect("mutex runtime").remove(&child.id);
+        done?;
+        emit_status(events, &child).await;
+        Ok(child)
     }
 
     async fn child(
@@ -1088,6 +1164,7 @@ fn new_task(agent: &Agent, context_id: Option<String>, parent: Option<&Task>) ->
             parent_task_id: parent.map(|t| t.id.clone()),
             from_agent_id: parent.map(|t| t.metadata.agent_id.clone()),
             partial: None,
+            trail: Vec::new(),
             sources: Vec::new(),
         },
         status: Status::new(Phase::Submitted, None),

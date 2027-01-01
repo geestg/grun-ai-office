@@ -128,10 +128,10 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Agent discovery dan daftar kemampuan | Nyata. `GET /api/agents?skill=` dan kartu A2A per agen | `test/office.test.js` | — |
 | Delegasi, handoff, dan pembatalan | Nyata untuk laporan dan pembacaan sumber. Rencana bebas dari model menunggu Luna | `test/office.test.js`, `test/luna-sources.test.js` | F |
 | Konteks bersama dan keadaan tersimpan | Nyata. Setiap tugas, turunan, dan hasilnya tersimpan dan bertahan setelah server mati | `test/office.test.js` | — |
-| Pemulihan | Tugas yang terputus ditandai gagal dan dapat diajukan ulang, tidak dijalankan diam-diam | `test/office.test.js` | Percobaan ulang otomatis untuk pembacaan yang aman diulang |
-| Paralel, ketergantungan, dan prioritas | Antrean punya batas jumlah. Tugas turunan berjalan berurutan | `backend/src/runtime.rs` | Jalan bersamaan untuk tugas yang tidak saling menunggu |
-| Jejak audit | Status terakhir setiap tugas. Request VHP dicatat satu per satu | `backend/src/vhp/client.rs` | Riwayat setiap perubahan status |
-| Peninjauan manager | Setiap laporan dapat direvisi atau ditanyakan. Keputusan atas rekomendasi belum dicatat | `test/reports.test.js` | Loop rekomendasi |
+| Pemulihan dan percobaan ulang | Pembacaan LinkedIn, Drive, dan Supabase diulang sekali atau lebih bila jaringannya putus atau servernya menjawab 5xx. Penolakan akses, batas kuota, VHP, dan permintaan berbayar tidak diulang. Tugas yang terputus ditandai gagal dan dapat diajukan ulang | `backend/src/retry.rs`, `test/office.test.js` | — |
+| Paralel, ketergantungan, dan prioritas | Nyata untuk dua topik dalam satu pesan: setiap agen membaca sumbernya pada saat yang sama. Tugas yang memerlukan hasil agen lain menunggu, dan tercatat gagal bila hasil itu tidak ada. Manager didahulukan, dan tiga tempat antrean tidak dapat diisi agen luar | `test/reports.test.js`, `backend/src/planner.rs` | Rencana bebas dari model menunggu F |
+| Jejak audit | Setiap perubahan status tugas tercatat dengan waktunya. Request VHP dicatat satu per satu | `backend/src/store.rs`, `test/reports.test.js` | — |
+| Peninjauan manager | Rekomendasi disetujui atau ditolak lewat Tanya Koordinator dan mendapat kode, misalnya R-2027-01-01. Hasilnya dicatat kemudian, dan keyakinan per fungsi dihitung dari urutannya. Mencatat keputusan tidak menjalankan apa pun | `backend/src/decisions.rs`, `test/reports.test.js` | Keputusan pertama dari manager. Identitas orangnya belum tercatat, karena kantor memakai satu PIN |
 | GPT-6 Luna | Mati sampai pemilik data menyetujuinya. Angka tetap dari Rust, dan angka buatan model ditahan | `test/luna-sources.test.js` | F |
 
 ## H. Kesiapan produksi
