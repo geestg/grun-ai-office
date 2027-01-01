@@ -7,10 +7,10 @@ export const FUNCTIONS = [
   { id: 'sales-pick-up', name: 'Sales & Pick Up', about: 'Produksi menurut tanggal booking', agents: ['revenue-yield'], kinds: ['pick-up', 'sales-production', 'channels', 'room-production', 'hours'] },
   { id: 'pricing-yielding', name: 'Pricing & Yielding', about: 'Kamar terisi, pace, dan harga tampil', agents: ['rate-parity', 'ota-rank'], kinds: ['prices', 'pricing', 'on-the-books'] },
   { id: 'social-media', name: 'Social Media', about: 'Performa organik setiap kanal', agents: ['social-media'], kinds: ['social-media', 'linkedin'] },
-  { id: 'paid-media', name: 'Paid Media', about: 'Google Ads dan Meta Ads', agents: ['google-ads', 'meta-ads'], kinds: ['ads'] },
+  { id: 'paid-media', name: 'Paid Media', about: 'Iklan, website, dan WhatsApp', agents: ['google-ads', 'meta-ads'], kinds: ['ads', 'audience'] },
   { id: 'repeat-guest', name: 'Guest Analytics', about: 'Tamu yang kembali dan kepuasannya, tanpa data pribadi', agents: [], kinds: ['repeat-guest'] },
   { id: 'operations', name: 'Operations', about: 'Guest Happiness dan kesiapan kamar', agents: ['operations-desk'], kinds: ['guest-happiness'] },
-  { id: 'b2b-mail', name: 'B2B', about: 'Tindak lanjut kontak dan email', agents: ['grun-mail'], kinds: ['b2b', 'audience'] },
+  { id: 'b2b-mail', name: 'B2B', about: 'Tindak lanjut kontak dan email', agents: ['grun-mail'], kinds: ['b2b'] },
 ];
 export const functionById = (id) => FUNCTIONS.find((item) => item.id === id);
 export const functionOfKind = (kind) => FUNCTIONS.find(({ kinds }) => kinds.includes(kind));

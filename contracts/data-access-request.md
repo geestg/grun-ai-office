@@ -241,7 +241,7 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 ### D. Meta Ads
 
 - **Membuka:** sisi Meta di funnel pemasaran. Tabelnya tidak ditemukan di skema `public`.
-- **Kolom:** platform, akun, tanggal, tayangan, klik, dan belanja rupiah, sesuai [kontrak iklan](ads-daily-v1.schema.json).
+- **Kolom:** platform, akun, tanggal, tayangan, klik, dan belanja rupiah, sesuai [kontrak iklan](ads-daily-v1.schema.json). Bila tersedia: konversi dan nilainya, serta untuk Meta reach, percakapan dimulai, dan tayangan video.
 - **Pemasangan:** token disimpan di berkas konfigurasi privat di Asus. Pembacanya belum ditulis.
 - **Verifikasi:** belanja harian sama dengan Ads Manager.
 
@@ -257,7 +257,7 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 ### F. GPT-6 Luna
 
 - **Membuka:** percakapan dan rangkuman bahasa bebas. Laporan PDF dan HTML dihitung dan ditulis oleh Rust, jadi tidak memerlukannya.
-- **Sumber yang dapat disetujui sekarang:** `vhp`, `linkedin`, `google-hotels`, `company-drive`, dan `sales-crm`. WhatsApp, Google Analytics, iklan, dan Guest Happiness ditambahkan saat pembacanya dibuat. Data tamu menunggu keputusan E di Issue #10.
+- **Sumber yang dapat disetujui sekarang:** `vhp`, `linkedin`, `google-hotels`, `company-drive`, dan `sales-crm`. Nama `website` dan `whatsapp` sudah dikenal tetapi ditolak sampai pemilik datanya menyetujui. Guest Happiness termasuk data Operations. Data tamu menunggu keputusan E di Issue #10.
 - **Pemasangan:** nama sumber yang disetujui ditulis di `GRUN_LUNA_APPROVED_SOURCES`, dan API key OpenAI disimpan di berkas yang sama di Asus, `~/.config/grun-ai-office/luna.env` dengan mode `0600`. Berkas ini belum ada.
 - **Verifikasi:** sumber yang tidak disetujui tidak pernah masuk ke permintaan model.
 

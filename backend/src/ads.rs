@@ -31,6 +31,11 @@ impl Platform {
     }
 }
 
+/// Kolom wajib boleh bernilai kosong, tetapi tidak boleh hilang dari barisnya.
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<u64>, D::Error> {
+    Option::deserialize(value)
+}
+
 /// Satu tanggal akun iklan. Nilai kosong berarti belum tersedia, bukan nol.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,9 +43,30 @@ pub struct AdsDay {
     pub platform: Platform,
     pub account_id: String,
     pub date: NaiveDate,
+    #[serde(deserialize_with = "present")]
     pub impressions: Option<u64>,
+    #[serde(deserialize_with = "present")]
     pub clicks: Option<u64>,
+    #[serde(deserialize_with = "present")]
     pub spend_idr: Option<u64>,
+    /// Akun unik pada tanggal itu. Tidak pernah dijumlahkan antartanggal.
+    #[serde(default)]
+    pub reach: Option<u64>,
+    /// Percakapan yang dimulai dari iklan. Hanya Meta.
+    #[serde(default)]
+    pub chats: Option<u64>,
+    /// Konversi dan nilainya menurut platform itu sendiri. Google mencatat pecahan.
+    #[serde(default)]
+    pub conversions: Option<f64>,
+    #[serde(default)]
+    pub conversion_value_idr: Option<u64>,
+    /// Tayangan iklan video, tayangan sedikitnya tiga detik, dan ThruPlay.
+    #[serde(default)]
+    pub video_impressions: Option<u64>,
+    #[serde(default)]
+    pub video_views_3s: Option<u64>,
+    #[serde(default)]
+    pub video_thruplays: Option<u64>,
 }
 
 /// Menerima baris hanya untuk platform, akun, dan periode yang diminta, tanpa tanggal ganda.
@@ -66,6 +92,15 @@ pub fn parse(
             day.clicks.zip(day.impressions).is_none_or(|(clicks, seen)| clicks <= seen),
             "Klik iklan melebihi tayangan."
         );
+        let within = |part: Option<u64>, whole: Option<u64>| part.zip(whole).is_none_or(|(part, whole)| part <= whole);
+        ensure!(
+            within(day.reach, day.impressions)
+                && within(day.video_impressions, day.impressions)
+                && within(day.video_views_3s, day.video_impressions)
+                && within(day.video_thruplays, day.video_views_3s),
+            "Reach atau tayangan video iklan melebihi tayangannya."
+        );
+        ensure!(day.conversions.is_none_or(|count| count >= 0.0), "Konversi iklan negatif.");
     }
     Ok(days)
 }
@@ -102,9 +137,21 @@ mod tests {
         let schema: serde_json::Value =
             serde_json::from_str(include_str!("../../contracts/ads-daily-v1.schema.json")).unwrap();
         let example: serde_json::Value = serde_json::from_str(DAY).unwrap();
+        let mut full = example.clone();
+        for (name, value) in [("reach", 80), ("chats", 2), ("conversions", 1), ("conversion_value_idr", 900), ("video_impressions", 60), ("video_views_3s", 20), ("video_thruplays", 5)] {
+            full[name] = value.into();
+        }
+        assert!(read(&format!("[{full}]")).is_ok());
+        for (name, value) in [("reach", 101), ("video_views_3s", 61), ("video_thruplays", 21)] {
+            let mut wrong = full.clone();
+            wrong[name] = value.into();
+            assert!(read(&format!("[{wrong}]")).is_err(), "{name}");
+        }
         let fields = |value: &serde_json::Value| {
             value.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()
         };
-        assert_eq!(fields(&schema["items"]["properties"]), fields(&example));
+        assert_eq!(fields(&schema["items"]["properties"]), fields(&full));
+        let required: BTreeSet<_> = schema["items"]["required"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_owned()).collect();
+        assert_eq!(required, fields(&example));
     }
 }

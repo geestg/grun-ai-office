@@ -51,6 +51,62 @@
         ],
         "minimum": 0,
         "description": "Belanja dalam rupiah penuh"
+      },
+      "reach": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Akun unik pada tanggal itu. Tidak dijumlahkan antartanggal. Boleh tidak ada"
+      },
+      "chats": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Percakapan yang dimulai dari iklan. Hanya Meta. Boleh tidak ada"
+      },
+      "conversions": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Konversi menurut platform itu sendiri, dengan aturan atribusinya. Belum dicocokkan dengan booking VHP. Boleh tidak ada"
+      },
+      "conversion_value_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Nilai konversi menurut platform, dalam rupiah penuh. Boleh tidak ada"
+      },
+      "video_impressions": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Tayangan iklan video saja. Boleh tidak ada"
+      },
+      "video_views_3s": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "Tayangan video sedikitnya tiga detik. Boleh tidak ada"
+      },
+      "video_thruplays": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "description": "ThruPlay. Hanya Meta. Boleh tidak ada"
       }
     }
   }

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "web_funnel_v1",
+  "description": "Sesi website per tanggal menurut tahap. Semua tahap menghitung sesi yang sama, jadi setiap tahap paling banyak sebesar tahap sebelumnya. Revenue tidak disertakan sampai mata uangnya dipastikan (G2).",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "business_date",
+      "sessions",
+      "paid_sessions",
+      "engine_sessions",
+      "checkout_sessions",
+      "purchase_sessions"
+    ],
+    "properties": {
+      "business_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Tanggal WITA"
+      },
+      "sessions": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "paid_sessions": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sesi dari medium iklan, aturan G1"
+      },
+      "engine_sessions": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sesi yang membuka booking engine"
+      },
+      "checkout_sessions": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sesi yang mulai mengisi pemesanan"
+      },
+      "purchase_sessions": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sesi dengan transaksi menurut Google Analytics. Bukan booking VHP"
+      }
+    }
+  }
+}

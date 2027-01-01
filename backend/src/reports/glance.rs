@@ -10,10 +10,10 @@ const FUNCTIONS: [(&str, &str, &[Kind]); 7] = [
     ("sales-pick-up", "Sales & Pick Up", &[Kind::PickUp, Kind::SalesProduction, Kind::Channels, Kind::RoomProduction, Kind::Hours]),
     ("pricing-yielding", "Pricing & Yielding", &[Kind::Prices, Kind::Pricing, Kind::OnTheBooks]),
     ("social-media", "Social Media", &[Kind::SocialMedia, Kind::Linkedin]),
-    ("paid-media", "Paid Media", &[Kind::Ads]),
+    ("paid-media", "Paid Media", &[Kind::Ads, Kind::Audience]),
     ("repeat-guest", "Guest Analytics", &[Kind::RepeatGuest]),
     ("operations", "Operations", &[Kind::GuestHappiness]),
-    ("b2b-mail", "B2B", &[Kind::B2b, Kind::Audience]),
+    ("b2b-mail", "B2B", &[Kind::B2b]),
 ];
 /// Tren penjualan boleh berasal dari laporan sebelumnya, selama periodenya masih sepekan dari yang terbaru.
 const SALES: &str = "sales-pick-up";
