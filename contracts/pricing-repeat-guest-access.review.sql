@@ -116,6 +116,18 @@ CREATE VIEW public.ai_office_repeat_guest_v1 WITH (security_barrier = true) AS
 WITH batas AS (
     SELECT (now() AT TIME ZONE 'Asia/Makassar')::date AS hari_ini, DATE '2024-01-01' AS sejak, 5 AS terkecil
 ),
+kontak AS (
+    -- Kolom email dan telepon di `guest_activities` kosong di Supabase, jadi keduanya diambil dari daftar reservasi
+    -- lewat nomor reservasinya. Properti wajib disebut: nomor yang sama dipakai juga di Canggu dan Ubud.
+    SELECT
+        reservation_number,
+        max(nullif(trim(email_address), '')) AS email,
+        max(nullif(trim(phone_number), '')) AS phone_number,
+        min(creation_date) AS creation_date
+    FROM public.all_reservation_list
+    WHERE lower(trim(property)) = 'uluwatu'
+    GROUP BY reservation_number
+),
 inap AS (
     -- [KEPUTUSAN T1] Hanya reservasi berbayar yang tamunya sudah datang.
     SELECT
@@ -128,18 +140,21 @@ inap AS (
             ELSE coalesce(nullif(trim(g.clean_sob), ''), 'Belum tercatat')
         END AS sumber,
         coalesce(nullif(initcap(trim(g.nationality)), ''), 'Belum tercatat') AS asal,
-        lower(trim(g.email)) AS email,
-        right(regexp_replace(coalesce(g.phone_number, ''), '\D', '', 'g'), 9) AS telepon
+        greatest(g.arrival - k.creation_date, 0) AS lead_days,
+        lower(k.email) AS email,
+        right(regexp_replace(coalesce(k.phone_number, ''), '\D', '', 'g'), 9) AS telepon
     FROM public.guest_activities g
     CROSS JOIN batas b
+    LEFT JOIN kontak k ON k.reservation_number = g.reservation_number
     WHERE g.room_total_revenue > 0 AND g.arrival BETWEEN b.sejak AND b.hari_ini
+        AND coalesce(g.guest_name, '') NOT ILIKE '[INDIVIDUAL RESERVATION]%'
 ),
 kunci AS (
     -- [KEPUTUSAN T2] Email relay OTA dan nomor yang kurang dari sembilan angka tidak mengenali tamu.
     SELECT id, nama, arrival, 'e:' || email AS kunci
     FROM inap
     WHERE email ~ '^[^@\s]+@[^@\s]+\.[a-z]{2,}$'
-        AND email !~ '@(guest\.booking\.com|m\.expediapartnercentral\.com|expediapartnercentral\.com|agoda-messaging\.com|guest\.airbnb\.com|.*\.trip\.com)$'
+        AND email !~ '(@guest\.booking\.com|trip\.com|agoda|expedia|traveloka|airbnb|tiket\.com)'
     UNION ALL
     SELECT id, nama, arrival, 't:' || telepon
     FROM inap
@@ -183,6 +198,33 @@ tamu AS (
         (array_agg(asal ORDER BY arrival DESC, id))[1] AS asal
     FROM kunjungan
     GROUP BY tamu
+),
+perjalanan AS (
+    -- Satu baris per kunjungan: inap bersambung dihitung sekali, lead time dari booking pertamanya.
+    SELECT tamu, ke, (array_agg(lead_days ORDER BY arrival, id))[1] AS lead_days, max(departure) - min(arrival) AS malam
+    FROM kunjungan
+    GROUP BY tamu, ke
+),
+pola AS (
+    SELECT
+        ke >= 2 AS kembali,
+        count(*) AS visits,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY lead_days) AS lead_days,
+        round(avg(malam), 1) AS nights
+    FROM perjalanan
+    GROUP BY ke >= 2
+),
+lain AS (
+    -- Tamu Uluwatu yang sama, menurut email atau teleponnya, di dua properti lain.
+    SELECT n.label, count(DISTINCT p.tamu) AS guests
+    FROM (VALUES ('canggu', 'GRÜN Canggu'), ('ubud', 'GRÜN Ubud')) AS n (kode, label)
+    CROSS JOIN batas b
+    LEFT JOIN public.all_reservation_list r
+        ON lower(trim(r.property)) = n.kode AND r.arrival_date BETWEEN b.sejak AND b.hari_ini
+        AND r.reservation_status IN ('IN HOUSE', 'CHECK OUT') AND coalesce(r.complimentary, 0) = 0
+    LEFT JOIN p4 p
+        ON p.kunci IN ('e:' || lower(trim(r.email_address)), 't:' || right(regexp_replace(coalesce(r.phone_number, ''), '\D', '', 'g'), 9))
+    GROUP BY n.label
 ),
 batas_atas AS (
     -- Kelompok kunjungan terbesar yang masih berisi cukup tamu, paling tinggi "5 kunjungan atau lebih".
@@ -254,7 +296,12 @@ SELECT
         'month', month,
         'identified', CASE WHEN identified = 0 OR identified >= b.terkecil THEN identified END,
         'repeat', CASE WHEN repeat = 0 OR repeat >= b.terkecil THEN repeat END
-    ) ORDER BY month) FROM bulan) AS months
+    ) ORDER BY month) FROM bulan) AS months,
+    (SELECT jsonb_agg(jsonb_build_object(
+        'label', j.label, 'visits', coalesce(p.visits, 0), 'lead_days', p.lead_days, 'nights', p.nights
+    ) ORDER BY j.kembali) FROM (VALUES (false, 'Tamu baru'), (true, 'Tamu kembali')) AS j (kembali, label) LEFT JOIN pola p USING (kembali)) AS patterns,
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('label', label, 'guests', guests) ORDER BY label), '[]')
+        FROM lain WHERE guests = 0 OR guests >= b.terkecil) AS elsewhere
 FROM batas b;
 
 -- Hanya role pembaca aplikasi yang boleh membaca view. Tabel sumber tetap tertutup baginya.

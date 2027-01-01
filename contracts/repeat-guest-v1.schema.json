@@ -17,7 +17,9 @@
     "upcoming",
     "sources",
     "segments",
-    "months"
+    "months",
+    "patterns",
+    "elsewhere"
   ],
   "properties": {
     "source": {
@@ -219,6 +221,81 @@
               }
             ],
             "description": "Null berarti terlalu sedikit tamu untuk ditampilkan"
+          }
+        }
+      }
+    },
+    "patterns": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Tamu baru, lalu tamu kembali. Kunjungan tamu baru sama dengan identified_guests",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "visits",
+          "lead_days",
+          "nights"
+        ],
+        "properties": {
+          "label": {
+            "enum": [
+              "Tamu baru",
+              "Tamu kembali"
+            ]
+          },
+          "visits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lead_days": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Median hari dari tanggal booking sampai tanggal datang"
+          },
+          "nights": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Rata-rata malam per kunjungan"
+          }
+        }
+      }
+    },
+    "elsewhere": {
+      "type": "array",
+      "description": "Tamu Uluwatu teridentifikasi yang juga pernah menginap di properti GRÜN lain. Satu tamu bisa masuk lebih dari satu baris",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "guests"
+        ],
+        "properties": {
+          "label": {
+            "enum": [
+              "GRÜN Canggu",
+              "GRÜN Ubud"
+            ]
+          },
+          "guests": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 5
+              }
+            ]
           }
         }
       }

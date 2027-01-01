@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "guest_happiness_v1",
+  "description": "Satu baris agregat dari view ai_office_guest_happiness_v1. Kolom lain, termasuk nama, nomor kamar, dan teks ulasan, membuat seluruh respons ditolak.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source",
+    "property",
+    "since",
+    "as_of",
+    "checkouts",
+    "months",
+    "platforms",
+    "scores",
+    "sentiment",
+    "issues"
+  ],
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "property": {
+      "enum": [
+        "GRÜN Uluwatu",
+        "GRÜN Canggu",
+        "GRÜN Ubud"
+      ]
+    },
+    "since": {
+      "type": "string",
+      "format": "date"
+    },
+    "as_of": {
+      "type": "string",
+      "format": "date"
+    },
+    "checkouts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "months": {
+      "type": "array",
+      "description": "Menurut bulan ulasan terbit, WITA",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "month",
+          "reviews",
+          "scored",
+          "score_sum",
+          "low",
+          "unanswered_low"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$"
+          },
+          "reviews": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scored": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "score_sum": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Jumlah skor, disetarakan ke skala 10"
+          },
+          "low": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Ulasan bernilai 6 ke bawah dari 10"
+          },
+          "unanswered_low": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "description": "Jumlah ulasannya sama dengan jumlah semua bulan",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "reviews",
+          "scored",
+          "score_sum"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reviews": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scored": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "score_sum": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Jumlah skor, disetarakan ke skala 10"
+          }
+        }
+      }
+    },
+    "scores": {
+      "type": "array",
+      "description": "Hanya ulasan berskor",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "count"
+        ],
+        "properties": {
+          "label": {
+            "enum": [
+              "10",
+              "9",
+              "8",
+              "7",
+              "6 ke bawah"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "sentiment": {
+      "type": "array",
+      "description": "Skor check-out: 9 ke atas, 7 sampai 8, 6 ke bawah",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "count"
+        ],
+        "properties": {
+          "label": {
+            "enum": [
+              "Puas",
+              "Netral",
+              "Tidak puas"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "description": "Kategori masalah. Kategori bebas berisi nama atau nomor kamar tidak boleh dikirim",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "cases",
+          "earlier",
+          "open"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "earlier": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Jumlah pada periode sebelumnya yang sama panjang"
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

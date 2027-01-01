@@ -8,7 +8,7 @@ export const FUNCTIONS = [
   { id: 'pricing-yielding', name: 'Pricing & Yielding', about: 'Kamar terisi, pace, dan harga tampil', agents: ['rate-parity', 'ota-rank'], kinds: ['prices', 'pricing', 'on-the-books'] },
   { id: 'social-media', name: 'Social Media', about: 'Performa organik setiap kanal', agents: ['social-media'], kinds: ['social-media', 'linkedin'] },
   { id: 'paid-media', name: 'Paid Media', about: 'Google Ads dan Meta Ads', agents: ['google-ads', 'meta-ads'], kinds: ['ads'] },
-  { id: 'repeat-guest', name: 'Guest Analytics', about: 'Tamu yang kembali, tanpa data pribadi', agents: [], kinds: ['repeat-guest'] },
+  { id: 'repeat-guest', name: 'Guest Analytics', about: 'Tamu yang kembali dan kepuasannya, tanpa data pribadi', agents: [], kinds: ['repeat-guest'] },
   { id: 'operations', name: 'Operations', about: 'Guest Happiness dan kesiapan kamar', agents: ['operations-desk'], kinds: ['guest-happiness'] },
   { id: 'b2b-mail', name: 'B2B', about: 'Tindak lanjut kontak dan email', agents: ['grun-mail'], kinds: ['b2b', 'audience'] },
 ];

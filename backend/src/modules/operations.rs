@@ -39,6 +39,7 @@ fn from_room(report: &Value) -> Result<Document> {
     let date: NaiveDate = report["business_date"].as_str().context("Tanggal bisnis Operations tidak ada.")?.parse()?;
     let mut out = Document::new(Kind::GuestHappiness, text(&report["property"]), "tanggal bisnis WITA", date, date);
     out.synthetic = report["synthetic"] == true;
+    out.sources = vec![Source::Operations];
     let derived = &report["derived"];
     let cases: BTreeMap<_, _> = items(&report["cases"]).filter_map(|case| Some((case["id"].as_str()?, case))).collect();
     // Daftar kasus yang kosong hanya berarti nol bila sumbernya mengonfirmasi.

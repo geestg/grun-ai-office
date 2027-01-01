@@ -551,3 +551,13 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Definisi usulan:** Y7–Y10 dan M5 di [daftar definisi](contracts/metric-definitions.md).
 - **Tes:** Rust 201, Node 114, build produksi, dan 19 langkah E2E lulus. “Gerak” dijalankan sendirian.
 - **Kegagalan E2E yang ditemukan:** putaran pertama gagal di 15 langkah karena halaman tidak dimuat. Penyebabnya pohon kerja uji: paket `vite` di sana berupa symlink, sehingga skrip menyalin tautannya dan Vite menolak menyajikan kliennya dari `.local-work`. Setelah `node_modules` diarahkan ke folder aslinya, seluruh langkah lulus tanpa perubahan kode atau assertion.
+
+## Guest Analytics · 2 Januari 2027
+
+- **Repeat Guest** kini memuat tamu baru dan tamu kembali per bulan, lead time, lama inap, dan properti yang dikunjungi kembali. Kelompok 1–4 tamu tetap disembunyikan, termasuk bila hanya terlihat dari selisih dua angka.
+- **Guest Happiness** menjadi pilihan laporan kedua di Guest Analytics, tanpa halaman baru: rating, volume, distribusi, sentimen dari skor check-out, rating per platform, dan masalah berulang dengan urutan perbaikan. Nama, nomor kamar, dan teks ulasan tidak ada di kontraknya.
+- **Kesalahan rancangan yang diperbaiki:** view Repeat Guest membaca email dan telepon dari `guest_activities`, padahal kolom itu kosong di Supabase menurut acuan Tamu repeater. Hasilnya akan nol tamu teridentifikasi. Kontak kini diambil dari `all_reservation_list` lewat nomor reservasi dan properti.
+- **Pemeriksaan view:** ketiga rancangan (pace, Repeat Guest, Guest Happiness) dijalankan di Postgres lokal dengan data buatan. Kolomnya sama dengan kontrak, jumlahnya sesuai, dan kategori isian bebas tidak ikut keluar. Belum ada yang dijalankan di database perusahaan.
+- **Status:** fixture sintetis. Angka nyata menunggu R1 dan Issue #10.
+- **Gerbang Luna:** analisis tanpa sumber yang tercatat kini ditahan, dan Guest Happiness tercatat sebagai data Operations. Datanya tetap tertutup untuk Luna sampai Issue #10 dijawab.
+- **Tes:** Rust 206, Node 114, build produksi, dan 19 langkah E2E lulus. “Gerak” dijalankan sendirian.

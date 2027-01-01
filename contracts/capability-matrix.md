@@ -91,6 +91,8 @@ Pencocokan identitas terjadi di dalam database. Aplikasi menolak respons yang me
 | Repeat guest rate · Tamu repeater | Belum ditetapkan | Sama | T5, batas minimum | KPI, garis bulanan | Uji | Menunggu R1 | Belum | Cocokkan dengan pemilik data |
 | Segmentasi asal tamu · Tamu repeater | Belum ditetapkan | Sama | Kelompok sedikitnya lima tamu | Batang terurut | Uji | Menunggu R1 | Belum | Sama |
 | Sumber booking · Tamu repeater | Belum ditetapkan | Sama | Kanal booking terakhir | Batang terurut | Uji | Menunggu R1 | Belum | Sama |
+| Tamu baru dan tamu kembali · permintaan manager | Revenue & Yield | Sama | T5. Bulan dengan 1–4 tamu baru disembunyikan | Garis, dua seri | Uji | Menunggu R1 | Belum | Sama |
+| Lead time, lama inap, properti dikunjungi kembali · permintaan manager | Revenue & Yield | Sama | T6, T7 | Batang terurut | Uji | Menunggu R1 | Belum | Sama |
 | Booking mendatang · Tamu repeater | Belum ditetapkan | Sama | Reservasi berstatus aktif | KPI | Uji | Menunggu R1 | Belum | Sama |
 
 ## E. Paid Media dan marketing funnel
@@ -111,6 +113,8 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Kamar out of order · permintaan manager | Operations | `historyOOO` VHP | Satu kamar dihitung sekali per malam. K2 untuk kapasitas | Garis, batang terurut | Nyata. Canggu dan Ubud masih satu angka | Aktif, ditarik manual | Cocok dengan Daily Forecast pada 11 dari 13 malam | Kode properti dan arti `ind` dari VHP (G2) |
 | Guest Happiness · Morning Board | Operations | `ai_office_guest_happiness_daily_v1` | H1–H6 | Batang berkelompok | Uji | Menunggu A1, Issue #10 | Belum | Keputusan pemilik proses |
+| Volume, rating, distribusi, dan sentimen · Guest Happiness Board | Operations | `ai_office_guest_happiness_v1` | H1, H2, H6, H9 | Garis, batang terurut | Uji | Menunggu Issue #10 | Belum | Sama. Teks ulasan tidak dibaca |
+| Masalah berulang dan prioritas perbaikan · Guest Happiness Board | Operations | Sama | H7, H8 | Batang berkelompok | Uji | Menunggu Issue #10 | Belum | Daftar kategori resmi |
 | Kesiapan tim · Morning Board | Operations | Belum ada sumber yang disetujui | Beban per petugas, masih usulan | Batang berkelompok | Uji | Menunggu Issue #10 | Belum | Tentukan sumber jadwal petugas |
 | Prioritas B2B · Pick Up (15), Morning Board | GRÜN Mail dan Revenue & Yield | Sales CRM di Google Sheets | C1, C2 | Batang terurut | Uji | Menunggu C | Belum | Persetujuan pemilik CRM |
 | Tahapan Sales CRM · permintaan manager | GRÜN Mail | Sama | Peluang hidup menurut tahap CRM, tanpa agen | Batang menurut tahap | Uji | Menunggu C | Belum | Cocokkan jumlah per tahap dengan Sheet |
