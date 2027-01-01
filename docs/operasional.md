@@ -1,0 +1,147 @@
+# Operasional GRÜN AI Office
+
+Untuk orang yang menjaga aplikasi ini di Asus. Semua perintah dijalankan dari folder repo di WSL. Tidak ada perintah di halaman ini yang mencetak angka bisnis atau kredensial.
+
+## Tiga lingkungan
+
+| | Pengembangan | Preview | Produksi |
+| --- | --- | --- | --- |
+| Tujuan | Menulis dan menguji kode | Dipakai manager untuk menilai | Layanan perusahaan |
+| Tempat | Worktree dan port acak | Asus, `:43102` (briefing resmi) dan `:43112` (Coordinator Workspace) | Belum ada. `:3101` adalah layanan lama dan tidak diubah dari sini |
+| Data | Hanya data contoh berlabel | Data perusahaan dengan akses baca | Data perusahaan dengan akses baca |
+| Penyimpanan | Folder sementara, dihapus setelah tes | `~/.local/state/grun-ai-office/preview*` | Folder sendiri, tidak dibagi dengan preview |
+| Mengganti versi | Bebas | `:43102` tetap `0d98940`. `:43112` lewat `python3 scripts/preview_workspace.py` dari commit di `main` | Lewat langkah [pindah mesin](#pindah-ke-mini-server-atau-cloud) |
+
+Tes menolak berjalan dengan profil nyata: `HOME` dan `TASK_DATA_DIR`-nya selalu sementara. Data contoh hanya aktif bila `GRUN_HERMES_FIXTURE=1`, dan setiap laporannya bertuliskan simulasi.
+
+## Pemeriksaan harian
+
+```bash
+python3 scripts/operasi.py
+```
+
+Satu baris per bagian: `baik` atau `CEK`. Perintah ini hanya membaca, dan tidak membuka halaman `:43102` karena itu dapat menerbitkan briefing.
+
+| Baris `CEK` | Artinya | Yang dilakukan |
+| --- | --- | --- |
+| `:3101`, `:43102`, atau `:43112` mati | Prosesnya tidak berjalan | `:43102`: `systemctl --user start grun-preview-43102`. `:43112`: `systemctl --user start grun-preview-43112`. `:3101`: hubungi pemilik layanannya |
+| `briefing … gagal` | Jadwal itu tidak menghasilkan versi | `python3 scripts/briefing_job.py --status`, lalu baca alasannya di `journalctl --user -u grun-briefing-preview` |
+| `briefing … ditolak` atau `sesi Supabase` | Supabase menolak sesi pembaca. Job berhenti dan tidak mencoba berulang | `python3 scripts/supabase-ro-login.py`, lalu `systemctl --user start grun-briefing-preview` |
+| `VHP … dry-run` | Bukan gangguan. Tidak ada request sampai G2 dan G3 dicatat | Lihat [menyalakan VHP](#menyalakan-penarikan-vhp) |
+| `VHP …` dengan request sama dengan batasnya | Batas harian tercapai | Tunggu hari berikutnya. Jangan menaikkan batas tanpa persetujuan penyedia |
+| `harga Google Hotels` | Harga lebih tua dari tujuh hari | Menunggu jadwal dan kuota (P3) |
+| `WSL tetap hidup tanpa terminal` | `.wslconfig` belum berlaku | [Mulai ulang Windows](#memulai-ulang-windows) |
+| `ruang penyimpanan` | Kurang dari 5 GB kosong | Kosongkan `target/` lama di worktree yang sudah tidak dipakai |
+| `cadangan` | Belum ada, atau lebih tua dari 48 jam | `python3 scripts/operasi.py --cadangkan` |
+
+Pemeriksaan yang sama berjalan sendiri lima menit setelah WSL hidup dan setiap pukul 13:45 WITA. Hasilnya disimpan di `~/.local/state/grun-ai-office/pemeriksaan`, 60 terakhir.
+
+## Jadwal
+
+| Waktu WITA | Unit | Pekerjaan |
+| --- | --- | --- |
+| 06:20 | `grun-vhp-pull` | Rencana penarikan VHP. Menarik data hanya setelah G2 dan G3 dicatat |
+| 08:05, 13:05, 19:05 | `grun-briefing-preview` | Briefing resmi |
+| 13:45 | `grun-operasi` | Pemeriksaan, dan cadangan sekali sehari |
+
+Lihat semuanya dengan `systemctl --user list-timers`. Jadwal yang terlewat karena laptop mati dijalankan setelah WSL hidup.
+
+## Memulai ulang Windows
+
+Mulai ulang menghentikan semua layanan, termasuk `:3101`. Jendela yang disarankan: **setelah briefing 13:05 dan sebelum 18:35 WITA**, atau setelah briefing 19:05.
+
+1. Pastikan waktunya aman. Perintah ini menolak bila ada briefing, penarikan, atau tugas agen yang sedang berjalan.
+   ```bash
+   python3 scripts/operasi.py --siap-mulai-ulang
+   python3 scripts/operasi.py --cadangkan
+   ```
+2. Mulai ulang Windows dari menu Start, lalu masuk seperti biasa.
+3. Buka terminal WSL sekali. Tanpa [tugas login](#wsl-hidup-sendiri-saat-login), WSL baru hidup setelah langkah ini.
+4. Tunggu dua menit, lalu jalankan `python3 scripts/operasi.py`. Ketiga layanan harus `baik`, dan `WSL tetap hidup tanpa terminal` berubah menjadi `berlaku`.
+5. Tutup terminalnya, tunggu dua menit, lalu buka `http://localhost:43112`. Kantor yang masih terbuka membuktikan O3.
+
+Membatalkan O3: hapus `%UserProfile%\.wslconfig` (sebelumnya berkas itu tidak ada), lalu mulai ulang Windows.
+
+### WSL hidup sendiri saat login
+
+Tugas Windows ini belum dipasang dan menunggu persetujuan **O4**. Tugasnya hanya menjalankan `/bin/true` di WSL saat pengguna masuk; unit systemd di dalamnya yang menyalakan layanan.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\wsl-otomatis.ps1 -Distribution <nama dari wsl --list>
+powershell -ExecutionPolicy Bypass -File scripts\wsl-otomatis.ps1 -Distribution <nama> -Periksa
+Unregister-ScheduledTask -TaskName 'GRUN WSL otomatis' -Confirm:$false    # membatalkan
+```
+
+## Cadangan dan pemulihan
+
+```bash
+python3 scripts/operasi.py --cadangkan
+python3 scripts/operasi.py --uji                                  # cadangan terakhir
+python3 scripts/operasi.py --pulihkan <cadangan> <folder baru>
+```
+
+- **Isi:** briefing, laporan, tugas agen, agregat VHP, harga Google Hotels, dan rilis yang tercatat. Ada di `~/.local/state/grun-ai-office/cadangan`, 14 terakhir, mode `0600`.
+- **Tidak ikut:** kredensial, sesi, dan PIN. Setelah pindah mesin semuanya diisi ulang oleh pemiliknya.
+- **Uji:** setiap cadangan dibuka dan dicocokkan per berkas sebelum disimpan. Cadangan yang tidak cocok tidak pernah menggantikan yang lama.
+- **Batas:** cadangan berada di laptop yang sama, jadi tidak melindungi dari laptop hilang atau rusak. Menyimpannya di tempat lain berarti menyalin data perusahaan, jadi perlu keputusan manager (**O5**).
+
+Memulihkan penyimpanan `:43112`, contohnya:
+
+```bash
+python3 scripts/operasi.py --pulihkan ~/.local/state/grun-ai-office/cadangan/<nama>.tar.gz ~/pulih
+systemctl --user stop grun-preview-43112            # bila dijalankan oleh unitnya
+mv ~/.local/state/grun-ai-office/preview-workspace/tasks{,-sebelum-pulih}
+cp -a ~/pulih/preview-workspace/tasks ~/.local/state/grun-ai-office/preview-workspace/tasks
+systemctl --user start grun-preview-43112
+```
+
+Folder lama tetap ada sebagai `tasks-sebelum-pulih` sampai hasilnya diperiksa.
+
+## Menyalakan penarikan VHP
+
+Scheduler sudah terpasang dalam mode rencana. Penarikan baru berjalan setelah dua keputusan dicatat beserta rujukannya:
+
+```bash
+python3 scripts/vhp.py --rencana                                   # jumlah request yang akan dipakai
+python3 scripts/vhp.py --izinkan G2 <tanggal> <rujukan> <request per hari>
+python3 scripts/vhp.py --izinkan G3 <tanggal> <rujukan>
+python3 scripts/vhp.py --tahap 1                                   # Uluwatu. 2: Collective. 3: laporan kamar
+python3 scripts/vhp.py --cabut                                     # kembali ke rencana saja
+```
+
+Naikkan tahap setelah satu pekan tanpa perbedaan rekonsiliasi. Jejak setiap request ada di `vhp/audit.jsonl` tanpa kredensial dan tanpa angka. Penjelasan lengkapnya di [vhp-api.md](../contracts/vhp-api.md#scheduler).
+
+## Mengganti rilis preview
+
+```bash
+git fetch origin && git merge --ff-only origin/main
+python3 scripts/preview_workspace.py
+```
+
+Perintah itu membangun dari commit, menyalakan rilis baru di `:43112`, dan kembali ke rilis lama bila yang baru tidak menjawab. `:43102` tidak dibangun ulang selama masih menjadi acuan briefing resmi.
+
+## Keamanan
+
+| Hal | Aturannya sekarang |
+| --- | --- |
+| Masuk | Semua `/api/office/*` memerlukan PIN kantor. PIN dibandingkan dengan waktu tetap. Setelah 20 PIN salah dari satu alamat, semua PIN ditolak 15 menit |
+| Jaringan | Semua layanan hanya mendengarkan di `127.0.0.1` |
+| Hak baca | Supabase lewat satu role tanpa hak tulis. VHP hanya empat endpoint laporan. Google Sheets dan Windsor.ai hanya baca |
+| Kredensial | `~/.config/grun-ai-office`, mode `0600`, tidak pernah di repo, log, atau chat |
+| Data tamu | Hanya agregat. Nama, kontak, dan nomor reservasi ditolak sebelum disimpan |
+| Model bahasa | Hasil sumber tertahan dari Luna sampai pemilik data menyetujuinya per sumber |
+| Tindakan bisnis | Tidak ada jalur untuk mengubah tarif, promosi, reservasi, CRM, atau mengirim email |
+
+## Pindah ke mini server atau cloud
+
+Belum dijalankan. Aplikasinya satu biner Rust dengan satu folder penyimpanan, jadi yang dipindahkan sedikit:
+
+1. Siapkan Linux dengan systemd, pengguna khusus tanpa hak admin, dan jam yang tersinkron. Jadwal memakai zona `Asia/Makassar`, jadi zona mesin tidak berpengaruh.
+2. Bangun dari commit di `main`: `npm ci && npm run build` dan `cargo build --release`. Biner dan `dist/` dari commit yang sama.
+3. Pulihkan cadangan ke folder baru, lalu arahkan `TASK_DATA_DIR`, `GRUN_VHP_DATA_DIR`, dan `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke sana.
+4. Isi ulang kredensial langsung di mesin itu oleh pemiliknya. Jangan menyalin `~/.config` lewat chat atau email.
+5. Pasang unit: satu untuk server, satu untuk briefing, satu untuk VHP, dan satu untuk operasi.
+6. Letakkan di belakang HTTPS perusahaan dengan login perusahaan. PIN empat angka yang dipakai bersama hanya cukup untuk preview di laptop: mudah ditebak dari jaringan, dan tidak mencatat siapa yang membuka laporan.
+7. Jalankan berdampingan dengan Asus selama satu pekan dan bandingkan briefingnya. Setelah sama, matikan jadwal di Asus supaya sumber tidak dibaca dua kali.
+
+Yang perlu diputuskan sebelum langkah 1: lokasi server, siapa adminnya, cara login, dan tempat cadangan.

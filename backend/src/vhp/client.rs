@@ -7,11 +7,12 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{Read as _, Write as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const ATTEMPTS: u32 = 3;
@@ -20,7 +21,11 @@ const LOGIN_SECONDS: u32 = 30;
 const REPORT_SECONDS: u32 = 120;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Batas sendiri per akun dan hari WITA. VHP tidak menulis batas untuk endpoint laporan, dan biayanya belum pasti.
-const DAILY_LIMIT: u32 = 24;
+pub(super) const DAILY_LIMIT: u32 = 24;
+/// Hari yang jumlah requestnya tetap tercatat, supaya biaya bulanan dapat dicocokkan dengan tagihan.
+const COUNTED_DAYS: usize = 100;
+/// Log audit diganti setelah sebesar ini. Satu berkas sebelumnya disimpan.
+const AUDIT_BYTES: u64 = 1024 * 1024;
 /// Jeda dari server yang masih ditunggu. Lebih lama dari ini, penarikan berhenti.
 const MAX_WAIT: u64 = 60;
 
@@ -68,12 +73,39 @@ pub(crate) struct Client {
     login: Login,
     sessions: Sessions,
     pub(super) data: PathBuf,
+    /// Batas harian yang berlaku. Tidak pernah melebihi `DAILY_LIMIT`.
+    limit: u32,
 }
 
-/// Request yang sudah dipakai akun ini pada tanggal itu, termasuk login dan percobaan ulang.
+/// Jumlah request per tanggal WITA, termasuk login dan percobaan ulang.
+fn book(data: &Path, account: Account) -> BTreeMap<String, u32> {
+    let read = || -> Option<_> { serde_json::from_slice(&fs::read(data.join(account.id()).join("pemakaian.json")).ok()?).ok() };
+    read().unwrap_or_default()
+}
+
 pub(super) fn used(data: &Path, account: Account, date: NaiveDate) -> u32 {
-    let read = || -> Option<Value> { serde_json::from_slice(&fs::read(data.join(account.id()).join("pemakaian.json")).ok()?).ok() };
-    read().and_then(|book| book[date.to_string()].as_u64()).unwrap_or_default() as u32
+    book(data, account).get(&date.to_string()).copied().unwrap_or_default()
+}
+
+pub(super) fn used_since(data: &Path, account: Account, date: NaiveDate) -> u32 {
+    book(data, account).range(date.to_string()..).map(|(_, count)| count).sum()
+}
+
+/// Satu baris log audit. Isinya siapa, apa, kapan, dan hasilnya: tanpa kredensial, token, atau angka bisnis.
+/// Kegagalan mencatat tidak menggagalkan pekerjaannya.
+pub(super) fn audit(data: &Path, entry: Value) {
+    let path = data.join("audit.jsonl");
+    if path.metadata().is_ok_and(|state| state.len() > AUDIT_BYTES) {
+        let _ = fs::rename(&path, data.join("audit-sebelumnya.jsonl"));
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let _ = options.open(path).and_then(|mut file| file.write_all(format!("{entry}\n").as_bytes()));
 }
 
 impl Client {
@@ -87,7 +119,7 @@ impl Client {
                 fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
             }
         }
-        Ok(Self { account, login, sessions: Sessions::new(private, account), data })
+        Ok(Self { account, login, sessions: Sessions::new(private, account), data, limit: DAILY_LIMIT })
     }
 
     /// Server tiruan hanya dapat dipakai lewat HTTP loopback di mode fixture.
@@ -104,8 +136,13 @@ impl Client {
         let _lock = lock(&self.folder(), ".pemakaian.lock")?;
         let today = Utc::now().with_timezone(&crate::sales_production::WITA).date_naive();
         let used = used(&self.data, self.account, today);
-        ensure!(used < DAILY_LIMIT, "Batas {DAILY_LIMIT} request per hari untuk akun VHP {} tercapai. Server tidak dipanggil.", self.account.id());
-        write_json(&self.folder(), "pemakaian.json", &json!({today.to_string(): used + 1}))
+        ensure!(used < self.limit, "Batas {} request per hari untuk akun VHP {} tercapai. Server tidak dipanggil.", self.limit, self.account.id());
+        let mut book = book(&self.data, self.account);
+        book.insert(today.to_string(), used + 1);
+        while book.len() > COUNTED_DAYS {
+            book.pop_first();
+        }
+        write_json(&self.folder(), "pemakaian.json", &book)
     }
 
     /// Menghapus kredensial dari teks server sebelum ditampilkan, lalu memendekkannya.
@@ -127,7 +164,12 @@ impl Client {
         let unit = if crate::hermes::fixture_enabled() { Duration::from_millis(5) } else { Duration::from_secs(2) };
         for attempt in 0.. {
             self.spend()?;
-            match self.send(path, body, seconds) {
+            let (at, clock) = (Utc::now().with_timezone(&crate::sales_production::WITA), Instant::now());
+            let answer = self.send(path, body, seconds);
+            let date = |names: [&str; 2]| names.iter().find_map(|name| body["request"][name].as_str());
+            audit(&self.data, json!({"waktu": at, "peristiwa": "request", "akun": self.account.id(), "jalur": path, "mulai": date(["fromDate", "fdate"]), "akhir": date(["toDate", "tdate"]),
+                "percobaan": attempt + 1, "ms": clock.elapsed().as_millis() as u64, "hasil": answer.as_ref().map_or_else(|failure| failure.explain(), |_| "dijawab".into())}));
+            match answer {
                 Err(failure) if attempt + 1 < ATTEMPTS => match failure.wait(attempt, unit) {
                     Some(pause) => {
                         eprintln!("VHP {} {path}: server {}. Dicoba lagi.", self.account.id(), failure.explain());
@@ -165,6 +207,14 @@ impl Client {
 
     fn token(&self, rejected: Option<&str>) -> Result<String> {
         self.sessions.token(&self.login, rejected, Utc::now(), || self.sign_in())
+    }
+
+    pub(super) fn limited(self, limit: u32) -> Self {
+        Self { limit: limit.min(DAILY_LIMIT), ..self }
+    }
+
+    pub(super) fn check_in(self, now: DateTime<FixedOffset>) -> Result<Self> {
+        self.check(now).map(|_| self)
     }
 
     /// Login saja, atau memakai sesi yang masih berlaku.

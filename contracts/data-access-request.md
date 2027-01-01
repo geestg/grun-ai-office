@@ -24,18 +24,44 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
 | ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md) |
-| ☐ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Persetujuan. Jadwalnya tetap; yang berubah hanya cara berhenti saat sesi ditolak |
-| ☐ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Persetujuan. Rilis dan penyimpanannya tetap |
-| ☐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Persetujuan mengubah `.wslconfig`, lalu Windows dimulai ulang |
+| ☑ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Disetujui dan terpasang 2 Januari 2027 dari `cef968b`. Unit lama dicadangkan |
+| ☑ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Disetujui dan terpasang 2 Januari 2027. Terbukti setelah WSL berikutnya hidup |
+| ◐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Disetujui. `.wslconfig` sudah ditulis dan berlaku setelah Windows dimulai ulang. [Langkahnya](../docs/operasional.md#memulai-ulang-windows) |
+| ☐ | O4 | Menyalakan WSL sendiri saat masuk ke Windows | Glen | Persetujuan memasang satu tugas Windows, `scripts/wsl-otomatis.ps1`. Tanpa itu, setelah laptop dinyalakan jadwal menunggu terminal WSL dibuka |
+| ☐ | O5 | Tempat cadangan di luar laptop | Glen | Lokasi yang boleh menyimpan data perusahaan. Sekarang cadangan hanya ada di Asus |
+| ☐ | P5 | Daftar hotel pembanding per properti | Revenue | Nama hotel yang disahkan, dan kuota P3 yang mencakupnya |
+| ☐ | P6 | Sumber peringkat OTA | Pengelola OTA | Laporan extranet atau sumber lain yang diizinkan. Halaman OTA tidak dibaca otomatis |
+| ☐ | C3 | Akses baca kotak masuk GRÜN Mail | Pemilik kotak masuk | Kotak masuk yang ditunjuk, cakupan labelnya, dan persetujuan tertulis |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
 Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md).
+
+## Menurut pemilik keputusan
+
+| Pemilik | Yang diputuskan | Yang terbuka setelahnya |
+| --- | --- | --- |
+| Glen | O4, O5, dan waktu memulai ulang Windows | Jadwal tanpa campur tangan dan cadangan di luar laptop |
+| Manager | P3 | Harga tampil dan selisihnya diperbarui sendiri |
+| Penyedia VHP | G2, E | Penarikan terjadwal, Live Now, dan Hour by Hour |
+| Pemilik data VHP dan Revenue | G3, A1 (VHP), P1, P2, P5, V1–V11, Y1–Y5 | Sales Production penuh, pace, forecast, target, dan kalender tindakan |
+| Pemilik operasional properti | B, K1–K3 | Okupansi, RevPAR, dan Fill-up Target |
+| Sales/Event | E1 | Pick Up 30 Desember tidak lagi dibaca sebagai pencilan |
+| Administrator database | A2, setelah persetujuan sumbernya | View yang sudah disetujui dapat dibaca |
+| Marketing | D, S1, S2, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
+| Pengelola booking engine dan OTA | P4, P6 | Paritas yang setara dan peringkat OTA |
+| Pemilik CRM dan kotak masuk | C, C3 | Prioritas B2B, pipeline, dan tindak lanjut |
+| Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T5, H1–H6 | Repeat Guest dan Guest Happiness |
+| Pemilik tiap sumber | F | Ringkasan GPT-6 Luna |
+
+Target bisnis di balik setiap kode ada di [traceability matrix](traceability-matrix.md).
 
 ## Urutan tindak lanjut
 
 **A3 selesai** pada 1 Januari 2027 pukul 23.50 WITA. Login memulihkan sesi, bukan memperluas izin: yang dapat dibaca tetap dua view pilot untuk 22 Desember 2026. Tabel mentah ditolak database, dan view usulan A1, A2, P1, dan R1 belum ada.
 
-**O1 sampai O3** adalah keputusan Glen untuk Asus. Rancangannya sudah diuji di lingkungan terpisah dan dijelaskan di [README](../README.md#pemulihan-setelah-wsl-dimulai-ulang).
+**O1 dan O2 terpasang, O3 menunggu Windows dimulai ulang** pada jendela di [panduan operasional](../docs/operasional.md#memulai-ulang-windows).
+
+**Otomatisasi VHP disetujui secara operasional** pada 2 Januari 2027. Scheduler-nya berjalan dalam mode rencana, tanpa request, sampai jawaban G2 dan G3 dicatat di Asus.
 
 Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesannya siap disalin di bawah; pengirimannya oleh manager.
 

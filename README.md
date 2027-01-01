@@ -300,9 +300,9 @@ Setelah Windows atau WSL mati, `:3101` dan timer briefing kembali sendiri. Previ
 
 - Unit menyalakan rilis di `running.json` lewat `--layani`. Tidak ada yang dibangun, diganti, atau dihapus, dan penyimpanannya tetap.
 - Bila port sudah terpakai, unit selesai tanpa berbuat apa-apa. Preview yang diganti lewat `scripts/preview.py` tidak dinyalakan lagi oleh unitnya.
-- `python3 scripts/pemulihan.py --pasang` memasangnya untuk awal WSL berikutnya. **Belum dipasang; menunggu persetujuan O2.**
+- `python3 scripts/pemulihan.py --pasang` memasangnya untuk awal WSL berikutnya. Di Asus sudah terpasang sejak 2 Januari 2027.
 
-WSL juga mematikan distro yang tidak dipakai sekitar 15 detik setelah terminal terakhir ditutup, walaupun layanan systemd masih berjalan. Supaya jadwal tidak bergantung pada terminal yang terbuka, `%UserProfile%\.wslconfig` perlu memuat baris di bawah, dan berlaku setelah Windows dimulai ulang. **Belum diterapkan; menunggu persetujuan O3.**
+WSL juga mematikan distro yang tidak dipakai sekitar 15 detik setelah terminal terakhir ditutup, walaupun layanan systemd masih berjalan. Supaya jadwal tidak bergantung pada terminal yang terbuka, `%UserProfile%\.wslconfig` memuat baris di bawah. Di Asus sudah ditulis, dan berlaku setelah Windows dimulai ulang.
 
 ```ini
 [general]
@@ -312,7 +312,9 @@ instanceIdleTimeout=-1
 vmIdleTimeout=-1
 ```
 
-Laptop yang dimatikan tetap melewatkan jadwal. Tidak ada pengaturan di WSL yang dapat menggantinya.
+Laptop yang dimatikan tetap melewatkan jadwal. Setelah dinyalakan, WSL baru hidup saat terminalnya dibuka; `scripts/wsl-otomatis.ps1` menyiapkan tugas Windows untuk itu dan belum dipasang.
+
+Pemeriksaan harian, cadangan, uji pemulihan, jendela mulai ulang Windows, dan langkah pindah ke server ada di [panduan operasional](docs/operasional.md). `python3 scripts/operasi.py` memeriksa semuanya tanpa mengubah apa pun.
 
 Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
 

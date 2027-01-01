@@ -155,6 +155,19 @@ test('Laporan dan notifikasi memerlukan PIN, dan ID asing ditolak', async (t) =>
   }
 });
 
+test('Tebakan PIN dibatasi per alamat, dan halaman yang belum masuk tidak ikut terkunci', async () => {
+  const office = await startOffice();
+  try {
+    const verify = (code) => fetch(`${office.base}/api/verify`, { headers: code ? { 'x-access-code': code } : {} });
+    for (let at = 0; at < 20; at += 1) assert.equal((await verify(`salah-${at}`)).status, 401);
+    const held = await verify(office.pin);
+    assert.equal(held.status, 429, 'PIN yang benar pun ditahan, supaya tebakan tidak dapat diteruskan');
+    assert.match((await held.json()).error, /Tunggu 15 menit/);
+    assert.equal((await verify()).status, 401, 'permintaan tanpa kode tidak dihitung sebagai tebakan');
+    assert.equal((await fetch(`${office.base}/api/config`)).status, 200);
+  } finally { await office.stop(); }
+});
+
 test('Notifikasi: kunci tetap, tanpa duplikat, dan tanpa membaca sumber', async (t) => {
   const app = await office(t);
   const notices = async () => (await (await app.get('/api/office/notifications')).json()).notifications;

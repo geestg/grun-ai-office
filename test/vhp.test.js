@@ -245,6 +245,58 @@ test('penjadwal hanya menarik yang lolos pilot, melanjutkan setelah terputus, da
   assert.match((await run('--vhp-status')).out, /collective: kredensial terisi/);
 });
 
+test('jadwal tidak mengirim request sebelum G2 dan G3 tercatat, lalu meluas per tahap', async (t) => {
+  const { state, run, file, account, config, data } = await setup(t);
+  await writeFile(file, account('ULUWATU') + account('COLLECTIVE'), { mode: 0o600 });
+  state.rows.rsvList.push(reservation(3, { 'creation-date': wita(-5) }));
+  for (const name of ['uluwatu', 'collective']) await run('--vhp-probe', name, 'rsvList', wita(-5));
+  const calls = () => [state.logins, state.reports.length];
+  const before = calls();
+  const permit = (value) => writeFile(join(config, 'vhp-izin.json'), typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
+  const plan = async () => JSON.parse(await readFile(join(data, 'rencana.json'), 'utf8'));
+  const G2 = { tanggal: wita(-1), rujukan: 'Balasan penyedia', request_per_hari: 6 };
+  const G3 = { tanggal: wita(-1), rujukan: 'Balasan Revenue' };
+
+  // Tanpa keputusan, tanpa salah satunya, dengan berkas rusak, atau dengan --vhp-plan: tidak ada login maupun request.
+  assert.match((await run('--vhp-schedule')).out, /Dry-run: tidak ada login atau request. Menunggu G2[^.]+ dan G3/);
+  await permit({ G2 });
+  assert.match((await run('--vhp-schedule')).out, /Menunggu G3: penerimaan rekonsiliasi/);
+  await permit('{"G2": ');
+  const broken = await run('--vhp-schedule');
+  assert.equal(broken.code, 1);
+  assert.match(broken.out, /vhp-izin.json rusak/);
+  await permit({ G2, G3 });
+  assert.match((await run('--vhp-plan')).out, /Dry-run/);
+  assert.deepEqual(calls(), before);
+  assert.deepEqual([(await plan()).mode, (await plan()).akun.uluwatu.rencana.map(({ mulai, akhir }) => [mulai, akhir])], ['dry-run', [[wita(-4), wita(0)]]], 'empat hari yang terlewat ikut dalam satu request');
+
+  // Tahap 1 hanya Uluwatu. Putaran kedua tidak meminta tanggal yang baru dibaca.
+  const first = await run('--vhp-schedule');
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /Rekonsiliasi Uluwatu 14 hari: 0 cocok, 0 berbeda, 14 belum punya pembanding/);
+  assert.deepEqual(calls(), [before[0], before[1] + 1], 'sesi lama dipakai ulang');
+  assert.equal(state.reports.at(-1).username, 'pengguna-ULUWATU');
+  await run('--vhp-schedule');
+  assert.equal(state.reports.length, before[1] + 1);
+  await permit({ G2, G3, tahap: 2 });
+  await run('--vhp-schedule');
+  assert.deepEqual([state.reports.length, state.reports.at(-1).username], [before[1] + 2, 'pengguna-COLLECTIVE']);
+  assert.equal((await plan()).mode, 'aktif');
+
+  // Batas dari penyedia berlaku, dan setiap request tercatat tanpa kredensial atau data tamu.
+  await permit({ G2: { ...G2, request_per_hari: 1 }, G3, tahap: 1 });
+  await rm(join(data, 'uluwatu', 'rsvList', `${wita(0)}.json`));
+  const limited = await run('--vhp-schedule');
+  assert.equal(limited.code, 1);
+  assert.match(limited.out, /Batas 1 request per hari/);
+  const audit = (await readFile(join(data, 'audit.jsonl'), 'utf8')).trim();
+  for (const secret of [PASSWORD, 'pengguna-', 'token-rahasia', GUEST, 'tamu@', '3000000']) assert.ok(!audit.includes(secret), secret);
+  const lines = audit.split('\n').map((line) => JSON.parse(line));
+  assert.equal(lines.filter(({ peristiwa }) => peristiwa === 'request').length, state.logins + state.reports.length);
+  assert.ok(lines.some(({ peristiwa, hasil, ms }) => peristiwa === 'request' && hasil === 'dijawab' && ms >= 0));
+  assert.equal((await stat(join(data, 'audit.jsonl'))).mode & 0o777, 0o600);
+});
+
 test('rekonsiliasi membandingkan tanpa menjumlahkan dan tidak mengganti sumber', async (t) => {
   const { root, run } = await setup(t);
   await run('--vhp-probe', 'uluwatu', 'rsvList', wita(-1));

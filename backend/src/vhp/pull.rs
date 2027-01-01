@@ -2,7 +2,7 @@
 //! Versi naik hanya bila angkanya berubah, dan kegagalan tidak pernah mengganti angka terakhir yang sah.
 //! Tidak ada bagian di sini yang menerbitkan atau membaca briefing.
 
-use super::{Account, Endpoint, Login, Settings, aggregate::{self, Basis, Figures, Reservations, Totals}, client::Client, probe, profile};
+use super::{Account, Endpoint, Login, Settings, schedule::Scope, aggregate::{self, Basis, Figures, Reservations, Totals}, client::Client, probe, profile};
 use crate::snapshots::write_json;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Days, FixedOffset, NaiveDate};
@@ -18,6 +18,8 @@ const CREATED_BACK: u64 = 2;
 const NIGHTS_AHEAD: u64 = 6;
 /// Tanggal yang baru diperiksa tidak diminta lagi, jadi job yang terputus melanjutkan sisanya saja.
 const FRESH_HOURS: i64 = 4;
+/// Sejauh ini tanggal yang terlewat, misalnya karena laptop mati, masih disusulkan. Lebih lama dari itu ditarik manual.
+const CATCH_UP_DAYS: u64 = 14;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Stored {
@@ -161,42 +163,87 @@ pub(super) fn range(client: &Client, endpoint: Endpoint, start: NaiveDate, end: 
     Ok(format!("VHP {} {}\n{}", client.account.id(), endpoint.id(), fetch(client, endpoint, start, end, now)?))
 }
 
-/// Rentang rutin untuk endpoint yang sudah lolos pilot.
-fn plan(pilot: &probe::Pilot, today: NaiveDate) -> Vec<(Endpoint, NaiveDate, NaiveDate)> {
-    [Endpoint::Reservations, Endpoint::Inhouse, Endpoint::OutOfOrder].into_iter().filter_map(|endpoint| {
-        let (start, end) = match (endpoint, pilot.get(endpoint.id())?.basis) {
+/// Tanggal yang terlewat sejak simpanan pertama: belum pernah dibaca, atau hanya terbaca saat harinya masih berjalan.
+/// Tanggal yang sudah lengkap tidak diminta lagi, jadi riwayat tidak ditarik berulang.
+fn missed(data: &Path, account: Account, endpoint: Endpoint, before: NaiveDate) -> Vec<NaiveDate> {
+    let known = |date| stored(data, account, endpoint, date).ok().flatten();
+    let window = (1..=CATCH_UP_DAYS).rev().filter_map(|back| before.checked_sub_days(Days::new(back)));
+    window.skip_while(|date| known(*date).is_none()).filter(|date| known(*date).is_none_or(|old| !old.complete)).collect()
+}
+
+/// Menggabungkan tanggal menjadi rentang yang muat dalam satu request.
+fn chunks(dates: &[NaiveDate]) -> Vec<(NaiveDate, NaiveDate)> {
+    let mut out: Vec<(NaiveDate, NaiveDate)> = Vec::new();
+    for date in dates {
+        match out.last_mut() {
+            Some((start, end)) if (*date - *start).num_days() < CHUNK_DAYS => *end = *date,
+            _ => out.push((*date, *date)),
+        }
+    }
+    out
+}
+
+/// Rentang rutin untuk endpoint yang sudah lolos pilot, beserta tanggal yang terlewat.
+fn plan(data: &Path, account: Account, scope: Scope, today: NaiveDate) -> Vec<(Endpoint, NaiveDate, NaiveDate)> {
+    let pilot = probe::pilot(data, account);
+    [Endpoint::Reservations, Endpoint::Inhouse, Endpoint::OutOfOrder].into_iter().filter(|endpoint| scope.covers(account, *endpoint)).filter_map(|endpoint| {
+        let basis = pilot.get(endpoint.id())?.basis;
+        let (start, end) = match (endpoint, basis) {
             (Endpoint::Reservations, Some(Basis::Creation)) => (today - Days::new(CREATED_BACK), today),
             (Endpoint::Reservations, Some(Basis::Stay)) => (today, today + Days::new(NIGHTS_AHEAD)),
             (Endpoint::Reservations, _) => return None,
             (Endpoint::Inhouse, _) => (today - Days::new(1), today - Days::new(1)),
             _ => (today, today),
         };
-        Some((endpoint, start, end))
-    }).collect()
+        // Hanya laporan tentang hari yang sudah lewat yang dapat disusulkan.
+        let mut dates = if endpoint == Endpoint::Inhouse || basis == Some(Basis::Creation) { missed(data, account, endpoint, start) } else { Vec::new() };
+        dates.extend(days(start, end));
+        Some(chunks(&dates).into_iter().map(move |(start, end)| (endpoint, start, end)))
+    }).flatten().collect()
+}
+
+/// Bagian rencana yang belum diperiksa dalam beberapa jam terakhir.
+pub(super) fn due(data: &Path, account: Account, scope: Scope, now: DateTime<FixedOffset>) -> Vec<(Endpoint, NaiveDate, NaiveDate)> {
+    plan(data, account, scope, now.date_naive()).into_iter().filter(|(endpoint, start, end)| !days(*start, *end).all(|date| {
+        stored(data, account, *endpoint, date).ok().flatten().is_some_and(|old| old.failed_at.is_none() && (now - old.checked_at).num_hours() < FRESH_HOURS)
+    })).collect()
+}
+
+/// Tanggal terakhir tiap endpoint dan umur pembacaannya, tanpa angkanya.
+pub(super) fn freshness(data: &Path, account: Account, now: DateTime<FixedOffset>) -> Value {
+    let found = probe::pilot(data, account).into_keys().filter_map(|name| {
+        let (day, stored) = latest(data, account, &name)?;
+        Some((name, serde_json::json!({"tanggal_terakhir": day, "diperiksa": stored.checked_at, "umur_jam": (now - stored.checked_at).num_hours(), "gagal": stored.failed_at.is_some()})))
+    });
+    Value::Object(found.collect())
+}
+
+fn latest(data: &Path, account: Account, name: &str) -> Option<(NaiveDate, Stored)> {
+    let endpoint = Endpoint::parse(name).ok()?;
+    let day = fs::read_dir(data.join(account.id()).join(name)).ok()?
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse::<NaiveDate>().ok()).max()?;
+    Some((day, stored(data, account, endpoint, day).ok()??))
 }
 
 /// Satu putaran penjadwal. Aman diulang: tanggal yang baru diperiksa dilewati.
-pub(super) fn sync(settings: &Settings, now: DateTime<FixedOffset>) -> Result<String> {
+pub(super) fn sync(settings: &Settings, scope: Scope, now: DateTime<FixedOffset>) -> Result<String> {
     fs::create_dir_all(&settings.data)?;
     let _lock = exclusive(&settings.data)?;
     let values = profile(&settings.file)?;
     let (mut out, mut failed) = (String::new(), 0);
     for account in Account::ALL {
         if !matches!(Login::load(account, &values), Ok(None)) {
-            let plan = plan(&probe::pilot(&settings.data, account), now.date_naive());
-            if plan.is_empty() {
+            if plan(&settings.data, account, scope, now.date_naive()).is_empty() {
                 writeln!(out, "{}: belum ada endpoint yang lolos pilot, tidak ada request.", account.id()).unwrap();
                 continue;
             }
-            let due: Vec<_> = plan.into_iter().filter(|(endpoint, start, end)| !days(*start, *end).all(|date| {
-                stored(&settings.data, account, *endpoint, date).ok().flatten().is_some_and(|old| old.failed_at.is_none() && (now - old.checked_at).num_hours() < FRESH_HOURS)
-            })).collect();
+            let due = due(&settings.data, account, scope, now);
             if due.is_empty() {
                 writeln!(out, "{}: semua tanggal baru saja diperiksa, tidak ada request.", account.id()).unwrap();
                 continue;
             }
             // Login diperiksa sekali. Bila ditolak, endpoint lain tidak mencoba password yang sama lagi.
-            let client = match settings.client(account).and_then(|client| client.check(now).map(|_| client)) {
+            let client = match settings.client(account).and_then(|client| client.limited(scope.limit).check_in(now)) {
                 Ok(client) => client,
                 Err(error) => {
                     failed += 1;
@@ -228,11 +275,7 @@ pub(super) fn sync(settings: &Settings, now: DateTime<FixedOffset>) -> Result<St
 pub(super) fn describe(data: &Path, account: Account) -> String {
     let mut out = String::new();
     for (name, proven) in probe::pilot(data, account) {
-        let latest = Endpoint::parse(&name).ok().and_then(|endpoint| {
-            let day = fs::read_dir(data.join(account.id()).join(&name)).ok()?
-                .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse::<NaiveDate>().ok()).max()?;
-            Some((day, stored(data, account, endpoint, day).ok()??))
-        });
+        let latest = latest(data, account, &name);
         write!(out, "  {name}: pilot {} ({} baris{})", proven.at.format("%d-%m-%Y"), proven.rows,
             proven.basis.map(|basis| format!(", filter {}", basis.label())).unwrap_or_default()).unwrap();
         if let Some((day, stored)) = latest {
@@ -247,6 +290,27 @@ pub(super) fn describe(data: &Path, account: Account) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missed_dates_share_requests_without_asking_for_complete_ones() {
+        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let spans = |dates: &[&str]| chunks(&dates.iter().map(|text| day(text)).collect::<Vec<_>>()).into_iter().map(|(start, end)| format!("{start}/{end}")).collect::<Vec<_>>();
+        assert_eq!(spans(&["2027-01-01", "2027-01-02", "2027-01-07", "2027-01-08"]), ["2027-01-01/2027-01-07", "2027-01-08/2027-01-08"]);
+        assert!(spans(&[]).is_empty());
+
+        let data = tempfile::tempdir().unwrap();
+        let folder = data.path().join("uluwatu/rsvList");
+        fs::create_dir_all(&folder).unwrap();
+        let now = DateTime::parse_from_rfc3339("2026-12-30T12:30:00+08:00").unwrap();
+        let keep = |date: &str, complete| write_json(&folder, &format!("{date}.json"), &Stored { version: 1, loaded_at: now, checked_at: now, failed_at: None, complete, synthetic: true,
+            figures: Figures::PickUp { totals: [1, 1, 1], channels: BTreeMap::new(), statuses: BTreeMap::new(), room_nights_by_type: BTreeMap::new(), complimentary_lines: 0, duplicates: 0, last_modified: None },
+            properties: BTreeMap::new(), changed: None }).unwrap();
+        keep("2026-12-28", true);
+        keep("2026-12-30", false);
+        let missed = missed(data.path(), Account::Uluwatu, Endpoint::Reservations, day("2027-01-02"));
+        // 28 Desember lengkap, 29 belum pernah dibaca, 30 dibaca saat masih berjalan. Sebelum simpanan pertama tidak disusulkan.
+        assert_eq!(missed, [day("2026-12-29"), day("2026-12-30"), day("2026-12-31"), day("2027-01-01")]);
+    }
 
     #[test]
     fn a_change_needs_two_comparable_readings() {
