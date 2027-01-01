@@ -268,7 +268,8 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
                 shapes.push(Shape::Path { points: vec![point(at - 1), point(at)], color, dash: true });
             }
         }
-        let peak = plot.peak(series);
+        // Hanya seri pertama yang puncaknya ditandai, karena hanya angkanya yang ditulis. Sama dengan di layar.
+        let peak = plot.peak(series).filter(|_| series == 0);
         for run in &runs {
             for at in run.clone() {
                 let (x, y) = point(at);
@@ -279,7 +280,7 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
             }
         }
         // Nilai tertinggi ditulis; sisanya ada di tabel.
-        if let Some(at) = peak.filter(|_| series == 0) {
+        if let Some(at) = peak {
             let (x, y) = point(at);
             let words = format!("{}{}", label(found.values[at], plot.unit), if plot.outliers.contains(&at) { ", pencilan" } else { "" });
             let half = text_width(&words, SIZE, false) / 2.0;

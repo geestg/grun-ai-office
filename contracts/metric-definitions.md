@@ -60,7 +60,7 @@ Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit dan be
 | Y3 | Delta dan gap | Delta = okupansi on the books − pace. Gap room nights = jumlah delta × kamar jual. Gap revenue = gap × ADR yang sudah terjual pada pekan yang sama | Apakah ADR pekan itu dasar yang tepat? | Setuju, dan sebut sebagai perkiraan |
 | Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
 | Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
-| Y6 | Selisih harga per malam inap | (Harga penjual termurah − Situs Resmi) ÷ Situs Resmi, dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Sampai 2% dibaca setara. Malam tanpa harga resmi yang sebanding dibiarkan kosong | Apakah tipe kamar dan syarat pembatalan wajib dicocokkan dulu, dan seberapa sering harganya diambil ulang? | Pakai sebagai sinyal untuk memeriksa booking engine. Ambil ulang setiap hari setelah kuotanya disetujui |
+| Y6 | Selisih harga per malam inap | (Harga penjual termurah − Situs Resmi) ÷ Situs Resmi, dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Sampai 2% dibaca setara. Malam tanpa harga resmi yang sebanding dibiarkan kosong | Apakah tipe kamar dan syarat pembatalan wajib dicocokkan dulu, dan seberapa sering harganya diambil ulang? | Pakai sebagai sinyal untuk memeriksa booking engine. Paritas yang setara menunggu tarif resmi per tipe kamar (P4). Ambil ulang setiap hari setelah kuotanya disetujui |
 
 Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
 
@@ -103,7 +103,7 @@ Pemberi keputusan: Marketing.
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
 | M1 | Tayangan, reach, dan engagement | Definisi platformnya sendiri. Tidak dijumlahkan lintas platform, dan reach harian tidak dijumlahkan menjadi reach periode | Setuju? | Setuju |
-| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
+| M2 | Engagement rate | Engagement dibagi tayangan pada platform dan periode yang sama. Trennya memakai tanggal yang sama; hari tanpa tayangan dibiarkan kosong | Pembaginya tayangan atau reach? | Tayangan untuk LinkedIn, lalu tetapkan per platform |
 | M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
 | M4 | Pertumbuhan followers | Followers baru organik. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
 

@@ -438,3 +438,24 @@ Halaman Koordinator tetap satu halaman. Memilih fungsi atau versi arsip kini men
 - **Yang dibutuhkan:** manager login ulang di terminal Asus dengan `python3 scripts/supabase-ro-login.py` (A3).
 
 **Proses di Asus:** `:3101` hidup kembali sendiri setelah WSL dimulai ulang. `:43102` mati bersama WSL dan tidak dinyalakan dalam sesi ini, karena perintahnya melarang menyentuhnya. Briefing tetap terbit tanpa server itu, dan `:43112` membaca penyimpanannya langsung. Untuk menyalakannya: `python3 scripts/preview.py --restart` dari worktree `ui-grun`. Penarikan VHP otomatis tetap mati.
+
+## Handoff: engagement rate harian dan status roadmap · 1 Januari 2027, menjelang tengah malam
+
+PR #31 sudah masuk `main` sebagai `76ecf9d` dan terpasang di `:43112`. Diperiksa dengan data nyata pada 1366×768, 1920×1080, dan 390×844: briefing yang tampil `2027-01-01.1`, 28 laporan dan 14 notifikasi tanpa duplikasi, dan tidak ada data contoh.
+
+**Social Media:** engagement rate kini punya tren harian dan dapat dipilih di filter **Metrik**. Hari tanpa tayangan dibiarkan kosong. PDF dan HTML menandai puncak seri pertama saja, sama dengan layar.
+
+**Tes:** 182 tes Rust, 105 tes Node, build produksi, dan seluruh 19 langkah E2E lulus dalam satu putaran pada commit `dc9c9f3`.
+
+| Modul | Nyata sekarang | Yang menahan sisanya |
+| --- | --- | --- |
+| A. Sales Production | Pick Up, Day by Day, kanal, properti, pembanding tahun lalu untuk 7 hari, kamar in-house per malam | A3 untuk angka resmi. A1 dan A2 untuk MoM, YoY bulanan, dan On the Books. B untuk target. E untuk jam booking |
+| B. Pricing & Yielding | Kamar terisi 12 malam ke depan di Uluwatu, harga tampil, selisih harga per malam | P1 dan P2 untuk pace, gap, dan forecast. P3 untuk harga terbaru. P4 untuk paritas yang setara |
+| C. Social Media | LinkedIn kedua brand: tayangan, reach, interaksi, engagement rate, followers, konten | S1 untuk kanal lain |
+| D. Guest Analytics | Belum ada | R1 |
+| E. Paid Media dan funnel | Booking dan room nights | A1, A2, D, atau S2 |
+| F. Operations dan B2B | Kamar out of order | Issue #10 dan C |
+| G. Coordinator dan Luna | Semua fungsi di satu halaman. Jawaban disusun dari laporan yang terbuka | F, lalu key Luna |
+| H. Kesiapan produksi | Briefing terjadwal memulihkan run yang terputus dan tidak menerbitkan versi kembar | Asus atau WSL yang mati melewatkan jadwal. `:43102` dan `:43112` tidak menyala sendiri setelahnya |
+
+Pick Up resmi belum bertambah sejak sesi Supabase ditolak. Langkah pertama berikutnya tetap A3.

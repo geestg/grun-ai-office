@@ -25,7 +25,7 @@ pub(super) const PLATFORMS: [(&str, &str, &str); 5] = [
 const POSTS: usize = 10;
 
 /// Metrik yang dapat memimpin analisis. Yang dipilih menjadi angka utama dan grafik utamanya.
-pub(super) const METRICS: [(&str, &str); 4] = [("tayangan", "Tayangan"), ("reach", "Reach"), ("interaksi", "Interaksi"), ("followers", "Followers baru")];
+pub(super) const METRICS: [(&str, &str); 5] = [("tayangan", "Tayangan"), ("reach", "Reach"), ("interaksi", "Interaksi"), ("engagement-rate", "Engagement rate"), ("followers", "Followers baru")];
 
 pub(super) fn brand(slug: &str) -> &'static str {
     PAGES.iter().find(|page| page.2 == slug).map_or("", |page| page.1)
@@ -42,6 +42,13 @@ struct Daily {
     reach: Option<u64>,
     engagements: Option<u64>,
     follows: Option<u64>,
+}
+
+impl Daily {
+    /// Interaksi dibagi tayangan pada tanggal yang sama. Tanpa tayangan tidak ada rasio, dan itu bukan nol.
+    fn rate(&self) -> Option<f64> {
+        percent(self.engagements, self.impressions)
+    }
 }
 
 struct Post {
@@ -67,6 +74,10 @@ pub(super) struct Feed {
     synthetic: bool,
     source: String,
     retrieved: Option<DateTime<Utc>>,
+}
+
+fn percent(part: Option<u64>, whole: Option<u64>) -> Option<f64> {
+    part.zip(whole.filter(|whole| *whole > 0)).map(|(part, whole)| part as f64 / whole as f64 * 100.0)
 }
 
 fn before(range: DateRange) -> DateRange {
@@ -217,7 +228,6 @@ impl Feed {
         out.sources = vec![Source::Linkedin];
         let last = before(range);
         let change = |now: Option<u64>, base: Option<u64>| now.zip(base.filter(|base| *base > 0)).map(|(now, base)| (now as f64 / base as f64 - 1.0) * 100.0);
-        let rate = |part: Option<u64>, whole: Option<u64>| part.zip(whole.filter(|whole| *whole > 0)).map(|(part, whole)| part as f64 / whole as f64 * 100.0);
         let say = |value: Value, unit: Unit| shown(&value, unit).unwrap_or_default();
         let length = range.dates().count();
 
@@ -227,7 +237,7 @@ impl Feed {
             let totals = |of: fn(&Daily) -> Option<u64>| (channel.total(range, of), channel.total(last, of));
             let ((views, views_before), (acts, acts_before)) = (totals(|day| day.impressions), totals(|day| day.engagements));
             let reach = channel.total(range, |day| day.reach).map(|total| total as f64 / length as f64);
-            let (moved, share) = (change(views, views_before), rate(acts, views));
+            let (moved, share) = (change(views, views_before), percent(acts, views));
             let known = range.dates().filter(|date| channel.on(*date, |day| day.impressions).is_some()).count();
             if known < length {
                 out.missing.push(Missing { title: format!("Tayangan {}", channel.name()), reason: format!("{} dari {length} hari tidak punya nilai di sumber.", length - known) });
@@ -241,12 +251,17 @@ impl Feed {
             let (name, unit, value) = match metric {
                 "reach" => ("Reach per hari", Unit::Decimal, json!(reach)),
                 "interaksi" => ("Interaksi", Unit::Count, json!(acts)),
+                "engagement-rate" => ("Engagement rate", Unit::Percent, json!(share)),
                 "followers" => ("Followers", Unit::Count, json!(channel.followers)),
                 _ => ("Tayangan", Unit::Count, json!(views)),
             };
             out.kpis.push(Kpi { label: format!("{name} {label}"), unit, value });
             if platforms.len() == 1 {
-                out.kpis.push(Kpi { label: format!("Engagement rate {label}"), unit: Unit::Percent, value: json!(share) });
+                out.kpis.push(if metric == "engagement-rate" {
+                    Kpi { label: format!("Interaksi {label}"), unit: Unit::Count, value: json!(acts) }
+                } else {
+                    Kpi { label: format!("Engagement rate {label}"), unit: Unit::Percent, value: json!(share) }
+                });
             }
             vec![json!(channel.name()), json!(views), json!(views_before), json!(moved), json!(reach), json!(acts), json!(change(acts, acts_before)), json!(share), json!(channel.followers)]
         }).collect();
@@ -262,11 +277,12 @@ impl Feed {
         // Rincian per hari dan per konten tampil begitu satu platform menjadi pokok bahasannya.
         for slug in &platforms {
             let mine: Vec<_> = chosen.iter().filter(|channel| channel.platform == *slug).collect();
-            let daily = |title: &str, chart: &str, purpose: &str, note: Option<&str>, of: fn(&Daily) -> Option<u64>| {
-                let known = range.dates().filter(|date| mine.iter().any(|channel| channel.on(*date, of).is_some())).count();
+            let daily = |title: &str, chart: &str, purpose: &str, note: Option<&str>, unit: Unit, of: fn(&Daily) -> Value| {
+                let on = |channel: &Channel, date: NaiveDate| channel.days.get(&date).map_or(Value::Null, of);
+                let known = range.dates().filter(|date| mine.iter().any(|channel| !on(channel, *date).is_null())).count();
                 let mut columns = vec![("Tanggal UTC", Unit::Text)];
-                columns.extend(mine.iter().map(|channel| (brand(channel.brand), Unit::Count)));
-                let rows = range.dates().map(|date| std::iter::once(json!(date.to_string())).chain(mine.iter().map(|channel| json!(channel.on(date, of)))).collect()).collect();
+                columns.extend(mine.iter().map(|channel| (brand(channel.brand), unit)));
+                let rows = range.dates().map(|date| std::iter::once(json!(date.to_string())).chain(mine.iter().map(|channel| on(channel, date))).collect()).collect();
                 let title = if platforms.len() > 1 { format!("{title}, {}", platform(slug)) } else { title.into() };
                 let section = Section::new(&title, Table::new(&columns, rows)).chart(ChartSpec::line(chart, purpose, &(1..=mine.len()).collect::<Vec<_>>()));
                 (known > 1).then(|| match note { Some(note) => section.note(note), None => section })
@@ -274,12 +290,13 @@ impl Feed {
             // Beberapa platform hanya memuat metrik yang dipilih; satu platform memuat semuanya.
             let alone = platforms.len() == 1;
             let first = out.sections.len();
-            if alone || metric == "tayangan" { out.sections.extend(daily("Tren tayangan", "Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", None, |day| day.impressions)); }
-            if alone || metric == "reach" { out.sections.extend(daily("Reach", "Akun unik yang dijangkau per hari", "Berapa orang berbeda yang melihat setiap hari?", Some("Reach dihitung unik per hari. Satu orang bisa muncul di beberapa hari, jadi angkanya tidak dijumlahkan."), |day| day.reach)); }
-            if alone || metric == "interaksi" { out.sections.extend(daily("Engagement", "Interaksi per hari", "Hari mana yang paling banyak ditanggapi?", None, |day| day.engagements)); }
-            if alone || metric == "followers" { out.sections.extend(daily("Pertumbuhan followers", "Followers baru per hari", "Apakah pengikut bertambah merata?", None, |day| day.follows)); }
+            if alone || metric == "tayangan" { out.sections.extend(daily("Tren tayangan", "Tayangan organik per hari", "Hari mana yang tayangannya naik atau turun?", None, Unit::Count, |day| json!(day.impressions))); }
+            if alone || metric == "reach" { out.sections.extend(daily("Reach", "Akun unik yang dijangkau per hari", "Berapa orang berbeda yang melihat setiap hari?", Some("Reach dihitung unik per hari. Satu orang bisa muncul di beberapa hari, jadi angkanya tidak dijumlahkan."), Unit::Count, |day| json!(day.reach))); }
+            if alone || metric == "interaksi" { out.sections.extend(daily("Engagement", "Interaksi per hari", "Hari mana yang paling banyak ditanggapi?", None, Unit::Count, |day| json!(day.engagements))); }
+            if alone || metric == "engagement-rate" { out.sections.extend(daily("Engagement rate", "Engagement rate per hari", "Hari mana yang paling ditanggapi dibanding jumlah tayangannya?", Some("Interaksi dibagi tayangan pada tanggal yang sama. Pada hari dengan sedikit tayangan, satu interaksi sudah menggeser rasionya jauh."), Unit::Percent, |day| json!(day.rate()))); }
+            if alone || metric == "followers" { out.sections.extend(daily("Pertumbuhan followers", "Followers baru per hari", "Apakah pengikut bertambah merata?", None, Unit::Count, |day| json!(day.follows))); }
             if !alone { continue }
-            let title = match metric { "reach" => "Reach", "interaksi" => "Engagement", "followers" => "Pertumbuhan followers", _ => "Tren tayangan" };
+            let title = match metric { "reach" => "Reach", "interaksi" => "Engagement", "engagement-rate" => "Engagement rate", "followers" => "Pertumbuhan followers", _ => "Tren tayangan" };
             out.sections[first..].sort_by_key(|section| section.title != title);
             if range.dates().any(|date| mine.iter().any(|channel| channel.on(date, |day| day.follows).is_none())) {
                 out.missing.push(Missing { title: "Followers baru".into(), reason: "Sumber menerbitkan followers baru lebih lambat daripada tayangan, jadi tanggal terakhir bisa kosong.".into() });
@@ -293,7 +310,7 @@ impl Feed {
                 let times = names.entry(name.clone()).or_default();
                 *times += 1;
                 if *times > 1 { name += &format!(" ({times})"); }
-                vec![json!(name), json!(post.impressions), json!(post.reach), json!(post.engagements), json!(rate(post.engagements, post.impressions)), json!(post.clicks)]
+                vec![json!(name), json!(post.impressions), json!(post.reach), json!(post.engagements), json!(percent(post.engagements, post.impressions)), json!(post.clicks)]
             }).collect();
             if let Some(best) = rows.first().filter(|row| row[1].is_number()) {
                 out.findings.push(format!("Konten dengan tayangan tertinggi: {}, {} tayangan.", best[0].as_str().unwrap_or_default(), say(best[1].clone(), Unit::Count)));
@@ -369,7 +386,7 @@ mod tests {
         one.validate().unwrap();
         assert_eq!(one.property, "Stilt Studios");
         let titles: Vec<_> = one.public()["sections"].as_array().unwrap().iter().map(|section| section["title"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(titles, ["Tren tayangan", "Ringkasan per kanal", "Reach", "Engagement", "Pertumbuhan followers", "Performa konten"]);
+        assert_eq!(titles, ["Tren tayangan", "Ringkasan per kanal", "Reach", "Engagement", "Engagement rate", "Pertumbuhan followers", "Performa konten"]);
         assert!(!one.missing.iter().any(|gap| gap.title == "Pinterest"), "kanal lain tidak membuat LinkedIn parsial");
     }
 
@@ -382,6 +399,26 @@ mod tests {
         found.validate().unwrap();
         assert!(found.kpis[0].value.is_null());
         assert_eq!(found.status, PARTIAL);
+    }
+
+    #[test]
+    fn the_engagement_rate_leads_when_chosen_and_stays_empty_without_impressions() {
+        let mut feed = Feed::fixture(range(7).end).unwrap();
+        let (first, second) = (range(7).start, range(7).start + Days::new(1));
+        let days = &mut feed.channels[0].days;
+        days.insert(first, Daily { impressions: Some(0), engagements: Some(0), ..days[&first] });
+        days.insert(second, Daily { impressions: Some(200), engagements: Some(5), ..days[&second] });
+        let found = feed.document(Some("linkedin"), Some("grun-resorts"), "engagement-rate", range(7)).unwrap();
+        found.validate().unwrap();
+        assert_eq!(found.sections[0].title, "Engagement rate");
+        let series = &found.public()["sections"][0]["chart"]["measures"][0]["series"][0];
+        assert_eq!((&series["values"][0], &series["values"][1]), (&Value::Null, &json!(2.5)), "tanpa tayangan tidak ada rasio: {series}");
+        assert_eq!(found.kpis.iter().map(|kpi| kpi.label.as_str()).collect::<Vec<_>>(), ["Engagement rate GRÜN Resorts", "Interaksi GRÜN Resorts"]);
+        // Beberapa platform: hanya metrik yang dipilih, satu grafik per platform.
+        let both = feed.document(None, None, "engagement-rate", range(7)).unwrap();
+        both.validate().unwrap();
+        let charts: Vec<_> = both.sections.iter().map(|section| section.title.as_str()).filter(|title| title.starts_with("Engagement rate")).collect();
+        assert_eq!(charts, ["Engagement rate, LinkedIn", "Engagement rate, Instagram"]);
     }
 
     #[test]

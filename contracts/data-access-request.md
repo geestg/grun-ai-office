@@ -23,6 +23,7 @@ Status 1 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | S1 | Akun Instagram, Facebook, dan Pinterest resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
+| ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
 Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md).
@@ -41,8 +42,9 @@ Per 1 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesann
 | 4 | Jumlah kamar jual per properti | B | Pemilik operasional properti | Pembanding dari VHP ditambahkan di pesan B |
 | 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
 | 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
-| 7 | Pengambilan harga Google Hotels | P3 | Pengambilan terakhir 22 Desember 2026. Satu putaran 30 malam untuk tiga properti memakai 90 pencarian |
-| 8 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
+| 7 | Pengambilan harga Google Hotels | P3 | Manager | Pengambilan terakhir 22 Desember 2026. Satu putaran 30 malam untuk tiga properti memakai 90 pencarian |
+| 8 | Tarif booking engine | P4 | Pengelola booking engine | Google Hotels tidak memuat tipe kamar maupun syarat pembatalan untuk Situs Resmi, jadi paritas yang setara tidak dapat dihitung darinya |
+| 9 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
 
 P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 

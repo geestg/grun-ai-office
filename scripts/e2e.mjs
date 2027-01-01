@@ -1147,7 +1147,7 @@ try {
         assert.deepEqual(at('stilt').kpis, ['Tayangan Stilt Studios', 'Engagement rate Stilt Studios']);
         assert.equal(at('focus'), 'brand', `${w}: fokus tetap di filter`);
         assert.equal(at('both').kpis.length, 4, `${w}: kedua brand terpisah`);
-        assert.ok(at('both').charts > 4 && ['Reach', 'Engagement', 'Pertumbuhan followers', 'Performa konten'].every((name) => at('both').names.includes(name)), `${w}: semua grafik tampil langsung: ${at('both').names.join()}`);
+        assert.ok(at('both').charts > 4 && ['Reach', 'Engagement', 'Engagement rate', 'Pertumbuhan followers', 'Performa konten'].every((name) => at('both').names.includes(name)), `${w}: semua grafik tampil langsung: ${at('both').names.join()}`);
         assert.match(at('none').absent, /Pinterest/, `${w}: kanal tanpa akses menyebut alasannya`);
         assert.deepEqual([at('none').charts, at('none').extra], [0, 0], `${w}: tanpa angka pengganti`);
         assert.deepEqual(at('rows'), ['Instagram · GRÜN Resorts', 'LinkedIn · GRÜN Resorts', 'LinkedIn · Stilt Studios'], `${w}: tidak dijumlahkan lintas platform`);
