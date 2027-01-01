@@ -19,7 +19,7 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | G2 | Tarif, batas request, dan arti kolom VHP Direct API | Penyedia VHP | Jawaban tertulis untuk pesan G |
 | ☐ | P1 | View pace dan on the books 120 malam | Pemilik VHP bersama Revenue, lalu administrator database | Persetujuan tertulis dan nama view yang aktif |
 | ☐ | P2 | Metode forecast dan target revenue bulanan | Revenue | Metode, sumber, asumsi, dan target per properti yang disahkan |
-| ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T5 dan nama view yang aktif |
+| ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T7 dan nama view yang aktif |
 | ☐ | S1 | Akun Instagram, Facebook, Pinterest, dan TikTok resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
@@ -50,7 +50,7 @@ Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md)
 | Marketing | D, S1, S2, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
 | Pengelola booking engine dan OTA | P4, P6 | Paritas yang setara dan peringkat OTA |
 | Pemilik CRM dan kotak masuk | C, C3 | Prioritas B2B, pipeline, dan tindak lanjut |
-| Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T5, H1–H6 | Repeat Guest dan Guest Happiness |
+| Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T7, H1–H9 | Repeat Guest dan Guest Happiness |
 | Pemilik tiap sumber | F | Ringkasan GPT-6 Luna |
 
 Target bisnis di balik setiap kode ada di [traceability matrix](traceability-matrix.md).
@@ -79,7 +79,7 @@ Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesann
 
 P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 
-**Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat. Y1–Y5 dan T1–T5 dijawab bersama permintaannya masing-masing.
+**Definisi metrik:** bersama A1 dan B, lampirkan [daftar definisi](metric-definitions.md). V1, V3, V4, V8, V9, dan K1 dijawab sebelum view dibuat. Y1–Y5 dan T1–T7 dijawab bersama permintaannya masing-masing.
 
 **Keamanan:** tidak ada password, token, API key, atau ID Sheet yang dikirim lewat chat, email, atau Issue.
 
@@ -175,7 +175,7 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 >
 > Nama, email, telepon, dan nomor reservasi tidak keluar dari database. Kelompok berisi kurang dari lima tamu tidak ditampilkan. Datanya tidak dikirim ke model AI.
 >
-> Mohon balas “setuju” atau tuliskan batasannya, beserta jawaban definisi T1–T5.
+> Mohon balas “setuju” atau tuliskan batasannya, beserta jawaban definisi T1–T7.
 
 ### S. Marketing, untuk Social Media
 
@@ -270,7 +270,7 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 
 ### P dan R. Pricing dan Repeat Guest
 
-SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql). Tabel, kolom, dan tipenya sudah diperiksa dengan `EXPLAIN` pada 31 Desember 2026, tanpa menjalankan kuerinya dan tanpa membaca data tamu.
+SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql). Tabel, kolom, dan tipenya sudah diperiksa dengan `EXPLAIN` pada 31 Desember 2026, tanpa menjalankan kuerinya dan tanpa membaca data tamu. Pada 2 Januari 2027 rancangannya diperbaiki: email dan telepon kini diambil dari `all_reservation_list`, karena kolomnya di `guest_activities` kosong dan hasilnya akan nol. Versi baru dijalankan di Postgres lokal dengan data buatan, belum terhadap database perusahaan. View Guest Happiness punya [rancangan sendiri](guest-happiness-access.review.sql) dan menunggu Issue #10.
 
 | View | Tabel resmi | Hasil | Bentuk |
 | --- | --- | --- | --- |

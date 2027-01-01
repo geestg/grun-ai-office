@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 8 | 4 | 34 | 18 | 0 | 64 |
+| Baris | 7 | 4 | 35 | 18 | 0 | 64 |
 
 ## Grün · Sales Production (4)
 
@@ -111,8 +111,8 @@ Memuat nama tamu, jadi isinya tidak disalin ke repo.
 
 | Fungsi bisnis | Metrik | Sumber data | Agen | Backend | Dashboard | Pengujian | Status | Hambatan |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Skor dan ulasan | Volume ulasan, rating, distribusi, tren | `ai_office_guest_happiness_daily_v1` | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `test/operations-briefing.test.js` | 3 | A1, Issue #10. Volume dan distribusi belum ada |
-| Masalah berulang dan pemulihan | Kategori masalah, tindak lanjut | Sama | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `test/operations-briefing.test.js` | 3 | Issue #10 |
+| Skor dan ulasan | Volume ulasan, rating, distribusi, sentimen, tren | `ai_office_guest_happiness_v1` | Operations | `backend/src/modules/happiness.rs` | `src/modules.js` | `backend/src/modules/happiness.rs` | 3 | Issue #10, H1, H2, H9 |
+| Masalah berulang dan pemulihan | Kategori masalah, yang belum selesai, prioritas perbaikan | Sama | Operations | `backend/src/modules/happiness.rs` | `src/modules.js` | `backend/src/modules/happiness.rs` | 3 | Issue #10, H7, H8 |
 | Kesiapan tim | Beban kerja per petugas | Belum ada sumber | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `test/operations-briefing.test.js` | 3 | Issue #10 |
 | Kamar out of order | Kamar per malam | VHP `historyOOO` | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `backend/src/modules/operations.rs` | 4 | G2. Canggu dan Ubud masih satu angka |
 
@@ -124,7 +124,7 @@ Pencocokan identitas hanya di dalam database pemilik data.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Repeat guest rate dan frekuensi | Jumlah, persentase, distribusi kunjungan, tren | `ai_office_repeat_guest_v1` | Revenue & Yield | `backend/src/modules/guests.rs` | `src/modules.js` | `backend/src/modules/guests.rs` | 3 | R1 |
 | Kanal dan asal tamu | Repeat guest menurut kanal dan negara | Sama | Revenue & Yield | `backend/src/modules/guests.rs` | `src/modules.js` | `backend/src/modules/guests.rs` | 3 | R1 |
-| Lead time, lama inap, properti dikunjungi ulang | Tamu baru dan tamu lama | Sama | Revenue & Yield | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Guest Analytics. Angka nyata: R1 |
+| Lead time, lama inap, properti dikunjungi ulang | Tamu baru dan tamu lama | Sama | Revenue & Yield | `backend/src/modules/guests.rs` | `src/modules.js` | `backend/src/modules/guests.rs` | 3 | R1, T6, T7 |
 
 ## Sales priorities
 

@@ -156,6 +156,7 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['pricing-yielding?properti=uluwatu&rentang=90', ['line', 'diverging', 'grouped', 'bullet']],
     ['social-media?platform=linkedin&brand=semua&periode=30', ['line', 'diverging', 'ranking']],
     ['repeat-guest', ['line', 'ranking']],
+    ['repeat-guest?laporan=guest-happiness', ['line', 'ranking', 'grouped']],
     ['social-media?platform=linkedin&metrik=interaksi&periode=30', ['line']],
     ['social-media?platform=semua&metrik=engagement-rate&periode=30', ['line', 'diverging']],
     ['operations', ['grouped', 'bullet']],
@@ -185,7 +186,7 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
   assert.deepEqual(google.document.sections.map(({ chart }) => chart?.form), ['line', 'diverging', 'line']);
   assert.doesNotMatch(JSON.stringify(google.document.sections), /onversi|booking/i, 'klik tidak diatribusikan ke booking');
   // Tanpa data pribadi di jawaban Repeat Guest.
-  assert.doesNotMatch(JSON.stringify(await module('repeat-guest')), /@|"(?:email|phone|guest_name|reservation_number)/i);
+  for (const path of ['repeat-guest', 'repeat-guest?laporan=guest-happiness']) assert.doesNotMatch(JSON.stringify(await module(path)), /@|"(?:email|phone|guest_name|reservation_number)/i, path);
   assert.equal((await app.get('/api/office/modules/tidak-ada')).status, 404);
   assert.equal((await fetch(`${app.base}/api/office/modules/repeat-guest`)).status, 401);
   assert.equal(app.state.luna, 0, 'analisis tidak dikirim ke Luna');

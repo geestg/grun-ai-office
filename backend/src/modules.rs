@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, time::{Duration, Instant}};
 
 mod guests;
+mod happiness;
 mod operations;
 mod paid;
 mod pricing;
@@ -71,7 +72,7 @@ pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<Fix
         "pricing-yielding" => pricing_yielding(sources, query, now)?,
         "social-media" => social_media(query, now)?,
         "paid-media" => paid_media(query, now.date_naive())?,
-        "repeat-guest" => Module { filters: Vec::new(), result: if synthetic() { Ok(guests::Guests::fixture()?.document()) } else { Err(guests::UNAVAILABLE.into()) }, version: None },
+        "repeat-guest" => guest_analytics(query)?,
         "operations" => operations(sources, query, now.date_naive())?,
         "b2b-mail" => b2b(sources, now.date_naive()),
         _ => return Ok(None),
@@ -236,6 +237,18 @@ fn paid_media(query: &Query, today: NaiveDate) -> Result<Module> {
     let of = if platform.value == "meta-ads" { ads::Platform::Meta } else { ads::Platform::Google };
     let result = paid::Feed::fixture(of, end)?.map_or(missing, |feed| Ok(feed.document(range)));
     Ok(Module { filters: vec![platform, period], result, version: None })
+}
+
+/// Repeat Guest dan Guest Happiness. Keduanya hanya agregat, dan izinnya terpisah.
+fn guest_analytics(query: &Query) -> Result<Module> {
+    let kind = choose(query, "laporan", "Laporan", &[("repeat-guest", "Repeat Guest"), ("guest-happiness", "Guest Happiness")], "repeat-guest");
+    let happiness = kind.value == "guest-happiness";
+    let result = match (synthetic(), happiness) {
+        (true, true) => Ok(happiness::Happiness::fixture()?.document()),
+        (true, false) => Ok(guests::Guests::fixture()?.document()),
+        (false, _) => Err((if happiness { happiness::UNAVAILABLE } else { guests::UNAVAILABLE }).into()),
+    };
+    Ok(Module { filters: vec![kind], result, version: None })
 }
 
 fn operations(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Module> {

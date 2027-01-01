@@ -79,6 +79,8 @@ Pemberi keputusan: pemilik data tamu. Aturannya mengikuti acuan “Tamu repeater
 | T3 | Kunci bersama | Email atau telepon dengan lebih dari tiga nama atau lebih dari 50 tanggal datang dianggap milik agen | Apakah batasnya tepat? | Setuju, lalu periksa contohnya di database |
 | T4 | Satu kunjungan | Inap bersambung atau berjeda paling lama satu hari | Setuju? | Setuju |
 | T5 | Repeat guest | Sedikitnya dua kunjungan. Selalu disebut batas minimum selama ada inap tanpa identitas. Kelompok di bawah lima tamu digabung atau disembunyikan | Apakah batas lima cukup? | Setuju |
+| T6 | Lead time dan lama inap | Lead time = median hari dari tanggal booking sampai tanggal datang. Lama inap = rata-rata malam per kunjungan. Kunjungan pertama setiap tamu masuk “tamu baru”, sisanya “tamu kembali” | Setuju? | Setuju |
+| T7 | Properti yang dikunjungi kembali | Tamu Uluwatu yang datang lagi ke Uluwatu, dan tamu Uluwatu yang juga menginap di Canggu atau Ubud menurut email atau telepon yang sama | Apakah identitas boleh dicocokkan antarproperti? | Setuju, selama yang keluar hanya jumlah |
 
 ## Live dan per jam
 
@@ -138,6 +140,9 @@ Pemberi keputusan: pemilik proses Operations, di Issue #10. Aturan lengkapnya ad
 | H4 | Insiden selesai | View menghitung waktu selesai terisi atau status `DONE` | Aturan 6.1 meminta tiga nama dan bukti penutupan. Mana yang berlaku? | Beri nama “ditandai selesai” sampai buktinya tersedia |
 | H5 | Insiden berat | Tingkat `high` dan `critical` dari penilaian AI | Apakah penilaian AI boleh dipakai di laporan? | Hanya setelah diperiksa manusia |
 | H6 | Ulasan rendah | 6 ke bawah dari 10 atau 3 bintang ke bawah, hanya ulasan penginapan | Setuju? (aturan 5.4) | Setuju |
+| H7 | Masalah berulang | Kategori dengan sedikitnya 3 kasus dalam 30 hari, dibandingkan dengan 30 hari sebelumnya. Kategori di luar daftar digabung ke “Lainnya” | Apakah batasnya tepat, dan apa daftar kategori resminya? | Setuju untuk awal |
+| H8 | Prioritas perbaikan | Yang paling banyak belum selesai lebih dulu, lalu yang paling sering muncul | Apakah insiden berat harus mendahului? | Ya, setelah H5 diputuskan |
+| H9 | Rating gabungan | Rata-rata seluruh ulasan berskor, disetarakan ke skala 10. Platform dengan ulasan lebih banyak lebih berpengaruh | Apakah Google dan Booking.com perlu dipisah di angka utama? | Tampilkan gabungan, rinci per platform |
 
 ## Prioritas B2B
 
