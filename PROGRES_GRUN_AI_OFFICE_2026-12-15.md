@@ -559,3 +559,5 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Kesalahan rancangan yang diperbaiki:** view Repeat Guest membaca email dan telepon dari `guest_activities`, padahal kolom itu kosong di Supabase menurut acuan Tamu repeater. Hasilnya akan nol tamu teridentifikasi. Kontak kini diambil dari `all_reservation_list` lewat nomor reservasi dan properti.
 - **Pemeriksaan view:** ketiga rancangan (pace, Repeat Guest, Guest Happiness) dijalankan di Postgres lokal dengan data buatan. Kolomnya sama dengan kontrak, jumlahnya sesuai, dan kategori isian bebas tidak ikut keluar. Belum ada yang dijalankan di database perusahaan.
 - **Status:** fixture sintetis. Angka nyata menunggu R1 dan Issue #10.
+- **Gerbang Luna:** analisis tanpa sumber yang tercatat kini ditahan, dan Guest Happiness tercatat sebagai data Operations. Datanya tetap tertutup untuk Luna sampai Issue #10 dijawab.
+- **Tes:** Rust 206, Node 114, build produksi, dan 19 langkah E2E lulus. “Gerak” dijalankan sendirian.
