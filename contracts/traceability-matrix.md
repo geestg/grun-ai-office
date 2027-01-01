@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 5 | 1 | 40 | 18 | 0 | 64 |
+| Baris | 5 | 1 | 41 | 19 | 0 | 66 |
 
 ## Grün · Sales Production (4)
 
@@ -115,6 +115,7 @@ Memuat nama tamu, jadi isinya tidak disalin ke repo.
 | Masalah berulang dan pemulihan | Kategori masalah, yang belum selesai, prioritas perbaikan | Sama | Operations | `backend/src/modules/happiness.rs` | `src/modules.js` | `backend/src/modules/happiness.rs` | 3 | Issue #10, H7, H8 |
 | Kesiapan tim | Beban kerja per petugas | Belum ada sumber | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `test/operations-briefing.test.js` | 3 | Issue #10 |
 | Kamar out of order | Kamar per malam | VHP `historyOOO` | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `backend/src/modules/operations.rs` | 4 | G2. Canggu dan Ubud masih satu angka |
+| Ketersediaan kamar dan in-house | Kamar siap jual, kamar in-house, malam yang perlu diperiksa | Daily Forecast dan `inhouseGuestList` VHP | Operations | `backend/src/modules/operations.rs` | `src/modules.js` | `backend/src/modules/operations.rs` | 4 | H10–H12. Daily Forecast baru dicatat untuk Uluwatu |
 
 ## Tamu repeater Grün Uluwatu
 
@@ -134,6 +135,7 @@ Memuat nama klien, jadi isinya tidak disalin ke repo.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Prioritas dan tindak lanjut B2B | Menunggu kita, jatuh tempo, nilai | Sales CRM | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs`, `test/luna-sources.test.js` | 3 | C |
 | Pipeline per tahap | Jumlah peluang dan nilai per tahap | Sama | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs` | 3 | C |
+| Jenis akun, langkah yang belum selesai, beban per pemilik | Corporate, event, travel agent, tenggat, pemilik | Sama | GRÜN Mail | `backend/src/b2b.rs` | `src/modules.js` | `backend/src/b2b.rs` | 3 | C, C4–C6 |
 | Email yang perlu dijawab | Antrean kotak masuk | GRÜN Mail | GRÜN Mail | Belum | Alasan tampil | Belum | 1 | C3: akses resmi kotak masuk |
 
 ## LinkedIn kedua brand

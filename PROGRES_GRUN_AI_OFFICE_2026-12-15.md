@@ -570,3 +570,10 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Kesalahan yang diperbaiki:** baris iklan tanpa kolom wajib dulu dibaca sebagai kosong. Sekarang ditolak.
 - **Perubahan tes:** Meta Ads kini punya data contoh, jadi pemeriksaan “alasan Meta Ads tampil” dipindah ke tes mode nyata dan berlaku untuk keempat sumber.
 - **Status:** fixture sintetis. Angka nyata menunggu A1, A2, S2, dan D. Data website dan WhatsApp punya izin Luna sendiri dan masih ditolak.
+
+## Operations dan B2B · 2 Januari 2027
+
+- **Operations:** kini memuat kamar siap jual 14 malam ke depan, kamar in-house tujuh malam terakhir, dan daftar malam yang perlu diperiksa. Ketersediaan baru ada untuk Uluwatu, karena Daily Forecast hanya dicatat untuk properti itu.
+- **B2B:** ditambah langkah yang belum selesai menurut tenggat, jenis akun, tahap kerja sama travel agent, dan beban per pemilik. Aturannya C4 sampai C6.
+- **Diperiksa pada data nyata:** Operations Uluwatu lolos validasi dan terbit dengan lima bagian. Dua dari tujuh malam in-house kosong karena belum ditarik, dan tampil kosong, bukan nol.
+- **Status:** B2B masih fixture sintetis dan menunggu C. Kotak masuk GRÜN Mail menunggu C3. Tidak ada email yang dikirim dan CRM tidak diubah.
