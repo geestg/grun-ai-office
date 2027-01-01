@@ -81,6 +81,25 @@ Kosong di semua baris yang dibaca: `rate-plan-code`, `special-request`, dan `vip
 | Kamar in-house 24–30 Desember 2026 | Sama untuk kedua akun. Pada 30 Desember, lima kamar Canggu masih `GUARANTEED` di Supabase karena dimuat sebelum tamunya check-in |
 | Kamar tidak beroperasi Uluwatu, 13 malam | 11 malam sama dengan forecast manual, dua berselisih satu kamar. Forecast itu dibaca sehari sebelumnya |
 
+## Perbedaan definisi dan cakupan
+
+Angka yang sama belum berarti sumbernya dapat saling menggantikan. Yang perlu diputuskan pemilik data ditandai **G3**.
+
+| Hal | Supabase | VHP Direct API | Keadaan |
+| --- | --- | --- | --- |
+| Dasar tanggal Pick Up | Tanggal booking | `creation-date` | Setara pada 55 dari 56 hari-properti |
+| Booking batal dan complimentary | Tidak dihitung | Tidak dihitung, dari kode status | Setara pada tanggal yang dicocokkan |
+| Waktu baca | Pemuatan 07.57, 12.57, dan 18.57 WITA | Saat ditarik | **Berbeda.** Booking yang berubah di antaranya memberi angka berbeda. Waktunya selalu ditulis |
+| Booking yang kemudian dibatalkan | Hilang pada pemuatan berikutnya | Hilang pada tarikan berikutnya | Setara, tetapi angka tanggal lama dapat berubah di keduanya |
+| Kanal | Kelompok sumber, huruf besar. Nama OTA ada di tabel mentah yang belum diizinkan | Kelompok sumber saja | **Cakupan berbeda.** Rincian per OTA hanya mungkin dari Supabase (A2) |
+| Revenue booked | Rupiah | Mata uang tidak disebut | Nilainya sama. Mata uangnya perlu dipastikan (**G3**) |
+| Revenue per malam inap | Termasuk pajak dan service | `lodging`, nett | **Definisi berbeda**, jadi tidak ditampilkan (V11) |
+| Jam booking | Tidak ada | Tidak ada | Tidak tersedia di keduanya (E) |
+| Properti | Empat properti terpisah | Canggu dan Ubud dalam satu akun, dipisah dari isi barisnya | Setara untuk Pick Up. Kamar out of order Canggu dan Ubud belum dapat dipisah |
+| Tanggal yang dapat dibaca | Uluwatu 22 Desember 2026 | 17–31 Desember 2026 dan 25–31 Desember 2025 | **Cakupan berbeda** |
+
+Karena itu satu laporan hanya memakai satu sumber, dan namanya selalu ditulis. Perbandingan keduanya tidak menjadikan VHP Direct API sumber resmi; itu menunggu penerimaan G3.
+
 ## Yang memakai hasilnya
 
 Server aplikasi hanya membaca agregat yang sudah ditarik. Ia tidak menerima kredensial VHP dan tidak pernah memanggil VHP. Fitur ini hanya aktif bila `GRUN_VHP_DATA_DIR` diisi, saat ini di `:43112` saja.

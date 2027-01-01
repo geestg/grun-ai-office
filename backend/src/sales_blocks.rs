@@ -1106,6 +1106,28 @@ mod tests {
     }
 
     #[test]
+    fn a_period_with_a_gap_still_shows_its_known_days_without_a_total() {
+        use crate::reports::{Kind, PARTIAL};
+        let range = DateRange { start: day("2026-12-26"), end: day("2027-01-01") };
+        let some = |dates: &[(&str, u64)]| dates.iter().map(|(date, nights)| (day(date), produced([1, *nights, 100], &[("OTA", [1, *nights, 100])]))).collect::<BTreeMap<_, _>>();
+        let days = some(&[("2026-12-26", 3), ("2026-12-27", 8), ("2026-12-28", 0), ("2026-12-30", 5)]);
+        for kind in [Kind::PickUp, Kind::SalesProduction] {
+            let found = report(range, Some(days.clone())).document(kind).unwrap();
+            found.validate().unwrap();
+            assert_eq!(found.status, PARTIAL);
+            assert!(found.kpis.iter().all(|kpi| kpi.value.is_null()), "total sebagian tidak ditampilkan sebagai total");
+            assert!(found.missing[0].reason.starts_with("4 dari 7 tanggal terbaca. Tanpa data: 29 Desember 2026, 31 Desember 2026 sampai 1 Januari 2027."), "{}", found.missing[0].reason);
+            let public = found.public();
+            assert_eq!(public["sections"].as_array().unwrap().len(), 1, "kanal dan pembanding menunggu periode utuh");
+            // Nol yang dikonfirmasi tetap nol, tanggal tanpa data tetap kosong.
+            assert_eq!(public["sections"][0]["chart"]["measures"][0]["series"][0]["values"], serde_json::json!([3.0, 8.0, 0.0, null, 5.0, null, null]));
+        }
+        assert!(report(range, Some(days.clone())).document(Kind::Channels).is_err());
+        assert!(report(range, Some(some(&[("2026-12-26", 3)]))).document(Kind::PickUp).is_err(), "satu tanggal bukan laju");
+        assert!(report(range, None).document(Kind::PickUp).is_err(), "sumber yang gagal tetap menyebut kegagalannya");
+    }
+
+    #[test]
     fn a_target_needs_confirmed_capacity_for_the_property_and_period() {
         let date = day("2026-12-22");
         let known = Capacity {

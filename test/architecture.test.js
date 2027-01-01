@@ -202,6 +202,24 @@ test('LinkedIn di dalam Social Media: merek terpisah, laporan lama dan ID-nya te
   for (const report of reports.filter(({ kind }) => kind === 'linkedin')) assert.match(report.id, /^\d{4}-\d{2}-\d{2}\.\d+\.social-media$/);
 });
 
+test('Satu tanggal yang belum dimuat meninggalkan celah di Day by Day, bukan laporan kosong atau total yang keliru', async (t) => {
+  const app = await startOffice();
+  t.after(app.stop);
+  const gap = wita(-3);
+  app.state.missing.add(gap);
+  const read = async (kind) => (await (await app.get(`/api/office/modules/sales-pick-up?laporan=${kind}&properti=uluwatu&periode=7-hari`)).json());
+  const { document } = await read('pick-up');
+  assert.equal(document.status, 'parsial');
+  const days = document.sections.find(({ title }) => title === 'Day by Day');
+  const values = days.chart.measures[0].series[0].values;
+  assert.deepEqual([values.length, values.filter((value) => value === null).length], [7, 1]);
+  assert.ok(document.kpis.slice(0, 4).every(({ value }) => !/\d/.test(value ?? '')), JSON.stringify(document.kpis));
+  assert.ok(!document.sections.some(({ title }) => ['Channels', 'Pembanding', 'Pick Up Report'].includes(title)), 'yang membutuhkan periode utuh ditahan');
+  assert.match(document.findings[0], /^6 dari 7 tanggal sudah terbaca/);
+  const channels = await read('channels');
+  assert.ok(!channels.document && /belum lengkap/.test(channels.reason), 'kanal tidak dapat dijawab dari periode yang berlubang');
+});
+
 test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filternya', async (t) => {
   const app = await startOffice();
   t.after(app.stop);

@@ -20,10 +20,10 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | P1 | View pace dan on the books 120 malam | Pemilik VHP bersama Revenue, lalu administrator database | Persetujuan tertulis dan nama view yang aktif |
 | ☐ | P2 | Metode forecast dan target revenue bulanan | Revenue | Metode, sumber, asumsi, dan target per properti yang disahkan |
 | ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T5 dan nama view yang aktif |
-| ☐ | S1 | Akun Instagram, Facebook, dan Pinterest resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
+| ☐ | S1 | Akun Instagram, Facebook, Pinterest, dan TikTok resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
-| ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap |
+| ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md) |
 | ☐ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Persetujuan. Jadwalnya tetap; yang berubah hanya cara berhenti saat sesi ditolak |
 | ☐ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Persetujuan. Rilis dan penyimpanannya tetap |
 | ☐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Persetujuan mengubah `.wslconfig`, lalu Windows dimulai ulang |
@@ -48,7 +48,7 @@ Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesann
 | 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
 | 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
 | 7 | Pengambilan harga Google Hotels | P3 | Manager | Pengambilan terakhir 22 Desember 2026. Satu putaran 30 malam untuk tiga properti memakai 90 pencarian |
-| 8 | Tarif booking engine | P4 | Pengelola booking engine | Google Hotels tidak memuat tipe kamar maupun syarat pembatalan untuk Situs Resmi, jadi paritas yang setara tidak dapat dihitung darinya |
+| 8 | Tarif booking engine | P4 | Pengelola booking engine | Google Hotels tidak memuat tipe kamar maupun syarat pembatalan untuk Situs Resmi, jadi paritas yang setara tidak dapat dihitung darinya. Paket OTA juga tidak disebut, jadi sisi OTA perlu sumber lain |
 | 9 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
 
 P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
@@ -135,6 +135,14 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 >
 > Mohon kirim juga target revenue bulanan per properti yang sudah disahkan, beserta metode dan asumsi forecast bila angkanya ingin ditampilkan. Tanpa itu, target dan forecast tidak kami tampilkan.
 
+### P4. Pengelola booking engine, bersama Revenue
+
+> Kami ingin membandingkan tarif situs resmi dengan OTA secara setara. Mohon beri akses baca, atau ekspor terjadwal, untuk tarif publik ketiga properti GRÜN: 1 kamar, 2 dewasa, 1 malam, mulai dari 30 malam ke depan.
+>
+> Yang diperlukan per tarif: tipe kamar, paket, syarat pembatalan, serta total sesudah pajak, service, dan biaya wajib. Mohon sebutkan juga batas request per hari dan biayanya. Data tamu dan reservasi tidak diperlukan.
+>
+> Untuk Revenue: mohon kirim nama kamar di Booking.com, Agoda, dan Trip.com untuk setiap tipe kamar resmi, dan dari mana paket serta syarat tarif OTA dapat dibaca.
+
 ### R. Pemilik data tamu, untuk Repeat Guest
 
 > Kami meminta persetujuan untuk satu view agregat tamu berulang GRÜN Uluwatu. Pencocokan memakai email dan telepon di dalam database. Yang keluar hanya jumlah: tamu teridentifikasi, tamu berulang, sebaran kunjungan, sumber reservasi, asal tamu, tren bulanan, dan booking mendatang.
@@ -145,7 +153,7 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 
 ### S. Marketing, untuk Social Media
 
-> Mohon sambungkan akun resmi GRÜN Resorts dan Stilt Studios untuk Instagram, Facebook, dan Pinterest di Windsor.ai, dengan akses baca. Akun Instagram yang tersambung sekarang bukan akun kedua brand, jadi tidak kami pakai.
+> Mohon sambungkan akun resmi GRÜN Resorts dan Stilt Studios untuk Instagram, Facebook, Pinterest, dan TikTok di Windsor.ai, dengan akses baca. Mohon kirim juga nama dan ID setiap akun, supaya akun lain tidak ikut terbaca. Akun Instagram yang tersambung sekarang bukan akun kedua brand, jadi tidak kami pakai.
 
 ### E1. Sales/Event
 
@@ -253,6 +261,24 @@ SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql
 ### S. Kanal organik dan iklan
 
 Keadaan Windsor.ai pada 31 Desember 2026, diperiksa dua kali dan hanya baca: LinkedIn Organic kedua brand tersambung. Instagram tersambung ke akun yang bukan milik perusahaan dan tidak dipakai. Facebook, Pinterest, TikTok, YouTube, Google Ads, Meta Ads, dan Google Analytics belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
+
+Kolom yang akan dipakai, menurut daftar kolom resmi Windsor.ai per 2 Januari 2027. Belum satu pun dibaca dari akun nyata.
+
+| Laporan | [Instagram](https://windsor.ai/documentation/fields/instagram/) | [Facebook](https://windsor.ai/data-field/facebook_organic/) | [Pinterest](https://windsor.ai/data-field/pinterest_organic/) | [TikTok](https://windsor.ai/documentation/fields/tiktok-organic/) |
+| --- | --- | --- | --- | --- |
+| Tayangan | `views`. `impressions` sudah usang | `post_impressions_organic`, per konten | `pin_impression` | `video_views` |
+| Reach harian | `reach` | `page_total_media_view_unique`, perkiraan | Tidak tersedia | `unique_video_views` |
+| Interaksi | `total_interactions` | `page_post_engagements` | `pin_save`, `pin_click`, `pin_outbound_click`, `pin_total_reactions`, `pin_total_comments` | `likes`, `comments`, `shares` |
+| Followers baru | `follower_count_1d`, 30 hari terakhir saja | `page_daily_follows` | Tidak tersedia, hanya jumlah saat ini | `followers_count`, nilai bersih |
+| Konten | `media_views`, `media_reach`, `media_engagement` | `post_impressions_organic`, `post_clicks` | Semua kolom `pin_` di atas | `video_views_count`, `video_reach` |
+
+Tiga hal yang perlu diputuskan atau diperiksa sebelum angkanya tampil:
+
+1. **Facebook:** tayangan datang per konten sedangkan interaksi per halaman, jadi engagement rate-nya belum boleh dihitung dari keduanya.
+2. **Instagram:** `total_interactions` mencakup interaksi pada konten yang dipromosikan. Sebut begitu, atau pakai jumlah per konten.
+3. **Instagram dan TikTok:** riwayat pendek. Followers baru tidak dapat diambil mundur lebih dari yang disediakan platform.
+
+Setiap akun dicocokkan dengan ID dan nama brand pada setiap pembacaan, seperti LinkedIn sekarang. Akun yang tidak ada di daftar itu ditolak.
 
 ### Kebutuhan dari keempat berkas acuan
 
