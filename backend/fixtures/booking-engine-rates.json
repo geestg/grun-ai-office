@@ -1,0 +1,86 @@
+{
+  "ota": {
+    "property": "GRÜN Uluwatu",
+    "roomType": "Cabin Demo (OTA)",
+    "checkIn": "2027-01-20",
+    "checkOut": "2027-01-21",
+    "rooms": 1,
+    "adults": 2,
+    "children": 0,
+    "currency": "IDR",
+    "package": "room-only",
+    "cancellationPolicy": "non-refundable",
+    "publicRate": true,
+    "taxIncluded": true,
+    "serviceIncluded": true,
+    "mandatoryFeesIncluded": true,
+    "stayTotalMinor": 95000000,
+    "readAt": "2027-01-10T09:30:00+08:00"
+  },
+  "official": {
+    "source": "Fixture sintetis",
+    "property": "GRÜN Uluwatu",
+    "readAt": "2027-01-10T09:00:00+08:00",
+    "currency": "IDR",
+    "search": {
+      "checkIn": "2027-01-20",
+      "checkOut": "2027-01-21",
+      "rooms": 1,
+      "adults": 2,
+      "children": 0,
+      "childAges": []
+    },
+    "rates": [
+      {
+        "roomType": "Cabin Demo",
+        "sellerNames": [
+          "Cabin Demo (OTA)"
+        ],
+        "package": "room-only",
+        "cancellationPolicy": "non-refundable",
+        "publicRate": true,
+        "taxIncluded": true,
+        "serviceIncluded": true,
+        "mandatoryFeesIncluded": true,
+        "stayTotalMinor": 100000000
+      },
+      {
+        "roomType": "Cabin Demo",
+        "sellerNames": [
+          "Cabin Demo (OTA)"
+        ],
+        "package": "breakfast",
+        "cancellationPolicy": "non-refundable",
+        "publicRate": true,
+        "taxIncluded": true,
+        "serviceIncluded": true,
+        "mandatoryFeesIncluded": true,
+        "stayTotalMinor": 120000000
+      },
+      {
+        "roomType": "Cabin Demo",
+        "sellerNames": [
+          "Cabin Demo (OTA)"
+        ],
+        "package": "room-only",
+        "cancellationPolicy": "refundable until 2027-01-18T18:00:00+08:00",
+        "publicRate": true,
+        "taxIncluded": true,
+        "serviceIncluded": true,
+        "mandatoryFeesIncluded": true,
+        "stayTotalMinor": 110000000
+      },
+      {
+        "roomType": "Suite Demo",
+        "sellerNames": [],
+        "package": "room-only",
+        "cancellationPolicy": "non-refundable",
+        "publicRate": true,
+        "taxIncluded": true,
+        "serviceIncluded": true,
+        "mandatoryFeesIncluded": true,
+        "stayTotalMinor": 200000000
+      }
+    ]
+  }
+}

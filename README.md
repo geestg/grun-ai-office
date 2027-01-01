@@ -61,6 +61,8 @@ Buka agen **Paritas Tarif** dan kirim `/paritas` diikuti objek JSON dengan dua t
 
 Selisih dihitung sebagai `(OTA − direct) ÷ direct × 100` hanya untuk tarif yang setara. **Parity** mencakup −2% hingga +2% secara inklusif berdasarkan rasio sebelum pembulatan. Di bawah −2% hasilnya **Undercut**, dan di atas +2% **Website unggul**. Perbedaan kondisi atau informasi yang kurang menghasilkan **Tidak dapat dibandingkan** dengan alasan spesifik, tanpa persentase.
 
+`direct` dapat diganti `official`, yaitu satu pembacaan booking engine menurut [kontraknya](contracts/booking-engine-rates.md). Agen lalu memilih tarif resmi termurah yang semua syaratnya sama. Contohnya ada di [fixture ini](backend/fixtures/booking-engine-rates.json). Sumber aslinya menunggu P4, jadi belum ada tarif booking engine yang dibaca.
+
 **Pilot Forest Cabin, Grün Uluwatu.** Untuk 20–21 Desember 2026, satu kamar dan dua dewasa, SwiftBook menampilkan Forest Cabin Room Only Rp1.300.000 dengan label *Tax Inclusive* pada 13 Desember pukul 23.40.21 WITA. Cakupan biaya layanan belum terkonfirmasi. Penawaran Forest Cabin dari Booking.com, Agoda, dan Trip.com di SerpApi Google Hotels pada pukul 23.39.37 WITA belum memastikan paket Room Only dan total termasuk pajak serta biaya layanan. Penawaran dengan pembatalan gratis hingga 14 Desember pukul 23.59 juga berbeda dari aturan direct yang mencantumkan penalti 100% dalam tujuh hari sebelum kedatangan dan biaya pembayaran 3% untuk pembatalan. Hasil pilot **Tidak dapat dibandingkan**. [SwiftBook resmi](https://www.swiftbook.io/inst/#home?propertyId=242NT4YAfjFdRqY2Pc4NDM=&JDRN=Y) · [SerpApi Google Hotels](https://serpapi.com/google-hotels-api)
 
 ## A2A JSON-RPC
