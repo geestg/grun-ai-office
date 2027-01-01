@@ -671,7 +671,7 @@ impl Runtime {
     /// Permintaan laporan dari pesan ini, atau dari pertanyaan yang baru saja dijawab manajer.
     fn report_request(&self, task: &Task, agent: &Agent, message: &str) -> Option<Request> {
         self.sources.as_ref().filter(|_| agent.id == "coordinator")?;
-        let now = chrono::Utc::now().fixed_offset();
+        let now = crate::clock::now().fixed_offset();
         if let Some(request) = Request::parse(message, now) {
             return Some(request);
         }
@@ -694,7 +694,7 @@ impl Runtime {
         events: &Events,
         cancel: &CancellationToken,
     ) -> Result<Output> {
-        let now = chrono::Utc::now().with_timezone(&crate::sales_production::WITA);
+        let now = crate::clock::now().with_timezone(&crate::sales_production::WITA);
         let order = match request.order(now) {
             Ok(order) => order,
             Err(question) => return Ok(Output::Question(question)),

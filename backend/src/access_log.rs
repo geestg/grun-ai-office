@@ -13,7 +13,7 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use chrono::{SecondsFormat, Utc};
+use chrono::SecondsFormat;
 use std::{
     env,
     ffi::OsStr,
@@ -88,7 +88,7 @@ async fn log(State(sink): State<Sink>, request: Request, next: Next) -> Response
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
-    let time = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let time = crate::clock::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     sink.write(&line(&time, &method, &path, response.status().as_u16(), started.elapsed().as_millis()));
     response
 }

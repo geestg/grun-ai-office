@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use chrono::{Days, NaiveDate};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 /// Hari biasa: rata-rata hari yang sama pada empat minggu terakhir.
@@ -181,7 +181,7 @@ mod tests {
         let value = |label: &str| out.kpis.iter().find(|kpi| kpi.label == label).unwrap().value.as_f64();
         assert_eq!([value("Room nights hari ini"), value("Kemarin, jam yang sama"), value("Minggu lalu, jam yang sama"), value("Kekuatan hari")], [Some(30.0), Some(20.0), Some(30.0), Some(20.0)]);
         let sections = &out.public()["sections"];
-        let today: Vec<_> = sections[0]["chart"]["measures"][0]["series"][0]["values"].as_array().unwrap().iter().map(Value::as_f64).collect();
+        let today: Vec<_> = sections[0]["chart"]["measures"][0]["series"][0]["values"].as_array().unwrap().iter().map(serde_json::Value::as_f64).collect();
         assert!(today[9] == Some(30.0) && today[10..].iter().all(Option::is_none), "{today:?}");
         assert_eq!(sections[0]["rows"][9][4], "20", "rata-rata empat minggu: (3+1+1+3) ÷ 4 × 10 jam");
         assert!(out.findings[1].starts_with("Hari kuat"), "{:?}", out.findings);

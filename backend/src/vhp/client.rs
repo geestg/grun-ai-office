@@ -164,7 +164,7 @@ impl Client {
         let unit = if crate::hermes::fixture_enabled() { Duration::from_millis(5) } else { Duration::from_secs(2) };
         for attempt in 0.. {
             self.spend()?;
-            let (at, clock) = (Utc::now().with_timezone(&crate::sales_production::WITA), Instant::now());
+            let (at, clock) = (crate::clock::now().with_timezone(&crate::sales_production::WITA), Instant::now());
             let answer = self.send(path, body, seconds);
             let date = |names: [&str; 2]| names.iter().find_map(|name| body["request"][name].as_str());
             audit(&self.data, json!({"waktu": at, "peristiwa": "request", "akun": self.account.id(), "jalur": path, "mulai": date(["fromDate", "fdate"]), "akhir": date(["toDate", "tdate"]),
