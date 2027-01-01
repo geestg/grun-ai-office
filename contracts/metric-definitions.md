@@ -1,6 +1,6 @@
 # Definisi metrik yang menunggu persetujuan
 
-Status 31 Desember 2026: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
+Status 1 Januari 2027: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
 
 Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
 
@@ -51,7 +51,7 @@ Pemberi keputusan: pemilik operasional properti.
 
 ## Pricing & Yielding
 
-Pemberi keputusan: Revenue. Aturan awalnya mengikuti Pricing Cockpit. Belum ada yang tampil dengan data nyata.
+Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit dan belum tampil dengan data nyata. Y6 sudah tampil sebagai sinyal harga, bukan paritas tarif.
 
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
@@ -60,6 +60,7 @@ Pemberi keputusan: Revenue. Aturan awalnya mengikuti Pricing Cockpit. Belum ada 
 | Y3 | Delta dan gap | Delta = okupansi on the books − pace. Gap room nights = jumlah delta × kamar jual. Gap revenue = gap × ADR yang sudah terjual pada pekan yang sama | Apakah ADR pekan itu dasar yang tepat? | Setuju, dan sebut sebagai perkiraan |
 | Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
 | Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
+| Y6 | Selisih harga per malam inap | (Harga penjual termurah − Situs Resmi) ÷ Situs Resmi, dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Sampai 2% dibaca setara. Malam tanpa harga resmi yang sebanding dibiarkan kosong | Apakah tipe kamar dan syarat pembatalan wajib dicocokkan dulu, dan seberapa sering harganya diambil ulang? | Pakai sebagai sinyal untuk memeriksa booking engine. Ambil ulang setiap hari setelah kuotanya disetujui |
 
 Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90, dan 120 malam mulai malam ini.
 

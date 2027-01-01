@@ -409,3 +409,32 @@ Seluruh progres Coordinator Workspace kini ada di `main`. Mulai sekarang `main` 
 3. Di Asus, `python3 scripts/preview_workspace.py` memasang HEAD ke `:43112`.
 
 **Langkah berikutnya:** [permintaan akses data](contracts/data-access-request.md) dan [roadmap](contracts/capability-matrix.md#roadmap).
+
+## Handoff: hasil per fungsi dan arsip di tempat, harga per malam · 1 Januari 2027, malam
+
+Halaman Koordinator tetap satu halaman. Memilih fungsi atau versi arsip kini mengganti area laporan utama di tempat, dan Pricing & Yielding punya grafik selisih harga per malam inap.
+
+| Bagian | Keadaan |
+| --- | --- |
+| Hasil per fungsi | Setiap baris berisi kelengkapan data, satu angka, dan satu grafik kecil dari laporan tersimpan. Di ponsel grafiknya selebar kartu |
+| Arsip laporan | Batang jumlah versi per kategori membuka daftar versi di kartu yang sama |
+| Fokus | Kembali ke tombol asalnya setiap kali panel ditutup. Diuji delapan kali berturut-turut pada dua ukuran layar |
+| Laporan yang terbit saat pemeriksaan berjalan | Tampil lewat satu pemeriksaan susulan, tanpa menunggu menit berikutnya |
+| Gulir halus | Lenis juga dipakai di percakapan. Jawaban yang sedang ditulis tidak menarik manajer yang sedang menggulir ke atas |
+| Selisih harga per malam | Garis terhadap Situs Resmi, sampai 30 malam. Malam kosong memutus garisnya. Cakupan dan umur harganya disebut di laporan |
+| Label tanggal | Sesudah pergantian tahun, "25–31 Des 2026" menimpa angka di sebelahnya. Tahunnya kini hanya disebut bila tanggalnya lebih dari setengah tahun dari hari ini |
+
+**Tes:** 181 tes Rust, 105 tes Node, dan build produksi lulus. Pada putaran E2E penuh, 18 dari 19 langkah lulus dan **Satu halaman** gagal di 390 px. Setelah susunan barisnya diperbaiki, langkah itu diulang bersama **Halaman Koordinator satu layar** dan **Gerak dan tampilan**, dan ketiganya lulus. E2E dijalankan dalam tiga grup bersamaan; empat grup membuat halaman pertama melewati batas tunggunya. Kegagalan lain dan sebabnya:
+
+- Pengukuran buka-tutup panel ikut menghitung polling 60 detik. Polling itu kini ditahan selama pengukuran, jadi yang dihitung hanya pemeriksaan yang dipicu panel.
+- Langkah **Satu halaman** tidak termasuk yang membangun ulang biner Rust. Sudah ditambahkan.
+- Status baris yang terpotong di 390 px ditemukan oleh assertion baru.
+
+**Briefing terjadwal, diperiksa 1 Januari 2027 pukul 23.20 WITA**
+
+- WSL mati dari 31 Desember 18.18 sampai 1 Januari 22.33 WITA. Jadwal 31 Desember 19.05, lalu 1 Januari 08.05 dan 13.05, tidak berjalan dan tidak disusulkan. Hanya jadwal terakhir hari itu yang disusulkan, sesuai rancangannya.
+- Jadwal 1 Januari 19.05 berjalan mulai 22.59 setelah sekali terputus. Statusnya **gagal**: Supabase menolak memperpanjang sesi pembaca. Jaringannya hidup, dan perintah `--supabase-ro-refresh` mendapat penolakan yang sama.
+- Terbit satu versi, `2027-01-01.1`. Pick Up disebut gagal dibaca dan angka terakhirnya dipertahankan. Percobaan berikutnya mencatat isi tidak berubah dan tidak menerbitkan versi baru.
+- **Yang dibutuhkan:** manager login ulang di terminal Asus dengan `python3 scripts/supabase-ro-login.py` (A3).
+
+**Proses di Asus:** `:3101` hidup kembali sendiri setelah WSL dimulai ulang. `:43102` mati bersama WSL dan tidak dinyalakan dalam sesi ini, karena perintahnya melarang menyentuhnya. Briefing tetap terbit tanpa server itu, dan `:43112` membaca penyimpanannya langsung. Untuk menyalakannya: `python3 scripts/preview.py --restart` dari worktree `ui-grun`. Penarikan VHP otomatis tetap mati.

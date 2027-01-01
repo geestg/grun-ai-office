@@ -10,6 +10,8 @@ Berlaku untuk halaman Koordinator, Morning Board, analisis setiap fungsi, serta 
 | Gambar statis | `backend/src/reports/chart.rs` | Satu gambar vektor yang dipakai HTML dan PDF |
 | Grafik penjualan | `backend/src/sales_blocks/charts.rs` | Satu pembangun untuk laporan, briefing, dan analisis Sales & Pick Up |
 | Grafik fungsi lain | `backend/src/modules/` | Pricing, Social Media, Guest Analytics, dan Operations |
+| Selisih harga per malam | `backend/src/google_hotels.rs`, `PriceNights` | Satu pembangun untuk Pricing & Yielding dan laporan Harga tampil |
+| Ringkasan fungsi dan arsip | `backend/src/reports/glance.rs` | Satu angka dan satu grafik kecil per fungsi, serta jumlah versi per kategori |
 | Susunan laporan | `src/report-layout.js` | Grafik utama di samping temuan, lalu semua grafik lain langsung di bawahnya. Tabelnya ada di PDF dan HTML |
 | Penyaji browser | `src/chart.js` | Posisi, tooltip, keyboard, pilihan ukuran, dan gerak |
 
@@ -39,6 +41,7 @@ Grafik tidak membawa angka sendiri. Ia menunjuk kolom tabel pada bagian yang sam
 | Naik atau turun dari periode lain? | `grouped`, dua atau tiga periode | MoM dan YoY per kanal, tayangan organik per brand, revenue bulan inap terhadap tahun lalu |
 | Seberapa jauh dari acuan? | `diverging`, batang kiri dan kanan dari titik acuan | Perubahan MoM/YoY, Strength of the Day, delta dan gap terhadap standard pace, harga tampil terhadap Situs Resmi |
 | Bagaimana bergerak dari hari ke hari? | `line`, satu titik per tanggal | Day by Day, Room Production, tayangan organik, okupansi terhadap standard pace, repeat guest per bulan |
+| Malam mana yang jauh dari acuan? | `line` dengan acuan bernama di titik nol | Selisih harga terendah per malam inap terhadap Situs Resmi |
 | Kombinasi mana yang menonjol? | `heatmap`, dua dimensi kategori | Property × Channel, okupansi menurut properti dan tanggal inap |
 | Properti mana yang berbeda polanya? | `line` dengan `shared`, satu grafik kecil per properti | On the books dan standard pace tiga properti |
 | Sudah mencapai target? | `bullet`, nilai dan garis target | Fill-up Target setelah kapasitas resmi ada, dan target revenue yang sudah disahkan |
@@ -49,6 +52,8 @@ Aturan tambahan:
 - Angka tunggal ditampilkan sebagai KPI.
 - Lebih dari 15 baris dipotong pada grafik dan jumlahnya disebutkan. Tabelnya tetap lengkap.
 - Baris jumlah tidak digambar bersama bagian-bagiannya.
+- Garis mulai dari nol. Hanya garis selisih dengan acuan bernama di nol yang boleh turun di bawahnya. Yang diberi angka titik terendahnya, bukan puncaknya.
+- Nama titik acuan ditulis di ruang paling lengang di sepanjang garisnya, di layar maupun di PDF dan HTML.
 - Harga tampil Google Hotels bukan paritas tarif yang sudah divalidasi. Selisih sampai 2% dibaca setara.
 
 ## Bentuk yang belum dipakai
@@ -70,11 +75,18 @@ Aturan tambahan:
 | Fungsi | Grafik utama | Tampil dengan data nyata |
 | --- | --- | --- |
 | Sales & Pick Up | Day by day, Strength of the Day, kanal, Property × Channel, MoM/YoY | Ya, untuk tanggal dan properti yang terbaca |
-| Pricing & Yielding | Pace, gap per pekan, heatmap okupansi, target | Jumlah kamar per malam dan harga tampil. Sisanya menunggu P1 dan P2 di [permintaan akses](data-access-request.md) |
+| Pricing & Yielding | Pace, gap per pekan, heatmap okupansi, target | Jumlah kamar per malam, harga tampil malam ini, dan selisih harga per malam inap. Sisanya menunggu P1 dan P2 di [permintaan akses](data-access-request.md) |
 | Social Media | Tayangan harian, perbandingan periode, engagement, followers, konten | LinkedIn kedua brand. Kanal lain menunggu akses |
 | Repeat Guest | Tren bulanan, distribusi kunjungan, sumber, asal tamu | Belum. Menunggu R1 |
 
 Metrik lintas platform tidak pernah dijumlahkan. Setiap baris dan seri menyebut platform dan brand-nya. Forecast hanya digambar bila metode, sumber, dan asumsinya tercatat.
+
+## Grafik kecil di Hasil per fungsi dan Arsip
+
+- Setiap fungsi punya satu angka dan satu grafik kecil, diambil dari tabel laporan yang sudah lolos pemeriksaan. Tidak ada angka baru.
+- Grafiknya menjawab pertanyaan utama fungsi itu: garis untuk Sales, selisih untuk Pricing, garis tayangan untuk Social Media. Grafik yang sudah tampil besar di area laporan utama tidak diulang; laporan lain yang masih sepekan menggantikannya.
+- Sumbunya milik sendiri dan tanpa angka. Nilainya ada di laporan utama.
+- Batang di Arsip menghitung **dokumen**, bukan hasil bisnis, dan judulnya menyebut itu.
 
 ## Status data
 
@@ -82,7 +94,7 @@ Metrik lintas platform tidak pernah dijumlahkan. Setiap baris dan seri menyebut 
 | --- | --- | --- |
 | Aktual | Titik atau batang penuh | Angka dan satuan |
 | Parsial | Titik kosong dan garis putus-putus | "Masih parsial, nilainya bisa berubah." |
-| Belum tersedia | Garis terputus, sel bertanda —, atau teks "belum tersedia" | "belum tersedia", tidak pernah 0 |
+| Belum tersedia | Garis terputus, sel bertanda —, atau teks "belum tersedia". Di bawah grafik disebut banyaknya tanggal yang kosong, atau bahwa garisnya terputus bila hanya sebagian seri yang kosong | "belum tersedia", tidak pernah 0 |
 | Nol terverifikasi | Batang nol dengan angka 0 | "Nol tercatat di sumber." |
 | Usang | Catatan "Datanya usang." | Waktu ambil tetap tampil |
 
@@ -105,7 +117,9 @@ Warna tidak pernah menjadi satu-satunya penanda. Selisih juga punya arah dan tan
 
 - Tooltip muncul saat elemen ditunjuk, difokus, atau disentuh.
 - Setiap grafik punya satu perhentian Tab. Panah, Home, dan End memindahkan titik; Escape menutup tooltip.
-- Batang dan garis tumbuh sekali saat pertama terlihat. Data yang sama tidak menggambar ulang apa pun. Data baru menggerakkan batang dari nilai lamanya.
+- Batang dan garis tumbuh sekali saat pertama terlihat. Data yang sama tidak menggambar ulang apa pun. Data baru menggerakkan batang, garis, dan titik dari nilai lamanya.
+- Memilih fungsi memindahkan nama, angka, dan grafik barisnya menjadi kepala area laporan utama. Fokus tetap di baris itu.
+- Roda tetikus dihaluskan dengan Lenis di halaman, panel baca, dan percakapan, hanya selama isinya melampaui wadahnya. Keyboard, sentuhan, dan batang gulir memakai gulir bawaan.
 - `prefers-reduced-motion` langsung menampilkan keadaan akhir.
 - HTML unduhan tetap interaktif tanpa skrip dan tanpa jaringan. PDF memakai ukuran pertama dan menyebut namanya.
 

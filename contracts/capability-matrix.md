@@ -1,6 +1,6 @@
 # Capability matrix GRÜN AI Office
 
-Keadaan 31 Desember 2026, sudah masuk `main`. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
+Keadaan 1 Januari 2027. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
 
 ## Cara membaca
 
@@ -17,13 +17,13 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | Modul | Dipakai dengan data nyata | Menunggu |
 | --- | --- | --- |
 | A. Sales Production | Pick Up, Channels, Property × Channel, Day by Day, Live Now, Strength of the Day | MoM dan YoY, jam booking, kapasitas, revenue per malam inap |
-| B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil | Standard pace, revenue, forecast, target |
+| B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil, selisih harga per malam inap | Standard pace, revenue, forecast, target |
 | C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
 | E. Paid Media dan funnel | Belum ada | Akun iklan, Google Analytics, WhatsApp |
 | F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
 
-Belum ada modul yang selesai seluruhnya.
+Belum ada modul yang selesai seluruhnya. Sejak 31 Desember 2026 siang sesi pembaca Supabase ditolak, jadi angka resmi Sales tidak bertambah sampai manager login ulang (A3).
 
 ## A. Sales Production
 
@@ -59,6 +59,7 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Revenue forecast · Pricing Cockpit | Paritas Tarif | Sama | Y5 | Bullet | Uji | Menunggu P2 | Belum | Metode dan asumsi yang disahkan |
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
+| Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | Aturannya sama dengan laporan satu malam. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
 
 ## C. Social Media
 
@@ -110,13 +111,14 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 
 Urutannya mengikuti jawaban yang paling banyak membuka angka.
 
-1. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
-2. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
-3. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
-4. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
-5. **P1 dan P2:** pace, revenue, forecast, dan target di Pricing & Yielding.
-6. **C, D, S1, S2, dan R1:** Sales CRM, kanal pemasaran, dan Guest Analytics.
-7. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
+1. **A3:** login ulang sesi pembaca Supabase. Membuka lagi Pick Up resmi dan briefing terjadwal.
+2. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
+3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
+4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
+5. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
+6. **P1, P2, dan P3:** pace, revenue, forecast, target, dan kesegaran harga di Pricing & Yielding.
+7. **C, D, S1, S2, dan R1:** Sales CRM, kanal pemasaran, dan Guest Analytics.
+8. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
 
 Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di tabel ini. Baris tidak naik ke **Nyata** hanya karena tampilannya sudah ada.
 
