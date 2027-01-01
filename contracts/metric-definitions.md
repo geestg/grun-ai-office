@@ -119,6 +119,7 @@ Pemberi keputusan: Marketing.
 | G4 | Konversi Google Ads | Kolom `conversions`, digabung dari semua akun dengan mata uang yang sama | Aksi mana yang dihitung sebagai konversi? | Hanya booking dan permintaan kamar |
 | G5 | Belanja Meta Ads | Kontrak meminta rupiah per tanggal akun | Mata uang, pajak, dan zona waktu akun | Ikuti angka Ads Manager |
 | G6 | Sinyal media sosial di briefing | Perubahan mingguan sedikitnya 20% | Apakah batas ini tepat? | Setuju untuk awal |
+| G7 | CTR dan biaya per klik | CTR = seluruh klik ÷ seluruh tayangan. Biaya per klik = seluruh belanja ÷ seluruh klik, pada platform dan periode yang sama. Bukan rata-rata harian. Biaya per booking tidak dihitung, karena klik dan booking belum punya kunci penghubung | Setuju? | Setuju |
 
 ## Guest Happiness
 

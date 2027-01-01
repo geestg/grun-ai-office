@@ -15,6 +15,7 @@ pub enum Source {
     CompanyDrive,
     SalesCrm,
     Operations,
+    Ads,
 }
 
 impl Source {
@@ -26,6 +27,7 @@ impl Source {
             Self::CompanyDrive => "dokumen perusahaan",
             Self::SalesCrm => "Sales CRM",
             Self::Operations => "Operations",
+            Self::Ads => "iklan berbayar",
         }
     }
 }
@@ -77,6 +79,7 @@ impl Consent {
                 "operations" => bail!(
                     "Data Operations belum dapat dikirim ke Luna. Izin dan penyaring kolomnya menunggu Issue #10."
                 ),
+                "ads" => Source::Ads,
                 _ => bail!("GRUN_LUNA_APPROVED_SOURCES memuat sumber yang tidak dikenal."),
             };
             add(&mut approved, &[source]);

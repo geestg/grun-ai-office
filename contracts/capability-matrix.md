@@ -92,8 +92,8 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4 | Belum ada | Belum | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
-| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5 | Belum ada | Belum. Kontrak barisnya siap | Menunggu D | Belum | Akun dan izin `ads_read` |
+| Google Ads · Sales Production (4) | Google Ads | `ai_office_google_ads_daily_v1` atau Windsor.ai | G4, G7 | Garis, selisih | Uji: belanja, klik, CTR, biaya per klik | Menunggu A1, A2, atau S2 | Belum | Pilih satu jalur, lalu tulis pembacanya |
+| Meta Ads · Sales Production (4) | Meta Ads | Meta atau Windsor.ai | G5, G7 | Sama dengan Google Ads | Belum tampil. Kontrak dan pengolahannya sama dengan Google Ads | Menunggu D | Belum | Akun dan izin `ads_read` |
 | Google Analytics · Sales Production (4) | Belum ditetapkan | `ai_office_web_daily_v1` | G1–G3 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
 | WhatsApp enquiries · Sales Production (4) | Belum ditetapkan | `ai_office_whatsapp_hourly_v1` | W1–W4 | Belum ada | Belum | Menunggu A1, A2 | Belum | Persetujuan sumber |
 | Funnel · Sales Production (4) | Revenue & Yield | Keempat sumber di atas dan VHP | Rasio hanya pada periode dan properti yang sama | Tabel tahap | Nyata untuk booking dan room nights. Tahap lain kosong dengan alasannya | Menunggu A1, D | Belum | Kunci penghubung sebelum atribusi |

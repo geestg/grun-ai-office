@@ -492,3 +492,19 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 `:43102` dinyalakan lagi pukul 23.52 WITA dari rilis lamanya, `0d98940`. Biner dan 38 berkas penyimpanannya tidak berubah, dan `:3101` tidak tersentuh.
 
 **Koreksi:** handoff sebelumnya menyebut pembanding tahun lalu sudah tampil untuk 7 hari. Yang tampil hanya pembanding periode sebelumnya. Pembanding tahun lalu untuk 25–31 Desember membutuhkan 1 Januari 2026, yang belum ditarik dari VHP.
+
+## Handoff: Sales, Pricing, Social Media, dan Paid Media · 2 Januari 2027
+
+| Modul | Yang berubah |
+| --- | --- |
+| Sales & Pick Up | Periode yang satu tanggalnya belum dimuat tetap menampilkan Day by Day dengan celahnya. Total, kanal, dan pembanding ditahan sampai periodenya utuh. Sebelumnya seluruh laporan ditolak |
+| Rekonsiliasi VHP | [Perbedaan definisi dan cakupan](contracts/vhp-api.md#perbedaan-definisi-dan-cakupan) ditulis per hal, untuk diputuskan pemilik data (G3). VHP Direct API belum menjadi sumber resmi |
+| Pricing & Yielding | [Kontrak tarif booking engine](contracts/booking-engine-rates.md) dan pembandingnya selesai. Selisih hanya dihitung bila kamar, tanggal, okupansi, paket, pembatalan, dan biayanya sama |
+| Social Media | Engagement rate dibuktikan sebagai total dibagi total, dihitung ulang pada data nyata kedua brand untuk 7 dan 30 hari. Periode sebelumnya ikut ditampilkan. Followers baru kini hanya yang organik, sesuai M4 |
+| Paid Media | Belanja, klik, CTR, dan biaya per klik selesai dengan data contoh. Di produksi alasannya tetap tampil sampai akunnya terhubung |
+
+**Temuan untuk P4:** tarif booking engine saja belum cukup untuk paritas yang setara. Dari 90 pengambilan Google Hotels, tidak satu pun menyebut paket OTA, dan hanya 374 dari 1.726 penawaran OTA menyebut nama kamar. Sisi OTA perlu dibaca dari extranet atau channel manager, atau diperiksa manager.
+
+**Briefing 2 Januari:** versi `2027-01-02.1` terbit pukul 00.11 WITA karena pemeriksaan sinkronisasi membuka `:43102`, bukan karena penjadwal. Rilis di sana membuat briefing pertama hari itu saat alamatnya dibuka. `:43112` mengikutinya dalam beberapa detik. Bukti penjadwal berikutnya adalah catatan job pukul 08.05 WITA.
+
+**Uji E2E:** dua langkah pernah gagal sekali saat beberapa kelompok berjalan bersamaan, lalu lulus saat diulang sendiri. Pemeriksaan ticker kini menunggu digitnya berhenti sebelum membaca nilai akhirnya.
