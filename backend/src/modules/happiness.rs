@@ -3,6 +3,7 @@
 
 use crate::{
     briefing::day,
+    consent::Source,
     reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, Section, Table, Unit, shown},
 };
 use anyhow::{Result, ensure};
@@ -97,6 +98,7 @@ impl Happiness {
     pub(super) fn document(&self) -> Document {
         let mut out = Document::new(Kind::GuestHappiness, self.property.clone(), "tanggal ulasan dan check-out WITA", self.since, self.as_of);
         out.synthetic = self.source == "Fixture sintetis";
+        out.sources = vec![Source::Operations];
         let say = |value: Value, unit: Unit| shown(&value, unit).unwrap_or_default();
         let sum = |of: fn(&Month) -> u64| self.months.iter().map(of).sum::<u64>();
         let (reviews, scored, low, unanswered) = (sum(|month| month.reviews), sum(|month| month.scored), sum(|month| month.low), sum(|month| month.unanswered_low));
