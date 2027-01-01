@@ -10,6 +10,8 @@ pub(crate) enum Property {
 }
 
 impl Property {
+    pub(crate) const ALL: [Self; 3] = [Self::Uluwatu, Self::Canggu, Self::Ubud];
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Uluwatu => "GRÜN Uluwatu",

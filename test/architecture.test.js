@@ -165,6 +165,10 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['paid-media?platform=whatsapp&periode=7', ['line', 'ranking', 'diverging']],
     ['operations', ['grouped', 'bullet']],
     ['b2b-mail', []],
+    ['sales-pick-up?laporan=per-jam&properti=canggu', ['line', 'diverging']],
+    ['pricing-yielding?laporan=pembanding&properti=ubud', ['line', 'ranking']],
+    ['pricing-yielding?laporan=peringkat-ota&properti=uluwatu', ['grouped', 'ranking']],
+    ['b2b-mail?laporan=kotak-masuk', ['ranking', 'line']],
   ]) {
     const { document, reason, filters } = await module(path);
     assert.ok(document, `${path}: ${reason}`);
@@ -311,6 +315,16 @@ test('Mode nyata tanpa sumber menyebut alasannya dan tidak pernah memakai data c
     const why = await app.ask('Kenapa datanya kosong?', { context: { module: 'paid-media', query: `platform=${platform}` } });
     assert.match(why.text, /belum tersedia/);
     assert.doesNotMatch(why.text, /Rp\d/);
+  }
+  // Analisis yang sumbernya menunggu keputusan perusahaan hanya menyebut apa yang ditunggu, di panel dan di percakapan.
+  for (const [path, asked, told] of [
+    ['sales-pick-up?laporan=per-jam', 'Hour by Hour', /tanpa jam/], ['pricing-yielding?laporan=pembanding', 'hotel pembanding', /belum disahkan Revenue/],
+    ['pricing-yielding?laporan=peringkat-ota', 'peringkat OTA', /sumber pengamatan peringkat OTA/], ['b2b-mail?laporan=kotak-masuk', 'kotak masuk', /izin baca Gmail/],
+  ]) {
+    const waiting = await (await app.get(`/api/office/modules/${path}`)).json();
+    assert.deepEqual([waiting.document, waiting.filters[0].value], [null, path.split('=')[1]]);
+    assert.match(waiting.reason, told);
+    assert.match((await app.ask(`Buat laporan ${asked}`)).text, told);
   }
   const answer = await app.ask('Buat laporan LinkedIn');
   assert.match(answer.text, /belum dapat dibuat.*belum terhubung/s);

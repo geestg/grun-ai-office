@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ota_rank_v1",
+  "description": "Posisi satu properti di hasil pencarian OTA untuk dua dewasa dan dua malam, tanpa login, dalam rupiah. Sumbernya harus disetujui pengelola OTA (P6).",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "read_on",
+      "ota",
+      "property",
+      "check_in",
+      "sort",
+      "status",
+      "position",
+      "discount_percent"
+    ],
+    "properties": {
+      "read_on": {
+        "type": "string",
+        "format": "date"
+      },
+      "ota": {
+        "type": "string",
+        "enum": [
+          "Booking.com",
+          "Traveloka",
+          "Trip.com",
+          "Expedia"
+        ]
+      },
+      "property": {
+        "type": "string",
+        "enum": [
+          "GRÜN Uluwatu",
+          "GRÜN Canggu",
+          "GRÜN Ubud"
+        ]
+      },
+      "check_in": {
+        "type": "string",
+        "format": "date"
+      },
+      "sort": {
+        "type": "string",
+        "description": "Nama urutan yang dipakai OTA saat dibaca"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "shown",
+          "hidden",
+          "sold-out"
+        ],
+        "description": "hidden: dapat dibooking tetapi tidak ada di 400 teratas"
+      },
+      "position": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 400
+      },
+      "discount_percent": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      }
+    }
+  }
+}

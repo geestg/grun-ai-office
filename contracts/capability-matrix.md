@@ -42,7 +42,7 @@ Sumber resminya Supabase. Tanggal yang belum diizinkan di sana memakai VHP Direc
 | On the Books · Sales Production (4), Pick Up (15) | Revenue & Yield | Daily Forecast VHP yang dicatat manual | V10 | Garis | Nyata untuk kamar, 13 malam Uluwatu | Sebagian: A2, P1 | Out of order-nya cocok 11 dari 13 malam | View `ai_office_on_the_books_v1` |
 | Fill-up Target · Sales Production (4) | Revenue & Yield | Keputusan kapasitas | K1–K3 | Bullet | Uji | Menunggu B | Belum | Satu angka kamar jual per properti |
 | Live Now · Sales Production (4) | Revenue & Yield | `rsvList` VHP hari berjalan | L1 | Batang terurut | Nyata saat ditarik manual, tanpa pembanding jam | Sebagian: G2, E | Satu tarikan ulang menangkap booking baru | Tarikan berkala setelah biaya jelas (G2) |
-| Hour by Hour · Sales Production (4) | Revenue & Yield | Tidak ada. VHP tidak mengirim jam booking | L1 | Garis | Belum | Menunggu E | Belum | Jawaban VHP tentang jam pembuatan |
+| Hour by Hour · Sales Production (4) | Revenue & Yield | Belum ada, [kontrak](booking-hours-v1.schema.json). VHP tidak mengirim jam booking | L1–L3 | Garis per jam, selisih | Uji | Menunggu E | Belum | Jawaban VHP tentang jam pembuatan |
 | Strength of the Day · Sales Production (4) | Revenue & Yield | VHP, hari penuh | L2 | Batang terurut | Nyata, dengan total hari | Sebagian: G3 | Dihitung dari Pick Up yang sudah cocok | Batas dan jumlah minimum (L2). Pencilan 30 Des menunggu E1 |
 | Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Setara bila selisih paling banyak 2% | Selisih | Nyata, diambil manual | Aktif | Belum dibandingkan ulang | Ambil ulang harga. Laporan menandai umurnya |
 
@@ -66,6 +66,8 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
 | Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | Aturannya sama dengan laporan satu malam. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
+| Hotel pembanding · Yielding, Brief AI Office | Paritas Tarif | Belum ada, [kontrak](compset-prices-v1.schema.json) | Y11, Y12 | Garis, batang terurut | Uji | Menunggu P3 dan P5 | Belum | Daftar hotel yang disahkan Revenue |
+| Peringkat OTA · Brief AI Office | Rank OTA | Belum ada, [kontrak](ota-rank-v1.schema.json) | N1–N4 | Batang berdampingan, batang terurut | Uji | Menunggu P6 | Belum | Sumber peringkat yang diizinkan |
 | Paritas tarif yang setara · permintaan manager | Paritas Tarif | [Booking engine](booking-engine-rates.md) dan tarif OTA berpaket | Y6 | Selisih | Uji, lewat `/paritas` | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut | Tarif resmi per tipe kamar, pemetaan nama kamar, dan paket di sisi OTA |
 
 ## C. Social Media
@@ -120,6 +122,7 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Prioritas B2B · Pick Up (15), Morning Board | GRÜN Mail dan Revenue & Yield | Sales CRM di Google Sheets | C1, C2 | Batang terurut | Uji | Menunggu C | Belum | Persetujuan pemilik CRM |
 | Tahapan Sales CRM · permintaan manager | GRÜN Mail | Sama | Peluang hidup menurut tahap CRM, tanpa agen | Batang menurut tahap | Uji | Menunggu C | Belum | Cocokkan jumlah per tahap dengan Sheet |
 | Jenis akun, langkah yang belum selesai, travel agent, dan beban per pemilik · Sales priorities | GRÜN Mail | Sama | C4–C6 | Batang terurut | Uji | Menunggu C | Belum | Sama |
+| Antrean kotak masuk · permintaan manager | GRÜN Mail | Belum ada, [kontrak](mail-queue-v1.schema.json). Hanya jumlah, tanpa pengirim, subjek, atau isi | C7 | Batang terurut, garis | Uji | Menunggu C3 | Belum | Kotak masuk dan label yang disetujui |
 
 ## G. Koordinator dan A2A
 

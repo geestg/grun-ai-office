@@ -27,6 +27,7 @@ const SOCIAL: &str = "social-media";
 const B2B: &str = "revenue-yield";
 
 pub(crate) const OTA_RANK_UNCONNECTED: &str = "Belum ada sumber pengamatan peringkat OTA. Snapshot Google Hotels berisi harga penjual, bukan posisi hasil pencarian.";
+pub(crate) const COMPSET_UNCONNECTED: &str = "Daftar hotel pembanding per properti belum disahkan Revenue, dan kuota pengambilan harganya belum disetujui.";
 pub(crate) const MAIL_UNCONNECTED: &str = "Kotak masuk belum terhubung karena izin baca Gmail belum diberikan.";
 
 pub enum Lookup {

@@ -120,6 +120,11 @@ pub(super) fn month(text: &str) -> Option<NaiveDate> {
     (text.len() == 7).then(|| format!("{text}-01").parse().ok())?
 }
 
+/// Jam pada sumbu garis, ditulis `07.00`.
+pub(super) fn hour(text: &str) -> Option<u32> {
+    text.strip_suffix(".00").filter(|hour| hour.len() == 2)?.parse().ok().filter(|hour| *hour < 24)
+}
+
 impl ChartSpec {
     fn new(form: Form, title: &str, purpose: &str, measures: Vec<Vec<usize>>) -> Self {
         Self { form, title: title.into(), purpose: purpose.into(), label: 0, across: None, measures, baseline: None, neutral: 0.0, state: None, skip: None, ordered: false, top: None }
@@ -229,7 +234,9 @@ impl ChartSpec {
                 let dates: Option<Vec<_>> = table.rows.iter().map(|row| read(row[self.label].as_str()?)).collect();
                 dates.is_some_and(|dates| dates.windows(2).all(|pair| next(pair[0]) == pair[1]))
             };
-            ensure!(steady(|text| text.parse().ok(), |date| date + Days::new(1)) || steady(month, |date| date + Months::new(1)), "Tanggal grafik {title} tidak berurutan setiap hari atau setiap bulan.");
+            let hours: Option<Vec<_>> = table.rows.iter().map(|row| hour(row[self.label].as_str()?)).collect();
+            let hourly = hours.is_some_and(|hours| hours.windows(2).all(|pair| pair[0] + 1 == pair[1]));
+            ensure!(hourly || steady(|text| text.parse().ok(), |date| date + Days::new(1)) || steady(month, |date| date + Months::new(1)), "Sumbu waktu grafik {title} tidak berurutan setiap jam, hari, atau bulan.");
         }
         if let Some(across) = self.across {
             let mut pairs = std::collections::HashSet::new();
@@ -484,6 +491,10 @@ mod tests {
         let year = months(["2026-11", "2026-12", "2027-01"]);
         ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&year).unwrap();
         assert!(ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&months(["2026-11", "2027-01", "2027-02"])).is_err(), "bulan hilang");
+        ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&months(["07.00", "08.00", "09.00"])).unwrap();
+        for hours in [["07.00", "09.00", "10.00"], ["22.00", "23.00", "24.00"], ["07.00", "08.30", "09.00"]] {
+            assert!(ChartSpec::line("Kamar", "Trennya?", &[1]).validate(&months(hours)).is_err(), "jam hilang atau tidak sah: {hours:?}");
+        }
         assert!(ChartSpec::line("Kamar", "Trennya?", &[1]).top(8.0).validate(&year).is_err(), "nilai di atas puncak bersama");
         let shared = ChartSpec::line("Kamar", "Trennya?", &[1]).top(100.0).public(&year, &json!({}));
         assert_eq!((shared["measures"][0]["ticks"].as_array().unwrap().last().unwrap()["value"].as_f64(), shared["shared"].as_bool()), (Some(100.0), Some(true)));

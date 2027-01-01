@@ -113,6 +113,12 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 >
 > Kolom telepon, email, ringkasan, dan tab LOG tidak dibaca. Aplikasi tidak mengubah isi Sheet. Mohon balas “setuju” atau tuliskan batasannya.
 
+### C3. Pemilik kotak masuk GRÜN Mail
+
+> Kami meminta izin menghitung email yang belum dibalas: jumlah per jenis, umur antrean, serta email masuk dan dibalas per hari. Pengirim, alamat, subjek, dan isi tidak disimpan, dan aplikasi tidak mengirim email.
+>
+> Mohon sebutkan kotak masuk dan label yang boleh dibaca, siapa yang memberi akses, dan jawaban definisi C7.
+
 ### D. Marketing
 
 > Mohon tunjuk akun Meta Ads yang dipakai untuk laporan dan siapkan akses baca performa iklan (`ads_read`). Yang dibaca hanya tayangan, klik, dan belanja harian selama 92 hari terakhir.
@@ -168,6 +174,18 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 > Yang diperlukan per tarif: tipe kamar, paket, syarat pembatalan, serta total sesudah pajak, service, dan biaya wajib. Mohon sebutkan juga batas request per hari dan biayanya. Data tamu dan reservasi tidak diperlukan.
 >
 > Untuk Revenue: mohon kirim nama kamar di Booking.com, Agoda, dan Trip.com untuk setiap tipe kamar resmi, dan dari mana paket serta syarat tarif OTA dapat dibaca.
+
+### P5. Revenue, untuk hotel pembanding
+
+> Laporan hotel pembanding sudah siap dan diuji dengan data contoh: harga kita terhadap median pasar, dan malam yang pasarnya ramai. Mohon kirim empat sampai enam nama hotel sejenis untuk setiap properti, lalu jawab definisi Y11 dan Y12.
+>
+> Harganya dibaca untuk 30 malam ke depan, jadi jumlah hotel ikut menentukan biaya. Pengambilan baru dimulai setelah kuota P3 disetujui.
+
+### P6. Pengelola OTA, untuk peringkat
+
+> Kami ingin memantau posisi ketiga properti di Booking.com, Traveloka, Trip.com, dan Expedia. Halaman OTA tidak kami baca otomatis. Mohon beri tahu sumber yang boleh dipakai, misalnya laporan visibilitas di extranet, beserta cara dan frekuensi ekspornya.
+>
+> Yang diperlukan per pencarian: tanggal check-in, posisi, status tampil, dan diskon. Mohon jawab juga definisi N1 sampai N4.
 
 ### R. Pemilik data tamu, untuk Repeat Guest
 

@@ -18,6 +18,8 @@ pub enum Source {
     Ads,
     Website,
     Whatsapp,
+    OtaRank,
+    Mail,
 }
 
 impl Source {
@@ -32,6 +34,8 @@ impl Source {
             Self::Ads => "iklan berbayar",
             Self::Website => "Google Analytics",
             Self::Whatsapp => "percakapan WhatsApp",
+            Self::OtaRank => "peringkat OTA",
+            Self::Mail => "GRÜN Mail",
         }
     }
 }
@@ -87,6 +91,7 @@ impl Consent {
                 "website" | "whatsapp" => bail!(
                     "Data website dan WhatsApp belum dapat dikirim ke Luna. Pemilik datanya belum menyetujui pembacaannya."
                 ),
+                "ota-rank" | "mail" => bail!("Peringkat OTA dan GRÜN Mail belum dapat dikirim ke Luna. Sumbernya belum disetujui."),
                 _ => bail!("GRUN_LUNA_APPROVED_SOURCES memuat sumber yang tidak dikenal."),
             };
             add(&mut approved, &[source]);

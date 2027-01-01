@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "booking_hours_v1",
+  "description": "Booking menurut jam pembuatannya. VHP belum mengirim jam ini (permintaan E). Setiap jam yang sudah lewat punya satu baris, termasuk yang nol. Tanpa nomor reservasi dan tanpa data tamu.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "property",
+      "business_date",
+      "hour",
+      "bookings",
+      "room_nights",
+      "revenue_booked_idr"
+    ],
+    "properties": {
+      "property": {
+        "type": "string",
+        "enum": [
+          "GRÜN Uluwatu",
+          "GRÜN Canggu",
+          "GRÜN Ubud"
+        ]
+      },
+      "business_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "hour": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 23,
+        "description": "Jam WITA"
+      },
+      "bookings": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "room_nights": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "revenue_booked_idr": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  }
+}

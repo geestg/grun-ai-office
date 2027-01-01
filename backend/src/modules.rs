@@ -18,6 +18,9 @@ use std::{collections::HashMap, time::{Duration, Instant}};
 mod audience;
 mod guests;
 mod happiness;
+mod hours;
+mod mail;
+mod market;
 mod operations;
 mod paid;
 mod pricing;
@@ -69,13 +72,13 @@ fn synthetic() -> bool {
 pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<FixedOffset>) -> Result<Option<Module>> {
     let now = now.with_timezone(&WITA);
     let mut found = match id {
-        "sales-pick-up" => sales_pick_up(sources, query, now),
+        "sales-pick-up" => sales_pick_up(sources, query, now)?,
         "pricing-yielding" => pricing_yielding(sources, query, now)?,
         "social-media" => social_media(query, now)?,
         "paid-media" => paid_media(query, now.date_naive())?,
         "repeat-guest" => guest_analytics(query)?,
         "operations" => operations(sources, query, now.date_naive())?,
-        "b2b-mail" => b2b(sources, now.date_naive()),
+        "b2b-mail" => b2b(sources, query, now.date_naive())?,
         _ => return Ok(None),
     };
     found.checked(id, now);
@@ -154,11 +157,16 @@ impl Module {
     }
 }
 
-fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Module {
+fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
     let today = now.date_naive();
-    let kinds = [("sales-production", "Sales Production"), ("pick-up", "Pick Up"), ("channels", "Channels"), ("room-production", "Room Production")];
+    let kinds = [("sales-production", "Sales Production"), ("pick-up", "Pick Up"), ("channels", "Channels"), ("room-production", "Room Production"), ("per-jam", "Hour by Hour")];
     let kind = choose(query, "laporan", "Laporan", &kinds, "sales-production");
     let place = choose(query, "properti", "Properti", &PROPERTIES, "uluwatu");
+    if kind.value == "per-jam" {
+        let site = property(&place.value).expect("pilihan properti tetap");
+        let result = if synthetic() { hours::Hours::fixture(today)?.document(site, today) } else { Err(crate::sales_blocks::HOURS.needs.into()) };
+        return Ok(Module { result, filters: vec![kind, place], version: None });
+    }
     // Hari berjalan belum bisa dibandingkan, jadi bawaannya tanggal penuh terakhir yang punya data.
     let latest = sources.sales.as_deref().map(|sales| sales.direct().and_then(|direct| direct.newest()).unwrap_or(crate::supabase_sales::PILOT_DATE)).unwrap_or(today).min(today - Days::new(1));
     let known = format!("Terakhir tersedia, {}", crate::briefing::short_day(latest, today));
@@ -168,7 +176,7 @@ fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -
         crate::sales_blocks::panel_selection(&place.value, &period.value).ok().and_then(|selection| selection.range(now)).unwrap_or(DateRange::day(latest))
     };
     let kind_of = match kind.value.as_str() { "pick-up" => Kind::PickUp, "channels" => Kind::Channels, "room-production" => Kind::RoomProduction, _ => Kind::SalesProduction };
-    Module { result: sales::read(sources, kind_of, site, range, now), filters: vec![kind, place, period], version: None }
+    Ok(Module { result: sales::read(sources, kind_of, site, range, now), filters: vec![kind, place, period], version: None })
 }
 
 fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate, days: usize) -> Result<Result<Document, String>> {
@@ -183,7 +191,24 @@ fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate,
     Ok(pricing::current(record.as_ref(), prices.as_ref(), nights.as_ref(), pickup, property, today, days))
 }
 
+/// Harga hotel pembanding dan peringkat OTA. Tanpa sumber yang disetujui, hanya alasannya yang tampil.
+fn market_signal(kind: Filter, query: &Query, today: NaiveDate) -> Result<Module> {
+    let place = choose(query, "properti", "Properti", &PROPERTIES, "uluwatu");
+    let site = property(&place.value).expect("pilihan properti tetap");
+    let compared = kind.value == "pembanding";
+    let result = match (synthetic(), compared) {
+        (true, true) => Ok(market::Compset::fixture(today)?.document(site, today)),
+        (true, false) => Ok(market::Ranks::fixture(today)?.document(site)),
+        (false, _) => Err((if compared { sources::COMPSET_UNCONNECTED } else { sources::OTA_RANK_UNCONNECTED }).into()),
+    };
+    Ok(Module { filters: vec![kind, place], result, version: None })
+}
+
 fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
+    let kind = choose(query, "laporan", "Laporan", &[("yielding", "Pricing & Yielding"), ("pembanding", "Hotel pembanding"), ("peringkat-ota", "Peringkat OTA")], "yielding");
+    if kind.value != "yielding" {
+        return market_signal(kind, query, now.date_naive());
+    }
     // Perbandingan antarproperti memerlukan okupansi ketiganya, jadi baru ditawarkan bila sumbernya ada.
     let mut options = PROPERTIES.to_vec();
     if synthetic() {
@@ -192,7 +217,7 @@ fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>
     let place = choose(query, "properti", "Properti", &options, "uluwatu");
     let horizon = choose(query, "rentang", "Rentang", &[("30", "30 hari"), ("90", "90 hari"), ("120", "120 hari")], "30");
     let result = pricing_document(sources, property(&place.value), now.date_naive(), horizon.value.parse()?)?;
-    Ok(Module { filters: vec![place, horizon], result, version: None })
+    Ok(Module { filters: vec![kind, place, horizon], result, version: None })
 }
 
 fn social_document(platform: Option<&str>, brand: Option<&str>, metric: &str, range: DateRange) -> Result<Result<Document, String>> {
@@ -277,7 +302,12 @@ fn operations(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Modu
     Ok(Module { result: operations::current(direct, forecast.as_ref(), place.value == "uluwatu", today), filters: vec![place], version: None })
 }
 
-fn b2b(sources: &Sources, today: NaiveDate) -> Module {
+fn b2b(sources: &Sources, query: &Query, today: NaiveDate) -> Result<Module> {
+    let kind = choose(query, "laporan", "Laporan", &[("prioritas", "Prioritas B2B"), ("kotak-masuk", "Kotak masuk")], "prioritas");
+    if kind.value == "kotak-masuk" {
+        let result = if synthetic() { Ok(mail::Mail::fixture(today)?.document(today)) } else { Err(sources::MAIL_UNCONNECTED.into()) };
+        return Ok(Module { filters: vec![kind], result, version: None });
+    }
     let result = match sources.pipeline(today) {
         None => Err(crate::b2b::UNAVAILABLE.into()),
         Some(Err(error)) => {
@@ -291,7 +321,7 @@ fn b2b(sources: &Sources, today: NaiveDate) -> Module {
             Ok(out)
         }
     };
-    Module { filters: Vec::new(), result, version: None }
+    Ok(Module { filters: vec![kind], result, version: None })
 }
 
 /// Hasil terakhir setiap pilihan filter. Unduhan memakai dokumen yang sama dengan yang sedang dibaca, dan pergantian

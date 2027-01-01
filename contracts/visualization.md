@@ -61,13 +61,11 @@ Aturan tambahan:
 
 | Bentuk | Yang dibutuhkan lebih dulu |
 | --- | --- |
-| Hour by Hour (garis per jam) | Jam booking. Sumber sekarang hanya memuat tanggal |
 | Bullet Fill-up Target | Jumlah kamar jual resmi per properti. Bentuknya siap dan akan muncul sendiri |
 | Strength of the Day per jam | Jam booking. Yang tampil sekarang membandingkan total hari dengan kemarin dan hari yang sama minggu lalu |
 | Funnel B2B, WhatsApp, Google Analytics | Tahapan resmi dengan populasi yang sama dan sumber yang aktif |
 | Batang 100% sentimen dan histogram skor tamu | Skor atau sentimen per ulasan |
 | Tren Meta Ads dan Google Ads | Sumber harian aktif dan definisi konversi yang disetujui |
-| Rank OTA | Sumber peringkat aktif |
 | Scatter | Dua ukuran dengan cukup pengamatan. Hasilnya tidak boleh disebut sebab-akibat |
 | Donut, treemap, Marimekko, Venn, peta, piramida | Pertanyaan bisnis yang tidak lebih jelas dijawab dengan batang terurut |
 

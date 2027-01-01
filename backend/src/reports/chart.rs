@@ -1,6 +1,6 @@
 //! Geometri grafik, dipakai bersama oleh HTML dan PDF. Angka, urutan, dan acuannya dari ChartSpec.
 
-use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot, month}};
+use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot, hour, month}};
 use crate::{briefing::short_day, sales_scope::MONTHS};
 use chrono::{Datelike, NaiveDate};
 use serde_json::json;
@@ -302,9 +302,10 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     }
     shapes.push(Shape::Rule { x1: left, y1: floor, x2: width, y2: floor, strong: low == 0.0 });
     let partial = (0..count).any(|at| spec.partial(table, at));
+    let step = if hour(spec.name(table, 0)).is_some() { "jam" } else { "tanggal" };
     let note = [
-        (absent > 0).then(|| format!("Bidang pucat: {absent} dari {count} tanggal belum tersedia, jadi garisnya terputus.")),
-        broken.then(|| "Garis terputus di tanggal yang datanya belum tersedia.".to_owned()),
+        (absent > 0).then(|| format!("Bidang pucat: {absent} dari {count} {step} belum tersedia, jadi garisnya terputus.")),
+        broken.then(|| format!("Garis terputus di {step} yang datanya belum tersedia.")),
         partial.then(|| "Titik kosong: nilainya masih parsial.".to_owned()),
         (!plot.outliers.is_empty()).then(|| "Pencilan: jauh di atas hari lain pada periode ini.".to_owned()),
     ].into_iter().flatten().collect::<Vec<_>>().join(" ");

@@ -8,12 +8,12 @@ use serde_json::{Value, json};
 /// Fungsi bisnis, namanya, dan jenis laporannya. Urutannya sama dengan `src/functions.js`.
 const FUNCTIONS: [(&str, &str, &[Kind]); 7] = [
     ("sales-pick-up", "Sales & Pick Up", &[Kind::PickUp, Kind::SalesProduction, Kind::Channels, Kind::RoomProduction, Kind::Hours]),
-    ("pricing-yielding", "Pricing & Yielding", &[Kind::Prices, Kind::Pricing, Kind::OnTheBooks]),
+    ("pricing-yielding", "Pricing & Yielding", &[Kind::Prices, Kind::Pricing, Kind::OnTheBooks, Kind::Compset, Kind::OtaRank]),
     ("social-media", "Social Media", &[Kind::SocialMedia, Kind::Linkedin]),
     ("paid-media", "Paid Media", &[Kind::Ads, Kind::Audience]),
     ("repeat-guest", "Guest Analytics", &[Kind::RepeatGuest]),
     ("operations", "Operations", &[Kind::GuestHappiness]),
-    ("b2b-mail", "B2B", &[Kind::B2b]),
+    ("b2b-mail", "B2B", &[Kind::B2b, Kind::Mailbox]),
 ];
 /// Tren penjualan boleh berasal dari laporan sebelumnya, selama periodenya masih sepekan dari yang terbaru.
 const SALES: &str = "sales-pick-up";

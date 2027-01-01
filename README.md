@@ -193,13 +193,13 @@ Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak bol
 
 | Fungsi | Isi | Agen |
 | --- | --- | --- |
-| Sales & Pick Up | Sales Production, Pick Up, Channels, dan Room Production | Revenue & Yield |
-| Pricing & Yielding | On the books, standard pace, delta, target, dan harga tampil | Paritas Tarif, Rank OTA |
+| Sales & Pick Up | Sales Production, Pick Up, Channels, Room Production, dan Hour by Hour | Revenue & Yield |
+| Pricing & Yielding | On the books, standard pace, delta, target, harga tampil, hotel pembanding, dan peringkat OTA | Paritas Tarif, Rank OTA |
 | Social Media | Kanal organik: LinkedIn, Instagram, Facebook, Pinterest | Social Media |
 | Paid Media | Google Ads, Meta Ads, website dan funnel, WhatsApp enquiries | Google Ads, Meta Ads |
 | Guest Analytics | Agregat tamu berulang, tanpa data pribadi | Belum ada |
 | Operations | Ketersediaan kamar, kamar in-house, dan out of order dari VHP. Guest Happiness dan kesiapan tim menunggu izin | Operations |
-| B2B | Prioritas dan tahapan Sales CRM | GRÜN Mail |
+| B2B | Prioritas dan tahapan Sales CRM, dan antrean kotak masuk | GRÜN Mail |
 
 LinkedIn adalah kanal Social Media. Laporan LinkedIn lama tetap memakai ID, jenis, dan isinya; hanya pengelompokannya yang berpindah.
 

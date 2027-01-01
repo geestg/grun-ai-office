@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mail_queue_v1",
+  "description": "Jumlah email kotak masuk GRÜN Mail yang disetujui (C3). Tanpa pengirim, alamat, subjek, atau isi email.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "as_of",
+    "days",
+    "waiting"
+  ],
+  "properties": {
+    "as_of": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "business_date",
+          "category",
+          "received",
+          "answered"
+        ],
+        "properties": {
+          "business_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "booking",
+              "event",
+              "travel-agent",
+              "complaint",
+              "other"
+            ]
+          },
+          "received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "answered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Dari email yang diterima hari itu, yang sudah dibalas"
+          }
+        }
+      }
+    },
+    "waiting": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "age",
+          "messages"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "booking",
+              "event",
+              "travel-agent",
+              "complaint",
+              "other"
+            ]
+          },
+          "age": {
+            "type": "string",
+            "enum": [
+              "under-4h",
+              "4-24h",
+              "1-3d",
+              "over-3d"
+            ]
+          },
+          "messages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

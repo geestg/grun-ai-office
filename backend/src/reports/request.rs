@@ -44,6 +44,12 @@ pub(super) fn kind(text: &str, words: &[&str]) -> Option<Kind> {
         Kind::SocialMedia
     } else if says(&["repeat guest", "tamu berulang", "tamu repeater"]) {
         Kind::RepeatGuest
+    } else if says(&["hotel pembanding", "harga pembanding", "kompetitor", "compset"]) {
+        Kind::Compset
+    } else if says(&["peringkat ota", "rank ota", "ota rank", "ranking ota"]) {
+        Kind::OtaRank
+    } else if says(&["kotak masuk", "antrean email"]) {
+        Kind::Mailbox
     } else if has(&["pricing", "yielding", "yield"]) {
         Kind::Pricing
     } else if has(&["b2b", "crm", "pipeline"]) {
@@ -362,7 +368,7 @@ mod tests {
         }
         // Setiap nama jenis terbaca kembali sebagai jenis yang sama.
         for kind in [Kind::SalesProduction, Kind::PickUp, Kind::Channels, Kind::Prices, Kind::B2b, Kind::SocialMedia, Kind::Pricing, Kind::RepeatGuest, Kind::MorningBoard, Kind::OnTheBooks,
-            Kind::RoomProduction, Kind::Hours, Kind::GuestHappiness, Kind::Audience, Kind::Ads] {
+            Kind::RoomProduction, Kind::Hours, Kind::GuestHappiness, Kind::Audience, Kind::Ads, Kind::Compset, Kind::OtaRank, Kind::Mailbox] {
             assert_eq!(Request::parse(&format!("Buat laporan {}", kind.label()), now()).unwrap().kind, Some(kind));
         }
         // Revisi laporan LinkedIn yang lama terbit sebagai Social Media.
