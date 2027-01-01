@@ -1115,13 +1115,19 @@ mod tests {
             let found = report(range, Some(days.clone())).document(kind).unwrap();
             found.validate().unwrap();
             assert_eq!(found.status, PARTIAL);
-            assert!(found.kpis.iter().all(|kpi| kpi.value.is_null()), "total sebagian tidak ditampilkan sebagai total");
+            assert!(found.kpis.is_empty(), "total sebagian tidak ditampilkan sebagai total");
+            assert_eq!(found.recommendations.len(), 1, "laju biasa tidak ditandai pencilan");
             assert!(found.missing[0].reason.starts_with("4 dari 7 tanggal terbaca. Tanpa data: 29 Desember 2026, 31 Desember 2026 sampai 1 Januari 2027."), "{}", found.missing[0].reason);
             let public = found.public();
             assert_eq!(public["sections"].as_array().unwrap().len(), 1, "kanal dan pembanding menunggu periode utuh");
             // Nol yang dikonfirmasi tetap nol, tanggal tanpa data tetap kosong.
             assert_eq!(public["sections"][0]["chart"]["measures"][0]["series"][0]["values"], serde_json::json!([3.0, 8.0, 0.0, null, 5.0, null, null]));
         }
+        let mut week = some(&[("2026-12-26", 3), ("2026-12-27", 4), ("2026-12-28", 3), ("2026-12-29", 5), ("2026-12-30", 90), ("2026-12-31", 4)]);
+        week.extend(some(&[("2026-12-20", 2), ("2026-12-21", 5), ("2026-12-22", 4), ("2026-12-23", 3), ("2026-12-24", 6), ("2026-12-25", 2)]));
+        let spike = report(range, Some(week)).document(Kind::PickUp).unwrap();
+        spike.validate().unwrap();
+        assert!(spike.recommendations[0].starts_with("Room nights 30 Desember 2026 jauh di atas hari lain."), "{:?}", spike.recommendations);
         assert!(report(range, Some(days.clone())).document(Kind::Channels).is_err());
         assert!(report(range, Some(some(&[("2026-12-26", 3)]))).document(Kind::PickUp).is_err(), "satu tanggal bukan laju");
         assert!(report(range, None).document(Kind::PickUp).is_err(), "sumber yang gagal tetap menyebut kegagalannya");

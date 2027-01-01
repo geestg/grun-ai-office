@@ -126,6 +126,11 @@ impl ChartSpec {
     }
 
     /// Kolom pertama digambar lebih dulu; kolom lain menjadi pilihan ukuran.
+    /// Kolom yang digambar pertama kali.
+    pub(super) fn main(&self) -> Option<usize> {
+        self.measures.first()?.first().copied()
+    }
+
     pub(crate) fn ranking(title: &str, purpose: &str, columns: &[usize]) -> Self {
         Self::new(Form::Ranking, title, purpose, columns.iter().map(|column| vec![*column]).collect())
     }

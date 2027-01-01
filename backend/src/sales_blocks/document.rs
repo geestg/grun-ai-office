@@ -133,10 +133,8 @@ impl SalesReport {
         let mut out = Document::new(kind, self.property, "tanggal booking WITA", self.period_start, self.period_end);
         out.synthetic = self.synthetic;
         out.sources = vec![Source::Vhp];
-        for (label, unit) in [("Booking", Unit::Count), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("ADR", Unit::Idr)] {
-            out.kpis.push(Kpi { label: label.into(), unit, value: Value::Null });
-        }
-        out.missing.push(Missing { title: "Total periode".into(), reason: format!("{} dari {} tanggal terbaca. Tanpa data: {}. Total, kanal, dan pembanding dihitung setelah semuanya ada.", known.len(), days.len(), self.absent()) });
+        out.missing.push(Missing { title: "Total booking, room nights, revenue, dan ADR".into(), reason: format!("{} dari {} tanggal terbaca. Tanpa data: {}. Totalnya dihitung setelah semua tanggal ada.", known.len(), days.len(), self.absent()) });
+        out.missing.push(Missing { title: "Kanal dan pembanding".into(), reason: "Keduanya membutuhkan seluruh tanggal periode ini.".into() });
         if self.direct {
             out.missing.push(Missing { title: "Penerimaan rekonsiliasi VHP".into(), reason: super::DIRECT_NOTE.into() });
         }
@@ -144,6 +142,11 @@ impl SalesReport {
         out.findings.push(format!("{} dari {} tanggal sudah terbaca, jadi total periode ini belum dihitung.", known.len(), days.len()));
         let (date, top) = known.iter().rev().max_by_key(|(_, nights)| *nights)?;
         out.findings.push(format!("Tertinggi sejauh ini {}: {} room nights.", crate::briefing::day(*date), text(top, Unit::Count)));
+        // Hari sebelum periode ikut menilai, karena aturannya butuh sedikitnya delapan nilai.
+        let nights: Vec<_> = self.days.iter().map(|day| day.room_nights.map(|nights| nights as f64)).collect();
+        if outliers(&nights).iter().any(|at| self.days[*at].date == *date) {
+            out.recommendations.push(format!("Room nights {} jauh di atas hari lain. Pastikan booking terbesarnya dengan tim Sales sebelum membacanya sebagai tren.", crate::briefing::day(*date)));
+        }
         out.recommendations.push("Tunggu tanggal yang belum ada sebelum membandingkan periode ini dengan periode lain.".into());
         out.origins.push(Origin {
             name: self.source.into(),
