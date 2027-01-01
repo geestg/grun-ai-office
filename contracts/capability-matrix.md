@@ -60,6 +60,7 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
 | Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | Aturannya sama dengan laporan satu malam. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
+| Paritas tarif yang setara · permintaan manager | Paritas Tarif | Booking engine dan Google Hotels | Y6 | Selisih | Belum | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi | Tarif resmi per tipe kamar |
 
 ## C. Social Media
 
@@ -116,7 +117,7 @@ Urutannya mengikuti jawaban yang paling banyak membuka angka.
 3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
 4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
 5. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
-6. **P1, P2, dan P3:** pace, revenue, forecast, target, dan kesegaran harga di Pricing & Yielding.
+6. **P1, P2, P3, dan P4:** pace, revenue, forecast, target, kesegaran harga, dan paritas yang setara di Pricing & Yielding.
 7. **C, D, S1, S2, dan R1:** Sales CRM, kanal pemasaran, dan Guest Analytics.
 8. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
 
