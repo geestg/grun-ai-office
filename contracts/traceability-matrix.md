@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 0 | 1 | 46 | 19 | 0 | 66 |
+| Baris | 0 | 1 | 47 | 19 | 0 | 67 |
 
 ## Grün · Sales Production (4)
 
@@ -166,4 +166,5 @@ Dari pesan 2 Januari 2027.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Jadwal dan pemulihan | Briefing tiga kali sehari, susulan, pemulihan layanan | Asus | Koordinator | `scripts/briefing_job.py`, `scripts/pemulihan.py` | Tidak perlu | `test/briefing-schedule.test.js`, `test/recovery.test.js` | 3 | Windows perlu dimulai ulang (O3), lalu O4 |
 | Pemeriksaan, cadangan, dan uji pemulihan | Layanan, kesegaran, kuota, cadangan | Asus | Koordinator | `scripts/operasi.py` | Tidak perlu | `test/operasi.test.js` | 4 | O5 untuk cadangan di luar laptop |
+| Kode per orang, peran, dan jejak akses | Siapa yang masuk, membuka laporan, dan memutuskan | Asus | Koordinator | `backend/src/people.rs` | `src/main.js` | `test/people.test.js` | 3 | O6: nama orangnya dan lama simpan jejaknya |
 | GPT-6 Luna | Jawaban bebas dari ringkasan yang disetujui | Per sumber | Koordinator | `backend/src/luna.rs`, `backend/src/consent.rs` | `src/ask.js` | `test/luna-sources.test.js` | 2 | F |

@@ -134,7 +134,7 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Pemulihan dan percobaan ulang | Pembacaan LinkedIn, Drive, dan Supabase diulang sekali atau lebih bila jaringannya putus atau servernya menjawab 5xx. Penolakan akses, batas kuota, VHP, dan permintaan berbayar tidak diulang. Tugas yang terputus ditandai gagal dan dapat diajukan ulang | `backend/src/retry.rs`, `test/office.test.js` | — |
 | Paralel, ketergantungan, dan prioritas | Nyata untuk dua topik dalam satu pesan: setiap agen membaca sumbernya pada saat yang sama. Tugas yang memerlukan hasil agen lain menunggu, dan tercatat gagal bila hasil itu tidak ada. Manager didahulukan, dan tiga tempat antrean tidak dapat diisi agen luar | `test/reports.test.js`, `backend/src/planner.rs` | Rencana bebas dari model menunggu F |
 | Jejak audit | Setiap perubahan status tugas tercatat dengan waktunya. Request VHP dicatat satu per satu | `backend/src/store.rs`, `test/reports.test.js` | — |
-| Peninjauan manager | Rekomendasi disetujui atau ditolak lewat Tanya Koordinator dan mendapat kode, misalnya R-2027-01-01. Hasilnya dicatat kemudian, dan keyakinan per fungsi dihitung dari urutannya. Mencatat keputusan tidak menjalankan apa pun | `backend/src/decisions.rs`, `test/reports.test.js` | Keputusan pertama dari manager. Identitas orangnya belum tercatat, karena kantor memakai satu PIN |
+| Peninjauan manager | Rekomendasi disetujui atau ditolak lewat Tanya Koordinator dan mendapat kode, misalnya R-2027-01-01. Hasilnya dicatat kemudian, dan keyakinan per fungsi dihitung dari urutannya. Mencatat keputusan tidak menjalankan apa pun | `backend/src/decisions.rs`, `test/reports.test.js` | Keputusan pertama dari manager. Nama orangnya ikut tercatat setelah kode per orang dipakai (O6) |
 | GPT-6 Luna | Mati sampai pemilik data menyetujuinya. Angka tetap dari Rust, dan angka buatan model ditahan | `test/luna-sources.test.js` | F |
 
 ## H. Kesiapan produksi
@@ -146,8 +146,8 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Pemeriksaan kesehatan dan kesegaran | Nyata. `scripts/operasi.py` | Pemberitahuan di luar aplikasi |
 | Cadangan dan uji pemulihan | Nyata, sekali sehari, di laptop yang sama | Tempat di luar laptop (O5) |
 | Biaya dan batas request | VHP dihitung per hari dan per bulan. Google Hotels hanya diambil manual | Tarif VHP (G2), kuota SerpApi (P3) |
-| Jejak audit | Request VHP dan pemeriksaan harian | Siapa yang membuka laporan, karena PIN-nya dipakai bersama |
-| Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja | Login per orang sebelum dipakai di server |
+| Jejak audit | Request VHP dan pemeriksaan harian. Pembukaan laporan tercatat beserta namanya setelah kode per orang dipakai | Nama orangnya dan lama simpan jejaknya (O6) |
+| Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja. Kode per orang dengan peran manager dan pembaca sudah diuji, belum dipakai | O6. Login perusahaan sebelum dipakai di server |
 | Panduan | [Operasional, lingkungan, dan pindah mesin](../docs/operasional.md) | — |
 
 ## Roadmap

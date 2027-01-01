@@ -29,6 +29,7 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ◐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Disetujui. `.wslconfig` sudah ditulis dan berlaku setelah Windows dimulai ulang. [Langkahnya](../docs/operasional.md#memulai-ulang-windows) |
 | ☐ | O4 | Menyalakan WSL sendiri saat masuk ke Windows | Glen | Persetujuan memasang satu tugas Windows, `scripts/wsl-otomatis.ps1`. Tanpa itu, setelah laptop dinyalakan jadwal menunggu terminal WSL dibuka |
 | ☐ | O5 | Tempat cadangan di luar laptop | Glen | Lokasi yang boleh menyimpan data perusahaan. Sekarang cadangan hanya ada di Asus |
+| ☐ | O6 | Kode masuk per orang dan jejak akses | Glen | Nama dan peran orangnya (manager atau pembaca), serta berapa lama jejak akses disimpan. Saran: 12 bulan. [Caranya](../docs/operasional.md#kode-per-orang) |
 | ☐ | P5 | Daftar hotel pembanding per properti | Revenue | Nama hotel yang disahkan, dan kuota P3 yang mencakupnya |
 | ☐ | P6 | Sumber peringkat OTA | Pengelola OTA | Laporan extranet atau sumber lain yang diizinkan. Halaman OTA tidak dibaca otomatis |
 | ☐ | C3 | Akses baca kotak masuk GRÜN Mail | Pemilik kotak masuk | Kotak masuk yang ditunjuk, cakupan labelnya, dan persetujuan tertulis |
@@ -40,16 +41,16 @@ Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md)
 
 | Pemilik | Yang diputuskan | Yang terbuka setelahnya |
 | --- | --- | --- |
-| Glen | O4, O5, dan waktu memulai ulang Windows | Jadwal tanpa campur tangan dan cadangan di luar laptop |
+| Glen | O4, O5, O6, dan waktu memulai ulang Windows | Jadwal tanpa campur tangan, cadangan di luar laptop, dan keputusan yang bernama |
 | Manager | P3 | Harga tampil dan selisihnya diperbarui sendiri |
 | Penyedia VHP | G2, E | Penarikan terjadwal, Live Now, dan Hour by Hour |
-| Pemilik data VHP dan Revenue | G3, A1 (VHP), P1, P2, P5, V1–V11, Y1–Y5 | Sales Production penuh, pace, forecast, target, dan kalender tindakan |
+| Pemilik data VHP dan Revenue | G3, A1 (VHP), P1, P2, P5, V1–V11, Y1–Y12 | Sales Production penuh, pace, forecast, target, dan kalender tindakan |
 | Pemilik operasional properti | B, K1–K3 | Okupansi, RevPAR, dan Fill-up Target |
 | Sales/Event | E1 | Pick Up 30 Desember tidak lagi dibaca sebagai pencilan |
 | Administrator database | A2, setelah persetujuan sumbernya | View yang sudah disetujui dapat dibaca |
 | Marketing | D, S1, S2, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
-| Pengelola booking engine dan OTA | P4, P6 | Paritas yang setara dan peringkat OTA |
-| Pemilik CRM dan kotak masuk | C, C3 | Prioritas B2B, pipeline, dan tindak lanjut |
+| Pengelola booking engine dan OTA | P4, P6, N1–N4 | Paritas yang setara dan peringkat OTA |
+| Pemilik CRM dan kotak masuk | C, C3, C7 | Prioritas B2B, pipeline, dan tindak lanjut |
 | Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T7, H1–H9 | Repeat Guest dan Guest Happiness |
 | Pemilik tiap sumber | F | Ringkasan GPT-6 Luna |
 

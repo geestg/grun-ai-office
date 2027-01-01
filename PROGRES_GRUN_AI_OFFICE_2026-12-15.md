@@ -594,3 +594,10 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Kesalahan yang diperbaiki sebelum terbit:** pada malam yang pembandingnya hampir habis, tidak ada median, tetapi laporan sempat menyebut harga kita tidak di bawah median. Malam seperti itu kini disebut belum dapat dibandingkan.
 - **Grafik garis per jam:** sumbu waktu kini menerima jam yang berurutan, selain hari dan bulan. Jam yang belum berjalan tetap kosong.
 - **Kode definisi:** kode loop rekomendasi berubah dari L1–L3 menjadi J1–J3, karena L1 dan L2 sudah dipakai untuk Live Now dan Strength of the Day.
+
+## Kode per orang dan jejak akses · 2 Januari 2027
+
+- **Baru, belum dipakai:** `scripts/orang.py` membuat kode delapan angka untuk setiap orang dengan peran manager atau pembaca. Tanpa daftar itu perilaku kantor tidak berubah.
+- **Hak:** setelah dipakai, hanya manager yang mencatat keputusan rekomendasi, dan namanya ikut tersimpan. PIN bersama hanya dapat membaca.
+- **Jejak akses:** pembukaan, unduhan, pertanyaan, dan kode yang salah tercatat beserta waktu dan namanya. Kode, isi pertanyaan, dan angka tidak ikut.
+- **Menunggu O6:** nama orangnya dan lama simpan jejaknya. Untuk server di jaringan, login perusahaan tetap diperlukan.

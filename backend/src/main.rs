@@ -13,6 +13,7 @@ mod luna;
 mod modules;
 mod on_the_books;
 mod parity;
+mod people;
 mod planner;
 mod reporting;
 mod reports;
