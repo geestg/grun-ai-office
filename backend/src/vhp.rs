@@ -19,6 +19,7 @@ mod live;
 mod probe;
 mod pull;
 mod reconcile;
+mod schedule;
 mod session;
 
 use client::Client;
@@ -224,15 +225,17 @@ pub(crate) fn command(action: &str, args: &[String], now: DateTime<FixedOffset>)
             let (start, end) = range(dates, pull::CHUNK_DAYS)?;
             pull::range(&settings.client(Account::parse(account)?)?, Endpoint::parse(endpoint)?, start, end, now)
         }
-        ("--vhp-sync", []) => pull::sync(&settings, now),
+        ("--vhp-sync", []) => pull::sync(&settings, schedule::Scope::ALL, now),
+        ("--vhp-plan", []) => schedule::run(&settings, true, now),
+        ("--vhp-schedule", []) => schedule::run(&settings, false, now),
         ("--vhp-reconcile", [date]) => reconcile::run(&settings.data, date.parse().context("Tanggal memakai format YYYY-MM-DD.")?, now),
-        _ => bail!("Perintah VHP: --vhp-status, --vhp-check AKUN, --vhp-probe AKUN ENDPOINT TANGGAL [AKHIR], --vhp-pull AKUN ENDPOINT TANGGAL [AKHIR], --vhp-sync, atau --vhp-reconcile TANGGAL."),
+        _ => bail!("Perintah VHP: --vhp-status, --vhp-check AKUN, --vhp-probe AKUN ENDPOINT TANGGAL [AKHIR], --vhp-pull AKUN ENDPOINT TANGGAL [AKHIR], --vhp-plan, --vhp-schedule, --vhp-sync, atau --vhp-reconcile TANGGAL."),
     }
 }
 
 fn status(settings: &Settings, now: DateTime<FixedOffset>) -> Result<String> {
     let values = profile(&settings.file)?;
-    let mut out = String::new();
+    let mut out = schedule::describe(settings.file.parent().expect("jalur absolut"), now.date_naive());
     for account in Account::ALL {
         let state = match Login::load(account, &values) {
             Ok(Some(login)) => {

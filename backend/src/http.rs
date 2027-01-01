@@ -43,8 +43,14 @@ struct App {
     shelf: Arc<Mutex<crate::modules::Shelf>>,
 }
 
+/// PIN salah per alamat dalam rentang ini. Setelah itu PIN apa pun ditolak sampai rentangnya lewat. PIN-nya empat angka,
+/// jadi tanpa batas ini seluruh kemungkinannya habis dicoba dalam hitungan detik.
+const WRONG_PINS: usize = 20;
+const PIN_WINDOW: Duration = Duration::from_secs(15 * 60);
+
 struct Limits {
     visits: HashMap<IpAddr, VecDeque<Instant>>,
+    refused: HashMap<IpAddr, VecDeque<Instant>>,
     prune_at: Instant,
     daily: Option<(NaiveDate, usize)>,
 }
@@ -55,6 +61,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         runtime: Arc::new(runtime),
         limits: Arc::new(Mutex::new(Limits {
             visits: HashMap::new(),
+            refused: HashMap::new(),
             prune_at: Instant::now(),
             daily: None,
         })),
@@ -92,6 +99,7 @@ pub fn app(config: Config, runtime: Runtime, access: Option<access_log::Sink>) -
         )
         .fallback_service(ServeDir::new("dist").fallback(ServeFile::new("dist/index.html")))
         .layer(DefaultBodyLimit::max(100 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), check_guesses))
         .layer(middleware::from_fn_with_state(state.clone(), check_origin))
         .with_state(state);
     // Outermost, so the logged status is the one the client receives.
@@ -197,6 +205,30 @@ async fn check_origin(State(state): State<App>, request: Request, next: Next) ->
     response
         .headers_mut()
         .insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    response
+}
+
+/// Menahan tebakan PIN. Hanya permintaan yang membawa kode yang dihitung, jadi halaman yang belum masuk tidak ikut terkunci.
+async fn check_guesses(State(state): State<App>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
+    let guessing = request.headers().contains_key("x-access-code") || request.headers().contains_key("authorization");
+    if !guessing {
+        return next.run(request).await;
+    }
+    {
+        let mut limits = state.limits.lock().expect("mutex batas penggunaan");
+        let now = Instant::now();
+        limits.refused.retain(|_, tries| {
+            tries.retain(|at| now.duration_since(*at) < PIN_WINDOW);
+            !tries.is_empty()
+        });
+        if limits.refused.get(&peer.ip()).is_some_and(|tries| tries.len() >= WRONG_PINS) {
+            return error(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak PIN salah. Tunggu 15 menit, lalu coba lagi.");
+        }
+    }
+    let response = next.run(request).await;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        state.limits.lock().expect("mutex batas penggunaan").refused.entry(peer.ip()).or_default().push_back(Instant::now());
+    }
     response
 }
 

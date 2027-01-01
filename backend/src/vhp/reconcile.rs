@@ -10,6 +10,11 @@ use std::{collections::{BTreeMap, BTreeSet}, env, fmt::Write, path::{Path, PathB
 const METRICS: [&str; 3] = ["Booking", "Room nights", "Revenue"];
 
 pub(super) fn run(data: &Path, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<String> {
+    check(data, date, now).map(|(_, text)| text)
+}
+
+/// Apakah kedua sumber sama untuk tanggal itu, beserta rinciannya. Gagal bila salah satunya belum ada.
+pub(super) fn check(data: &Path, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<(bool, String)> {
     let vhp = stored(data, Account::Uluwatu, Endpoint::Reservations, date)?.context("Belum ada tarikan rsvList Uluwatu untuk tanggal ini.")?;
     let tasks = env::var_os("TASK_DATA_DIR").map(PathBuf::from).context("TASK_DATA_DIR belum diatur.")?;
     let (supabase, synthetic) = Snapshots::new(&tasks).stored_day(Property::Uluwatu, date).context("Belum ada snapshot Supabase untuk tanggal ini.")?;
@@ -27,7 +32,7 @@ pub(super) fn run(data: &Path, date: NaiveDate, now: DateTime<FixedOffset>) -> R
     }
     writeln!(out, "VHP tidak menyebut mata uang; revenue dibandingkan seolah keduanya IDR.\nHasil: {}. Sumber resmi tetap Supabase. Diperiksa {}.",
         if same { "cocok untuk tanggal ini" } else { "BERBEDA" }, now.format("%d-%m-%Y %H:%M WITA")).unwrap();
-    Ok(out)
+    Ok((same, out))
 }
 
 fn compare(out: &mut String, totals: Totals, channels: &BTreeMap<String, Totals>, supabase: &Produced) -> bool {

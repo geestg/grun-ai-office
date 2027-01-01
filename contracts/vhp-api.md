@@ -134,7 +134,26 @@ python3 scripts/vhp.py --status
 
 Ulangi `--cek` dan `--pilot` untuk `collective`, lalu `inhouseGuestList`, `historyOOO`, dan `foJournal`. Keluaran pilot menyebut kolom yang datang, jumlah terisi, rentang tanggal, dan nilai kategori yang muncul sedikitnya dua kali.
 
-`--sinkron` hanya menarik endpoint yang sudah lolos pilot. `--pasang` menyiapkan unit `grun-vhp-pull` sekali sehari pukul 06:20 WITA tanpa mengaktifkannya. Aktifkan setelah tarif, batas request, dan hasil pilot disetujui.
+`--sinkron` hanya menarik endpoint yang sudah lolos pilot.
+
+## Scheduler
+
+`python3 scripts/vhp.py --pasang` memasang `grun-vhp-pull` dari HEAD, setiap hari pukul 06:20 WITA. Tanpa izin yang tercatat, putarannya hanya menulis rencana: tidak ada login dan tidak ada request.
+
+| Langkah | Syarat | Yang ditarik |
+| --- | --- | --- |
+| Rencana | Keadaan awal, atau setelah `--cabut` | Tidak ada. `rencana.json` memuat tanggal yang akan ditarik, perkiraan request, pemakaian hari dan bulan ini, serta umur setiap simpanan |
+| Tahap 1 | G2 dan G3 tercatat | `rsvList` Uluwatu |
+| Tahap 2 | `--tahap 2` | Ditambah `rsvList` Collective |
+| Tahap 3 | `--tahap 3` | Ditambah `inhouseGuestList` dan `historyOOO` |
+
+`--izinkan` mencatat tanggal dan rujukan persetujuannya, misalnya tautan balasan di Issue #18. Berkas izin yang rusak menghentikan putaran, bukan membukanya.
+
+- **Hanya yang belum ada:** tanggal yang belum tersimpan atau belum lengkap, paling jauh 14 hari ke belakang, dalam rentang sampai tujuh hari per request. Seluruh riwayat tidak pernah ditarik ulang.
+- **Batas:** nilai G2, dan tidak pernah lebih dari 24 request per akun per hari. Sesudah batas, putaran berhenti dan angka terakhir tetap dipakai.
+- **Gangguan:** batas waktu per request, jeda yang berlipat, dan penghormatan `Retry-After`. Login yang ditolak tidak diulang.
+- **Rekonsiliasi:** setelah putaran aktif, tanggal yang juga ada di Supabase dibandingkan. Hasilnya dicatat, tidak dijumlahkan.
+- **Jejak:** `audit.jsonl` memuat satu baris per request: waktu, akun, endpoint, rentang, percobaan, lama, dan hasil. Tanpa kredensial, angka, atau data tamu.
 
 | Berkas di Asus | Isi |
 | --- | --- |

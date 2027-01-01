@@ -67,6 +67,11 @@ impl Sessions {
         (session.owner == owner(login) && !expired).then_some(session)
     }
 
+    /// Ada sesi tersimpan yang belum lewat waktunya. Server tetap dapat menolaknya.
+    pub(super) fn ready(&self, login: &Login, now: DateTime<Utc>) -> bool {
+        self.stored(login, now).is_some()
+    }
+
     /// Token yang masih berlaku. `rejected` adalah token yang baru saja ditolak server, jadi tidak dipakai lagi.
     /// Kuncinya membuat dua proses tidak login bersamaan untuk akun yang sama.
     pub(super) fn token(

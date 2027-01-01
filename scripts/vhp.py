@@ -8,7 +8,13 @@
     python3 scripts/vhp.py --tarik AKUN ENDPOINT TANGGAL [AKHIR]
     python3 scripts/vhp.py --rekonsiliasi TANGGAL          bandingkan dengan snapshot Supabase
     python3 scripts/vhp.py --sinkron                       satu putaran untuk endpoint yang lolos pilot
-    python3 scripts/vhp.py --pasang                        siapkan jadwal dari HEAD. Jadwalnya tidak diaktifkan
+    python3 scripts/vhp.py --rencana                       apa yang akan ditarik dan berapa requestnya, tanpa request
+    python3 scripts/vhp.py --jadwal                        putaran terjadwal: rencana saja sampai G2 dan G3 tercatat
+    python3 scripts/vhp.py --izinkan G2 TANGGAL RUJUKAN REQUEST_PER_HARI
+    python3 scripts/vhp.py --izinkan G3 TANGGAL RUJUKAN    catat keputusan pemilik data, misalnya tautan balasannya
+    python3 scripts/vhp.py --tahap 1|2|3                   Uluwatu, lalu Collective, lalu laporan kamar
+    python3 scripts/vhp.py --cabut                         kembali ke dry-run
+    python3 scripts/vhp.py --pasang                        pasang jadwal dari HEAD dan aktifkan
 
 ENDPOINT: rsvList, inhouseGuestList, historyOOO, foJournal. TANGGAL: YYYY-MM-DD.
 """
@@ -22,10 +28,12 @@ import subprocess
 import sys
 import tempfile
 import warnings
+from datetime import date
 from pathlib import Path
 
 ACCOUNTS = ("uluwatu", "collective")
 PROFILE = Path.home() / ".config/grun-ai-office/vhp.env"
+PERMITS = PROFILE.with_name("vhp-izin.json")
 STATE = Path.home() / ".local/state/grun-ai-office"
 DATA = STATE / "vhp"
 OFFICIAL_TASKS = STATE / "preview/tasks"  # hanya dibaca, untuk rekonsiliasi
@@ -108,6 +116,28 @@ def backend(*args):
     return subprocess.run([str(binary()), *args], env=env, cwd=HERE).returncode
 
 
+def permits():
+    return json.loads(PERMITS.read_text()) if PERMITS.exists() else {}
+
+
+def record(values):
+    write(PERMITS, json.dumps(values, ensure_ascii=False, indent=2).encode())
+    sys.exit(backend("--vhp-plan"))
+
+
+def allow(name, day, reference, limit=None):
+    """Mencatat keputusan, bukan memberikannya. Backend memeriksa ulang isinya di setiap putaran."""
+    try:
+        date.fromisoformat(day)
+        limit = int(limit) if name == "G2" else None
+    except (TypeError, ValueError):
+        sys.exit("G2 membutuhkan tanggal YYYY-MM-DD, rujukan, dan batas request per hari. G3 membutuhkan tanggal dan rujukan. Tidak ada yang diubah.")
+    if not reference.strip() or (limit is not None and limit < 1):
+        sys.exit("Rujukan tidak boleh kosong dan batas request sedikitnya 1. Tidak ada yang diubah.")
+    grant = {"tanggal": day, "rujukan": reference.strip()}
+    record(permits() | {name: grant | ({"request_per_hari": limit} if limit else {})})
+
+
 def units(script):
     # Sekali sehari dan jauh dari briefing 08:05, 13:05, dan 19:05. Frekuensinya menunggu tarif dan batas dari VHP.
     return {f"{JOB}.service": f"""[Unit]
@@ -115,7 +145,7 @@ Description=GRÜN AI Office preview: tarik agregat VHP langsung
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {script} --sinkron
+ExecStart=/usr/bin/python3 {script} --jadwal
 UMask=0077
 Nice=10
 TimeoutStartSec=30min
@@ -153,8 +183,9 @@ def install():
     for name, text in wanted.items():
         write(UNITS / name, text.encode(), 0o644)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    print(f"Jadwal {sha} disiapkan di {folder}, belum aktif.")
-    print(f"Aktifkan hanya setelah tarif, batas request, dan pilot disetujui: systemctl --user enable --now {JOB}.timer")
+    subprocess.run(["systemctl", "--user", "enable", "--now", f"{JOB}.timer"], check=True)
+    print(f"Jadwal {sha} aktif dari {folder}. Membatalkan: systemctl --user disable --now {JOB}.timer")
+    sys.exit(subprocess.run([sys.executable, str(folder / "vhp.py"), "--rencana"]).returncode)
 
 
 def main():
@@ -177,6 +208,19 @@ def main():
             sys.exit(backend("--vhp-reconcile", day))
         case ["--sinkron"]:
             sys.exit(backend("--vhp-sync"))
+        case ["--rencana"]:
+            sys.exit(backend("--vhp-plan"))
+        case ["--jadwal"]:
+            sys.exit(backend("--vhp-schedule"))
+        case ["--izinkan", "G2", day, reference, limit]:
+            allow("G2", day, reference, limit)
+        case ["--izinkan", "G3", day, reference]:
+            allow("G3", day, reference)
+        case ["--tahap", "1" | "2" | "3" as stage]:
+            record(permits() | {"tahap": int(stage)})
+        case ["--cabut"]:
+            PERMITS.unlink(missing_ok=True)
+            sys.exit(backend("--vhp-plan"))
         case ["--pasang"]:
             install()
         case _:

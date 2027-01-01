@@ -522,3 +522,23 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 | F. Operations dan B2B | Kamar out of order nyata. Guest Happiness dan Sales CRM dengan data contoh | Issue #10 dan C |
 | G. Coordinator, A2A, dan Luna | Menjawab dari laporan yang terbuka tanpa mengirim isinya ke model | F, lalu key Luna |
 | H. Kesiapan produksi | Pemulihan dan penanganan sesi ditolak sudah diuji, belum dipasang | O1, O2, dan O3 |
+
+## Handoff: otomatisasi, operasional, dan matriks target · 2 Januari 2027
+
+**Disetujui Glen 2 Januari 2027:** O1, O2, O3, dan otomatisasi VHP secara operasional.
+
+| Hal | Keadaan di Asus | Membatalkan |
+| --- | --- | --- |
+| O1, jadwal briefing | Terpasang dari `cef968b`. Jamnya tetap 08.05, 13.05, dan 19.05 WITA | Salin `briefing-job/unit-sebelum-cef968b` ke `~/.config/systemd/user`, lalu `daemon-reload` |
+| O2, pemulihan preview | Kedua unit aktif untuk awal WSL berikutnya. Prosesnya tidak diganti | `systemctl --user disable grun-preview-43102 grun-preview-43112` |
+| O3, WSL tidak berhenti sendiri | `.wslconfig` ditulis. Sebelumnya berkas itu tidak ada. Berlaku setelah Windows dimulai ulang | Hapus `.wslconfig`, lalu mulai ulang Windows |
+| Scheduler VHP | Mode rencana: tanpa login dan tanpa request sampai G2 dan G3 dicatat | `systemctl --user disable --now grun-vhp-pull.timer` |
+| Pemeriksaan dan cadangan | `grun-operasi`, lima menit setelah WSL hidup dan pukul 13.45 WITA | `systemctl --user disable --now grun-operasi.timer` |
+
+**Windows belum dimulai ulang.** Jendela yang aman dan langkah pemeriksaannya ada di [panduan operasional](docs/operasional.md#memulai-ulang-windows). `python3 scripts/operasi.py --siap-mulai-ulang` menolak bila ada pekerjaan yang berjalan.
+
+**Temuan setelah Windows dinyalakan:** WSL baru hidup saat terminalnya dibuka, atau saat tugas pilot LinkedIn berjalan. `scripts/wsl-otomatis.ps1` menyiapkan tugas login untuk itu. Belum dipasang; menunggu O4.
+
+**Roadmap** kini mengikuti [traceability matrix](contracts/traceability-matrix.md): 64 target dari file acuan, masing-masing dengan kode, tes, tingkat, dan hambatannya. Belum ada yang di tingkat 5, karena belum ada definisi metrik yang disahkan.
+
+**Perbaikan keamanan:** PIN kantor yang salah kini dibatasi 20 kali per 15 menit per alamat. Sebelumnya pembatas baru dihitung setelah PIN-nya benar, jadi PIN empat angka itu dapat dicoba satu per satu.

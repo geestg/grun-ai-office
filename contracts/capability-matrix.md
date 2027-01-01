@@ -10,7 +10,7 @@ Keadaan 2 Januari 2027. Tabel ini menjawab apa yang benar-benar dapat dipakai ma
 | Akses | **Aktif**, **Sebagian**, atau **Menunggu** beserta nomor permintaannya di [daftar akses](data-access-request.md) |
 | Validasi | Pembanding yang sudah dicocokkan. **Belum** berarti angkanya belum pernah dibandingkan dengan sumber lain |
 
-Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, dan sudah dicocokkan. Kode seperti V1 atau Y2 ada di [definisi metrik](metric-definitions.md). Bentuk grafik mengikuti [kontrak visualisasi](visualization.md).
+Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, dan sudah dicocokkan. Kode seperti V1 atau Y2 ada di [definisi metrik](metric-definitions.md). Bentuk grafik mengikuti [kontrak visualisasi](visualization.md). Setiap target di file acuan, beserta kode dan tesnya, ada di [traceability matrix](traceability-matrix.md).
 
 ## Ringkasan
 
@@ -22,6 +22,8 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
 | E. Paid Media dan funnel | Belum ada | Akun iklan, Google Analytics, WhatsApp |
 | F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
+| G. Koordinator dan A2A | Delegasi, riwayat, tanya jawab, dan revisi laporan | Persetujuan Luna per sumber |
+| H. Kesiapan produksi | Jadwal, pemeriksaan, cadangan, dan pemulihan di Asus | Windows dimulai ulang, login perusahaan, dan server |
 
 Belum ada modul yang selesai seluruhnya. Sesi pembaca Supabase pulih sejak 1 Januari 2027 pukul 23.50 WITA (A3). Cakupannya tetap satu tanggal, 22 Desember 2026: role itu hanya dapat membaca dua view pilot.
 
@@ -108,13 +110,39 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 | Prioritas B2B · Pick Up (15), Morning Board | GRÜN Mail dan Revenue & Yield | Sales CRM di Google Sheets | C1, C2 | Batang terurut | Uji | Menunggu C | Belum | Persetujuan pemilik CRM |
 | Tahapan Sales CRM · permintaan manager | GRÜN Mail | Sama | Peluang hidup menurut tahap CRM, tanpa agen | Batang menurut tahap | Uji | Menunggu C | Belum | Cocokkan jumlah per tahap dengan Sheet |
 
+## G. Koordinator dan A2A
+
+| Kemampuan | Keadaan | Bukti | Yang belum |
+| --- | --- | --- | --- |
+| Agent discovery dan daftar kemampuan | Nyata. `GET /api/agents?skill=` dan kartu A2A per agen | `test/office.test.js` | — |
+| Delegasi, handoff, dan pembatalan | Nyata untuk laporan dan pembacaan sumber. Rencana bebas dari model menunggu Luna | `test/office.test.js`, `test/luna-sources.test.js` | F |
+| Konteks bersama dan keadaan tersimpan | Nyata. Setiap tugas, turunan, dan hasilnya tersimpan dan bertahan setelah server mati | `test/office.test.js` | — |
+| Pemulihan | Tugas yang terputus ditandai gagal dan dapat diajukan ulang, tidak dijalankan diam-diam | `test/office.test.js` | Percobaan ulang otomatis untuk pembacaan yang aman diulang |
+| Paralel, ketergantungan, dan prioritas | Antrean punya batas jumlah. Tugas turunan berjalan berurutan | `backend/src/runtime.rs` | Jalan bersamaan untuk tugas yang tidak saling menunggu |
+| Jejak audit | Status terakhir setiap tugas. Request VHP dicatat satu per satu | `backend/src/vhp/client.rs` | Riwayat setiap perubahan status |
+| Peninjauan manager | Setiap laporan dapat direvisi atau ditanyakan. Keputusan atas rekomendasi belum dicatat | `test/reports.test.js` | Loop rekomendasi |
+| GPT-6 Luna | Mati sampai pemilik data menyetujuinya. Angka tetap dari Rust, dan angka buatan model ditahan | `test/luna-sources.test.js` | F |
+
+## H. Kesiapan produksi
+
+| Kemampuan | Keadaan | Yang belum |
+| --- | --- | --- |
+| Jadwal dan susulan | Nyata di Asus (O1) | Bukti setelah WSL tetap hidup sendiri (O3, O4) |
+| Pemulihan layanan | Terpasang (O2). Diuji sebagai unit sementara | Bukti setelah Windows dimulai ulang |
+| Pemeriksaan kesehatan dan kesegaran | Nyata. `scripts/operasi.py` | Pemberitahuan di luar aplikasi |
+| Cadangan dan uji pemulihan | Nyata, sekali sehari, di laptop yang sama | Tempat di luar laptop (O5) |
+| Biaya dan batas request | VHP dihitung per hari dan per bulan. Google Hotels hanya diambil manual | Tarif VHP (G2), kuota SerpApi (P3) |
+| Jejak audit | Request VHP dan pemeriksaan harian | Siapa yang membuka laporan, karena PIN-nya dipakai bersama |
+| Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja | Login per orang sebelum dipakai di server |
+| Panduan | [Operasional, lingkungan, dan pindah mesin](../docs/operasional.md) | — |
+
 ## Roadmap
 
 Urutannya mengikuti jawaban yang paling banyak membuka angka.
 
-1. **O1, O2, dan O3:** pasang penjadwal yang mengenali sesi ditolak, unit pemulihan preview, dan pengaturan WSL. Sampai itu disetujui, jadwal bergantung pada laptop dan terminal yang menyala.
+1. **O3 dan O4:** mulai ulang Windows pada [jendela yang aman](../docs/operasional.md#memulai-ulang-windows), lalu setujui tugas login. O1 dan O2 sudah terpasang.
 2. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
-3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
+3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Scheduler sudah terpasang dalam mode rencana. Setelah keduanya dicatat, penarikan berjalan bertahap dan Live Now diperbarui sendiri.
 4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
 5. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
 6. **P1, P2, P3, dan P4:** pace, revenue, forecast, target, kesegaran harga, dan paritas yang setara di Pricing & Yielding.
@@ -131,4 +159,10 @@ Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan de
 | Pricing Cockpit Grün | B | Rumus pace, gap, dan forecast |
 | Pick Up GRÜN Uluwatu 30 Desember 2026 (15) | A, F | Keluaran GRÜN AI Office sendiri dengan data contoh. Dipakai sebagai acuan susunan, bukan angka |
 | Tamu repeater Grün Uluwatu | D | Aturan pencocokan. Data tamunya tidak disalin |
-| Grün Morning Board, Brief AI Office Grün (Revised), dan panduan Sales Production | Morning Board dan kategori fungsi | Dari tahap sebelumnya |
+| Brief AI Office Grün (Revised) | Seluruh modul | Enam agen, metrik, dan loop rekomendasi |
+| Yielding & Sales | B | Pekan, kalender tindakan, dan penjualan per tanggal booking |
+| Guest Happiness Board | F | Memuat nama tamu. Hanya susunan metriknya yang dipakai |
+| Sales priorities | F | Memuat nama klien. Hanya aturan prioritasnya yang dipakai |
+| Grün Morning Board dan panduan Sales Production | Morning Board | Dari tahap sebelumnya |
+| VHP Integration API V1.0.1 dan koleksi Postman | A, F | [Ringkasan yang dipakai](vhp-api.md) |
+| Social media candidates | Tidak dipakai | Daftar pelamar kerja, bukan acuan metrik |

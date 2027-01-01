@@ -310,6 +310,7 @@ $('gate-form').addEventListener('submit', async (e) => {
   try {
     const r = await fetch('/api/verify', { headers: { 'x-access-code': pin } });
     if (r.status === 401) return showGate('PIN kantor salah.');
+    if (r.status === 429) return showGate('Terlalu banyak PIN salah. Tunggu 15 menit, lalu coba lagi.');
     if (!r.ok) return showGate('Server belum siap.');
     setCode(pin);
     $('gate').hidden = true;

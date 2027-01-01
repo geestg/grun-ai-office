@@ -3,7 +3,7 @@
 // hanya ada di Coordinator Workspace, lewat satu tombol Tanya Koordinator. Bila tes ini gagal, perbaiki kodenya,
 // bukan tesnya. Alasannya ada di README, bagian "Ketentuan interaksi".
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AGENTS } from '../shared/roster.js';
 import { CHARACTERS, pickCharacter, workOf, WORKSPACE_AGENT } from '../src/activity.js';
@@ -293,4 +293,24 @@ test('Mode nyata tanpa sumber menyebut alasannya dan tidak pernah memakai data c
   const answer = await app.ask('Buat laporan LinkedIn');
   assert.match(answer.text, /belum dapat dibuat.*belum terhubung/s);
   assert.equal(answer.report, undefined);
+});
+
+test('Traceability matrix: setiap file acuan punya target, dan setiap bukti yang disebut ada di repo', async () => {
+  const text = await readFile(new URL('../contracts/traceability-matrix.md', import.meta.url), 'utf8');
+  for (const name of ['Sales Production (4)', 'Pick Up GRÜN Uluwatu', 'Pricing Cockpit', 'Yielding & Sales', 'Brief AI Office', 'Morning Board', 'Guest Happiness Board', 'Tamu repeater', 'Sales priorities', 'LinkedIn kedua brand', 'Social media candidates', 'VHP Direct API']) {
+    assert.ok(text.includes(name), name);
+  }
+  const rows = text.split('\n').filter((line) => line.split(' | ').length === 9 && !line.startsWith('| Fungsi bisnis') && !line.startsWith('| ---')).map((line) => line.slice(2, -2).split(' | '));
+  assert.ok(rows.length > 50);
+  const level = rows.map((row) => Number(row[7][0]));
+  assert.ok(level.every((at) => at >= 1 && at <= 5));
+  const counted = text.match(/\| Baris \| (.+) \|/)[1].split(' | ').map(Number);
+  assert.deepEqual(counted, [...[1, 2, 3, 4, 5].map((at) => level.filter((found) => found === at).length), level.length]);
+  for (const [fungsi, , , , backend, dashboard, tes, status, hambatan] of rows) {
+    for (const [, path] of `${backend} ${dashboard} ${tes}`.matchAll(/`([^` ]+\/[^` ]+)`/g)) {
+      if (!path.startsWith('/')) await access(new URL(`../${path}`, import.meta.url));
+    }
+    if (Number(status[0]) >= 3) assert.match(tes, /`/, `${fungsi}: tingkat ${status} memerlukan tes`);
+    if (Number(status[0]) < 4) assert.notEqual(hambatan, 'Tidak ada', `${fungsi}: tingkat ${status} memerlukan alasannya`);
+  }
 });
