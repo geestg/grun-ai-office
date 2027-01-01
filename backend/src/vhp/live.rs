@@ -69,6 +69,22 @@ impl Direct {
         range.dates().any(|date| days.contains_key(&date)).then_some(days)
     }
 
+    /// Room nights yang dibooking selama `range`, per bulan inap. `None` bila satu tanggalnya belum lengkap atau simpanannya
+    /// belum memuat bulan inap: jumlah sebagian akan terbaca sebagai pickup yang lambat.
+    pub(crate) fn booked_for(&self, property: Property, range: DateRange) -> Option<BTreeMap<String, i64>> {
+        let mut found = BTreeMap::new();
+        for date in range.dates() {
+            let (stored, figures) = self.day(property, Endpoint::Reservations, date)?;
+            match figures {
+                _ if !stored.complete => return None,
+                None => {}
+                Some(Figures::PickUp { stay_months: Some(months), .. }) => months.into_iter().for_each(|(month, nights)| *found.entry(month).or_default() += nights),
+                Some(_) => return None,
+            }
+        }
+        Some(found)
+    }
+
     pub(crate) fn nights(&self, property: Property, range: DateRange) -> Vec<Night> {
         range.dates().filter_map(|date| {
             let (stored, figures) = self.day(property, Endpoint::Inhouse, date)?;
@@ -173,6 +189,24 @@ pub(crate) mod tests {
 
     fn range(start: &str, end: &str) -> DateRange {
         DateRange { start: start.parse().unwrap(), end: end.parse().unwrap() }
+    }
+
+    #[test]
+    fn stay_months_are_summed_only_when_every_day_has_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let day = |date: &str, months: Value, complete: bool| {
+            let figures = json!({"pick-up": {"totals": [1, 2, 3], "channels": {}, "statuses": {"1": [1, 2, 3]}, "room_nights_by_type": {}, "complimentary_lines": 0, "duplicates": 0, "last_modified": null, "stay_months": months}});
+            store(folder.path(), "uluwatu", date, &[("GRÜN Uluwatu", [1, 2, 3])], complete, json!({"figures": figures, "properties": {"GRÜN Uluwatu": figures}}));
+        };
+        day("2026-12-29", json!({"2026-12": 2, "2027-01": 1}), true);
+        day("2026-12-30", json!({"2027-01": 4}), true);
+        day("2026-12-31", Value::Null, true);
+        day("2027-01-01", json!({"2027-01": 9}), false);
+        let read = |start, end| direct(folder.path()).booked_for(Property::Uluwatu, range(start, end));
+        assert_eq!(read("2026-12-29", "2026-12-30"), Some(BTreeMap::from([("2026-12".into(), 2), ("2027-01".into(), 5)])));
+        assert_eq!(read("2026-12-30", "2026-12-31"), None, "simpanan lama belum memuat bulan inap");
+        assert_eq!(read("2027-01-01", "2027-01-01"), None, "hari yang masih berjalan");
+        assert_eq!(read("2026-12-28", "2026-12-29"), None, "tanggal yang belum ditarik");
     }
 
     #[test]

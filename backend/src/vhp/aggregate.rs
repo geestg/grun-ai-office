@@ -78,6 +78,9 @@ pub(super) enum Figures {
         /// Baris yang sama persis dan hanya dihitung sekali.
         duplicates: i64,
         last_modified: Option<NaiveDate>,
+        /// Room nights per bulan inap (`YYYY-MM`). Kosong di simpanan yang dibuat sebelum kolom ini ada.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stay_months: Option<BTreeMap<String, i64>>,
     },
     /// Kamar terjual per malam inap, termasuk complimentary.
     OnTheBooks { rooms: i64, rooms_by_type: BTreeMap<String, i64>, duplicates: i64 },
@@ -258,7 +261,7 @@ impl Reservations {
         }
         let totals = |(bookings, nights, revenue): &Group| [bookings.len() as i64, *nights, *revenue];
         let (mut all, mut channels, mut statuses) = (Group::default(), BTreeMap::<String, Group>::new(), BTreeMap::<i64, Group>::new());
-        let (mut types, mut complimentary, mut modified) = (BTreeMap::new(), 0, None);
+        let (mut types, mut months, mut complimentary, mut modified) = (BTreeMap::new(), BTreeMap::new(), 0, None);
         for line in self.lines.iter().filter(|line| line.created == date) {
             add(statuses.entry(line.status).or_default(), line);
             modified = modified.max(line.modified);
@@ -269,6 +272,9 @@ impl Reservations {
             add(&mut all, line);
             add(channels.entry(line.channel.clone()).or_default(), line);
             *types.entry(line.room_type.clone()).or_default() += line.nights * line.rooms;
+            for night in line.arrival.iter_days().take_while(|night| *night < line.departure) {
+                *months.entry(night.format("%Y-%m").to_string()).or_default() += line.rooms;
+            }
         }
         Figures::PickUp {
             totals: totals(&all),
@@ -278,6 +284,7 @@ impl Reservations {
             complimentary_lines: complimentary,
             duplicates: self.duplicates.get(&date).copied().unwrap_or_default(),
             last_modified: modified,
+            stay_months: Some(months),
         }
     }
 
@@ -384,10 +391,15 @@ mod tests {
         ];
         let found = Reservations::read(&rows).unwrap();
         let figures = found.pick_up(d("2026-12-22"));
-        let Figures::PickUp { totals, channels, statuses, duplicates, complimentary_lines, last_modified, .. } = &figures else { panic!() };
+        let Figures::PickUp { totals, channels, statuses, duplicates, complimentary_lines, last_modified, stay_months, .. } = &figures else { panic!() };
         assert_eq!(*totals, [2, 8, 4_000_000], "batal dan complimentary tidak ikut, baris kembar sekali");
         assert_eq!(channels, &BTreeMap::from([("OTA".into(), [1, 6, 3_000_000]), ("Other".into(), [1, 2, 1_000_000])]));
         assert_eq!((statuses[&9], *duplicates, *complimentary_lines, *last_modified), ([1, 2, 1_000_000], 1, 1, Some(d("2026-12-23"))));
+        assert_eq!(stay_months, &Some(BTreeMap::from([("2026-12".into(), 8)])));
+        // Inap yang melewati akhir bulan dibagi menurut malamnya.
+        let over = Reservations::read(&[line(9, 1, json!({"arrival-date": "2026-12-30", "departure-date": "2027-01-02", "nights": 3}))]).unwrap().pick_up(d("2026-12-22"));
+        let Figures::PickUp { stay_months: Some(months), .. } = over else { panic!() };
+        assert_eq!(months, BTreeMap::from([("2026-12".into(), 2), ("2027-01".into(), 1)]));
         let text = serde_json::to_string(&figures).unwrap();
         assert!(!text.contains("Nama"));
         assert_eq!(serde_json::from_str::<Figures>(&text).unwrap(), figures, "simpanan terbaca kembali utuh");

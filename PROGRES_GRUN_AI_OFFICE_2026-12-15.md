@@ -542,3 +542,12 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 **Roadmap** kini mengikuti [traceability matrix](contracts/traceability-matrix.md): 64 target dari file acuan, masing-masing dengan kode, tes, tingkat, dan hambatannya. Belum ada yang di tingkat 5, karena belum ada definisi metrik yang disahkan.
 
 **Perbaikan keamanan:** PIN kantor yang salah kini dibatasi 20 kali per 15 menit per alamat. Sebelumnya pembatas baru dihitung setelah PIN-nya benar, jadi PIN empat angka itu dapat dicoba satu per satu.
+
+## Pricing, pickup, dan skor konten · 2 Januari 2027
+
+- **Pricing & Yielding** kini memuat RevPAR, pickup 1, 7, dan 14 hari, pickup yang dibutuhkan untuk mencapai target, dan kalender tindakan per malam. Kalender hanya menampilkan malam yang perlu tindakan, dan isinya saran: tarif tidak pernah diubah aplikasi. Semuanya masih fixture sampai P1 dan P2 disetujui.
+- **VHP:** penarikan baru menyimpan room nights per bulan inap, sehingga booking baru per bulan dapat dibaca setelah scheduler diaktifkan (G2, G3). Simpanan lama tidak berubah dan bagian ini menyebutkan alasannya.
+- **Social Media** memberi skor setiap konten terhadap median 90 hari akun dan format yang sama. Pada LinkedIn nyata skornya ditahan, karena jumlah kontennya masih di bawah lima per format. Jumlah klik, suka, komentar, dan bagikan sama dengan total interaksi Windsor pada seluruh konten yang dapat diperiksa.
+- **Definisi usulan:** Y7–Y10 dan M5 di [daftar definisi](contracts/metric-definitions.md).
+- **Tes:** Rust 201, Node 114, build produksi, dan 19 langkah E2E lulus. “Gerak” dijalankan sendirian.
+- **Kegagalan E2E yang ditemukan:** putaran pertama gagal di 15 langkah karena halaman tidak dimuat. Penyebabnya pohon kerja uji: paket `vite` di sana berupa symlink, sehingga skrip menyalin tautannya dan Vite menolak menyajikan kliennya dari `.local-work`. Setelah `node_modules` diarahkan ke folder aslinya, seluruh langkah lulus tanpa perubahan kode atau assertion.

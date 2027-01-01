@@ -58,6 +58,10 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Booking pace · Pricing Cockpit | Paritas Tarif | Sama | Y4 | Selisih | Uji | Menunggu P1 | Belum | Sama |
 | Revenue gap · Pricing Cockpit | Paritas Tarif | Sama | Y3 | Selisih per pekan | Uji | Menunggu B, P1 | Belum | Sama |
 | ADR · Pricing Cockpit | Paritas Tarif | Sama | V4 | KPI, batang berkelompok | Uji | Menunggu P1, V4 | Belum | Putuskan pajak dan service |
+| RevPAR · Brief AI Office | Revenue & Yield | Sama | Y7 | Batang berkelompok | Uji | Menunggu B, P1 | Belum | Kapasitas resmi |
+| Pickup 1, 7, dan 14 hari · Brief AI Office | Revenue & Yield | Sama. Booking baru per bulan inap dari `rsvList` VHP | Y10 | Selisih, batang terurut | Uji | Menunggu P1. Booking baru per bulan inap menunggu G2 dan G3 | Belum | Penarikan terjadwal mengisinya setelah 14 hari lengkap |
+| Pickup yang dibutuhkan · Brief AI Office | Revenue & Yield | Sama, ditambah target | Y8 | Bullet | Uji | Menunggu P1, P2 | Belum | Target bulanan yang disahkan |
+| Kalender tindakan · Yielding & Sales | Revenue & Yield | Sama | Y9 | Selisih per malam | Uji. Hanya saran | Menunggu P1 | Belum | Batas dorong dan naikkan per properti |
 | Revenue forecast · Pricing Cockpit | Paritas Tarif | Sama | Y5 | Bullet | Uji | Menunggu P2 | Belum | Metode dan asumsi yang disahkan |
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
@@ -71,6 +75,7 @@ Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperi
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Engagement rate dihitung ulang dari deret hariannya: total dibagi total, kedua brand, 7 dan 30 hari. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
+| Skor dan format konten · Brief AI Office | Social Media | Sama | M5 | Selisih terhadap biasanya, batang terurut | Uji. Pada data nyata skornya ditahan: hanya empat konten dalam 90 hari, di bawah lima per format | Aktif | Interaksi sama dengan klik, suka, komentar, dan bagikan pada keempat konten itu | Terisi sendiri setelah kontennya cukup |
 | Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
 | Facebook · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih halaman resmi |
 | Pinterest · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih akun resmi |

@@ -16,7 +16,7 @@ Belum ada baris di tingkat 5, karena belum ada definisi metrik yang disahkan. Gr
 
 | Tingkat | 1 | 2 | 3 | 4 | 5 | Jumlah |
 | --- | --- | --- | --- | --- | --- | --- |
-| Baris | 12 | 4 | 30 | 18 | 0 | 64 |
+| Baris | 8 | 4 | 34 | 18 | 0 | 64 |
 
 ## Grün · Sales Production (4)
 
@@ -74,9 +74,9 @@ Tampilan kerja Revenue.
 | Fungsi bisnis | Metrik | Sumber data | Agen | Backend | Dashboard | Pengujian | Status | Hambatan |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Pekan dan malam yang perlu didorong | Gap per pekan, okupansi per tanggal | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1 |
-| RevPAR dan pickup 1, 7, 14 hari | Revenue per kamar tersedia, kamar baru per rentang | Sama | Paritas Tarif | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Pricing |
-| Pickup dibutuhkan | Kamar per hari supaya target tercapai | Sama, ditambah target | Paritas Tarif | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Pricing. Angka nyata: P1, P2 |
-| Action calendar | Dorong, tahan, atau naikkan per malam | Sama | Paritas Tarif | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Pricing. Hanya saran; tarif tidak pernah diubah |
+| RevPAR dan pickup 1, 7, 14 hari | Revenue per kamar tersedia, kamar baru per rentang | Sama | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | B, P1. Booking baru per bulan inap: G2, G3 |
+| Pickup dibutuhkan | Kamar per hari supaya target tercapai | Sama, ditambah target | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2, Y8 |
+| Action calendar | Dorong, tahan, atau naikkan per malam | Sama | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, Y9. Hanya saran; tarif tidak pernah diubah |
 | Harga pembanding kompetitor | Posisi harga terhadap median kompetitor | Belum ada daftar kompetitor yang disahkan | Paritas Tarif | Belum | Belum | Belum | 1 | P5 |
 | Penjualan menurut tanggal booking | Booking per hari dan properti | VHP Direct API | Revenue & Yield | `backend/src/sales_blocks.rs` | `src/modules.js` | `test/workspace.test.js` | 4 | G3 |
 
@@ -89,10 +89,10 @@ Enam agen dan cara kerjanya.
 | Rank OTA | Peringkat, zona visibilitas | Halaman OTA | Rank OTA | `backend/src/roster.rs` | Belum | Belum | 1 | P6: sumber peringkat yang sah. Pilotnya hanya data contoh |
 | Paritas harga | Selisih terhadap situs resmi, undercut | Google Hotels | Paritas Tarif | `backend/src/google_hotels.rs` | `src/modules.js` | `backend/src/google_hotels.rs` | 3 · nyata | P3, P4 |
 | Performa konten | Tayangan, reach, interaksi, engagement rate, konten teratas | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 · nyata | S1 untuk selain LinkedIn |
-| Skor dan grade konten | Skor tiap format terhadap median 90 hari | Windsor.ai | Social Media | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Social Media |
+| Skor dan grade konten | Skor tiap format terhadap median 90 hari | Windsor.ai | Social Media | `backend/src/modules/social.rs` | `src/modules.js` | `backend/src/modules/social.rs` | 3 | M5. Konten nyata masih terlalu sedikit untuk dinilai |
 | Iklan Meta | Hook rate, hold rate, CTR, biaya per chat, ROAS | Meta Ads | Meta Ads | `backend/src/ads.rs` | Alasan tampil | `backend/src/ads.rs` | 2 | D |
 | Iklan Google | ROAS, search term, tema headline | Google Ads | Google Ads | `backend/src/modules/paid.rs` | `src/modules.js` | `backend/src/modules/paid.rs` | 3 | S2. Konversi belum dihitung |
-| Yielding | Occupancy, ADR, RevPAR, pace, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
+| Yielding | Occupancy, ADR, RevPAR, pace, pickup, forecast | `ai_office_pricing_pace_v1` | Paritas Tarif | `backend/src/modules/pricing.rs` | `src/modules.js` | `backend/src/modules/pricing.rs` | 3 | P1, P2 |
 | Loop rekomendasi | Prediksi, keputusan manusia, hasil | Laporan tersimpan | Koordinator | Belum | Belum | Belum | 1 | Dikerjakan pada milestone Koordinator |
 | Log setiap run agen | Agen, status, waktu, hasil | Tugas tersimpan | Koordinator | `backend/src/store.rs`, `backend/src/runtime.rs` | `src/activity.js` | `test/office.test.js` | 4 | Tidak ada |
 | Delegasi dan handoff A2A | Tugas antaragen, pembatalan, klarifikasi | Tugas tersimpan | Koordinator | `backend/src/planner.rs`, `backend/src/runtime.rs` | `src/ask.js` | `test/office.test.js`, `test/luna-sources.test.js` | 3 | F untuk pekerjaan yang memerlukan Luna |

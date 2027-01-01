@@ -23,6 +23,29 @@ pub(super) const PLATFORMS: [(&str, &str, &str); 5] = [
     ("tiktok", "TikTok", "Akun TikTok merek belum dipilih di Windsor.ai."),
 ];
 const POSTS: usize = 10;
+/// Skor konten menurut Brief AI Office (M5): interaksi berbobot dibagi median 90 hari untuk akun dan format yang sama.
+const SCORE_DAYS: u64 = 90;
+/// Konten dinilai setelah tujuh hari. Sebelum itu angkanya masih bergerak.
+const MATURE: u64 = 7;
+/// Median dari sedikit konten berubah oleh satu konten saja.
+const PEERS: usize = 5;
+
+fn grade(score: f64) -> &'static str {
+    match score {
+        score if score >= 2.0 => "Strong",
+        score if score >= 1.3 => "Good",
+        score if score >= 1.0 => "OK",
+        score if score >= 0.8 => "Below",
+        _ => "Weak",
+    }
+}
+
+fn median(mut values: Vec<u64>) -> Option<f64> {
+    values.sort_unstable();
+    let half = values.len() / 2;
+    let upper = *values.get(half)?;
+    Some(if values.len().is_multiple_of(2) { (values[half - 1] + upper) as f64 / 2.0 } else { upper as f64 })
+}
 
 /// Metrik yang dapat memimpin analisis. Yang dipilih menjadi angka utama dan grafik utamanya.
 pub(super) const METRICS: [(&str, &str); 5] = [("tayangan", "Tayangan"), ("reach", "Reach"), ("interaksi", "Interaksi"), ("engagement-rate", "Engagement rate"), ("followers", "Followers baru")];
@@ -58,6 +81,23 @@ struct Post {
     reach: Option<u64>,
     engagements: Option<u64>,
     clicks: Option<u64>,
+    likes: Option<u64>,
+    comments: Option<u64>,
+    shares: Option<u64>,
+    saves: Option<u64>,
+}
+
+impl Post {
+    /// Bobot setiap platform berbeda, jadi hasilnya hanya dibandingkan di dalam satu akun. `None` bila salah satu sinyalnya
+    /// tidak dikirim: bobot yang hilang akan terbaca sebagai konten yang buruk.
+    fn weighted(&self, platform: &str) -> Option<u64> {
+        let base = self.likes? + 2 * self.comments? + 3 * self.shares?;
+        match platform {
+            "linkedin" => Some(base + 2 * self.clicks?),
+            "instagram" | "facebook" | "tiktok" => Some(base + 3 * self.saves?),
+            _ => None,
+        }
+    }
 }
 
 /// Satu akun merek di satu platform.
@@ -98,6 +138,24 @@ impl Channel {
     fn on(&self, date: NaiveDate, of: fn(&Daily) -> Option<u64>) -> Option<u64> {
         self.days.get(&date).and_then(of)
     }
+
+    /// Konten yang sudah matang dalam 90 hari sampai `end`, beserta interaksi berbobotnya.
+    fn judged(&self, end: NaiveDate) -> Vec<(&Post, u64)> {
+        let first = end - Days::new(SCORE_DAYS - 1);
+        self.posts.iter().filter(|post| (first..=end - Days::new(MATURE)).contains(&post.date)).filter_map(|post| Some((post, post.weighted(self.platform)?))).collect()
+    }
+
+    /// Median interaksi berbobot dan jumlah konten per format, hanya format yang cukup sering terbit.
+    fn formats(&self, end: NaiveDate) -> BTreeMap<String, (f64, usize)> {
+        let mut found = BTreeMap::<String, Vec<u64>>::new();
+        for (post, weight) in self.judged(end) {
+            found.entry(post.kind.clone()).or_default().push(weight);
+        }
+        found.into_iter().filter(|(_, values)| values.len() >= PEERS).filter_map(|(kind, values)| {
+            let count = values.len();
+            Some((kind, (median(values)?, count)))
+        }).collect()
+    }
 }
 
 impl Feed {
@@ -127,6 +185,10 @@ impl Feed {
             reach: u64,
             engagements: u64,
             clicks: u64,
+            likes: u64,
+            comments: u64,
+            shares: u64,
+            saves: Option<u64>,
         }
         let fixture: Fixture = serde_json::from_str(include_str!("../../fixtures/social-media.json"))?;
         ensure!(fixture.source == "Fixture sintetis", "Fixture Social Media harus berlabel sintetis.");
@@ -141,7 +203,7 @@ impl Feed {
                 followers: Some(series.followers),
                 posts: series.posts.into_iter().map(|post| Post {
                     date: end - Days::new(post.days_ago), kind: post.kind, impressions: Some(post.impressions), reach: Some(post.reach),
-                    engagements: Some(post.engagements), clicks: Some(post.clicks),
+                    engagements: Some(post.engagements), clicks: Some(post.clicks), likes: Some(post.likes), comments: Some(post.comments), shares: Some(post.shares), saves: post.saves,
                 }).collect(),
             })
         }).collect::<Result<_>>()?;
@@ -158,7 +220,8 @@ impl Feed {
             let daily = scope.spawn(|| read(start, "date,account_id,account_name,account_analytics_impression_count,account_analytics_unique_impressions_count,account_analytics_total_engagements"));
             let follows = scope.spawn(|| read(start, "date,account_id,followers_gain_organic"));
             let followers = scope.spawn(|| read(range.end, "account_id,organization_follower_count"));
-            let posts = scope.spawn(|| read(range.start, "account_id,share_id,share_created_time,share_post_type,share_impression_count,share_unique_impressions_count,share_total_engagements,share_clicks_count"));
+            // Konten 90 hari sekaligus: pembanding skornya median konten lama, bukan hanya konten periode ini.
+            let posts = scope.spawn(|| read(range.end - Days::new(SCORE_DAYS - 1), "account_id,share_id,share_created_time,share_post_type,share_impression_count,share_unique_impressions_count,share_total_engagements,share_clicks_count,share_like_count,share_comment_count,share_count"));
             (daily.join(), follows.join(), followers.join(), posts.join())
         });
         let gone = |_| anyhow::anyhow!("Pembacaan LinkedIn terhenti.");
@@ -194,10 +257,12 @@ impl Feed {
             let posts = mine(&posts).into_iter().filter(|row| row["share_id"].as_str().is_some_and(|id| seen.insert(id.to_owned()))).filter_map(|row| {
                 let count = |key: &str| linkedin::count(&row[key]).ok().flatten();
                 Some(Post {
-                    date: date(&row["share_created_time"]).filter(|date| range.start <= *date && *date <= range.end)?,
+                    date: date(&row["share_created_time"]).filter(|date| *date <= range.end)?,
                     kind: row["share_post_type"].as_str().unwrap_or("post").replace('_', " ").to_lowercase(),
                     impressions: count("share_impression_count"), reach: count("share_unique_impressions_count"),
                     engagements: count("share_total_engagements"), clicks: count("share_clicks_count"),
+                    // LinkedIn dapat mengirim jumlah suka negatif setelah suka dari iklan ditarik. Nilai itu dianggap kosong.
+                    likes: count("share_like_count"), comments: count("share_comment_count"), shares: count("share_count"), saves: None,
                 })
             }).collect();
             let followers = mine(&followers).iter().filter_map(|row| linkedin::count(&row["organization_follower_count"]).ok().flatten()).max();
@@ -321,6 +386,9 @@ impl Feed {
                 out.missing.push(Missing { title: "Performa konten".into(), reason: "Tidak ada konten yang tercatat terbit pada periode ini.".into() });
             }
         }
+        if let [only] = platforms[..] {
+            score(&mut out, &chosen, only, range.end);
+        }
         // Satu platform dibuka oleh trennya; beberapa platform oleh perbandingannya.
         let at = if platforms.len() == 1 || metric != "tayangan" { out.sections.len().min(1) } else { 0 };
         out.sections.insert(at, summary);
@@ -349,7 +417,10 @@ impl Feed {
         for (_, name) in changes.iter().filter(|(moved, _)| moved.round() < 0.0) {
             out.recommendations.push(format!("Tayangan {name} turun. Bandingkan jumlah dan jenis konten yang terbit pada kedua periode sebelum mengubah jadwal."));
         }
-        out.recommendations.push("Ulangi format konten yang paling banyak ditanggapi, lalu bandingkan hasilnya pada periode berikutnya. Sumber tidak mencatat penyebab naik turunnya tayangan.".into());
+        // Skor per format sudah menyebut formatnya, jadi saran umumnya tidak perlu diulang.
+        if !out.recommendations.iter().any(|text| text.starts_with("Coba lebih banyak")) {
+            out.recommendations.push("Ulangi format konten yang paling banyak ditanggapi, lalu bandingkan hasilnya pada periode berikutnya. Sumber tidak mencatat penyebab naik turunnya tayangan.".into());
+        }
         if out.findings.is_empty() {
             out.findings.push("Tayangan periode ini belum lengkap, jadi totalnya tidak dihitung.".into());
         }
@@ -362,6 +433,56 @@ impl Feed {
         });
         out.settle();
         Ok(out)
+    }
+}
+
+/// Skor dan format konten satu platform. Skor membandingkan konten dengan kebiasaan akunnya sendiri, jadi dua brand boleh
+/// berada di satu grafik walau jumlah pengikutnya berbeda.
+fn score(out: &mut Document, chosen: &[&Channel], platform: &str, end: NaiveDate) {
+    let several = chosen.iter().filter(|channel| channel.platform == platform).count() > 1;
+    let mut posts = Vec::new();
+    let mut formats = Vec::new();
+    for channel in chosen.iter().filter(|channel| channel.platform == platform) {
+        let usual = channel.formats(end);
+        for (kind, (usual, count)) in &usual {
+            formats.push((if several { format!("{kind}, {}", brand(channel.brand)) } else { kind.clone() }, *usual, *count));
+        }
+        posts.extend(channel.judged(end).into_iter().filter_map(|(post, weight)| {
+            let (usual, _) = usual.get(&post.kind).filter(|(usual, _)| *usual > 0.0)?;
+            // Dibulatkan lebih dulu, supaya grade selalu cocok dengan skor yang tertulis.
+            Some(((weight as f64 / usual * 10.0).round() / 10.0, weight, channel.brand, post))
+        }));
+    }
+    if posts.is_empty() {
+        out.missing.push(Missing { title: "Skor konten".into(), reason: format!("Skor memerlukan sedikitnya {PEERS} konten berformat sama yang sudah berumur {MATURE} hari, beserta suka, komentar, dan pembagian ulangnya.") });
+        return;
+    }
+    posts.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.3.date.cmp(&a.3.date)));
+    let total = posts.len();
+    let good = posts.iter().filter(|post| matches!(grade(post.0), "Strong" | "Good")).count();
+    let mut names = BTreeMap::<String, usize>::new();
+    let rows: Vec<_> = posts.iter().take(POSTS).map(|(score, weight, slug, post)| {
+        let mut name = format!("{}, {}", crate::briefing::short_day(post.date, end), post.kind);
+        if several { name += &format!(", {}", brand(slug)); }
+        let times = names.entry(name.clone()).or_default();
+        *times += 1;
+        if *times > 1 { name += &format!(" ({times})"); }
+        vec![json!(name), json!((score - 1.0) * 100.0), json!(score), json!(grade(*score)), json!(weight), json!(post.impressions)]
+    }).collect();
+    let best = (rows[0][0].as_str().unwrap_or_default().to_owned(), posts[0].0);
+    out.sections.push(Section::new("Skor konten", Table::new(&[("Konten", Unit::Text), ("Terhadap biasanya", Unit::Change), ("Skor", Unit::Decimal), ("Grade", Unit::Text), ("Interaksi berbobot", Unit::Count), ("Tayangan", Unit::Count)], rows))
+        .chart(ChartSpec::diverging("Interaksi berbobot terhadap kebiasaan akunnya, 90 hari", "Konten mana yang jauh lebih baik dari biasanya?", &[1], "Biasanya").ordered())
+        .note(format!("{good} dari {total} konten dalam {SCORE_DAYS} hari terakhir bernilai Good atau Strong. Skor = interaksi berbobot dibagi median konten berformat sama di akun yang sama. Konten di bawah {MATURE} hari belum dinilai.")));
+    out.findings.push(format!("Konten terbaik dalam {SCORE_DAYS} hari: {}, {} kali biasanya. {good} dari {total} konten bernilai Good atau Strong.", best.0, shown(&json!(best.1), Unit::Decimal).unwrap_or_default()));
+    if formats.len() > 1 {
+        formats.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let rows = formats.iter().map(|(name, usual, count)| vec![json!(name), json!(usual), json!(count)]).collect();
+        out.sections.push(Section::new("Format konten", Table::new(&[("Format", Unit::Text), ("Median interaksi berbobot", Unit::Decimal), ("Konten", Unit::Count)], rows))
+            .chart(ChartSpec::ranking("Median interaksi berbobot per format", "Format apa yang biasanya paling ditanggapi?", &[1]))
+            .note(format!("Hanya format dengan sedikitnya {PEERS} konten dalam {SCORE_DAYS} hari. Bobotnya: suka 1, komentar 2, pembagian ulang 3, {}.", if platform == "linkedin" { "klik 2" } else { "simpan 3" })));
+        if !several {
+            out.recommendations.push( format!("Coba lebih banyak konten berformat {}, yang mediannya tertinggi dalam {SCORE_DAYS} hari, lalu bandingkan skornya. Sumber tidak mencatat penyebab naik turunnya tayangan.", formats[0].0));
+        }
     }
 }
 
@@ -388,8 +509,30 @@ mod tests {
         one.validate().unwrap();
         assert_eq!(one.property, "Stilt Studios");
         let titles: Vec<_> = one.public()["sections"].as_array().unwrap().iter().map(|section| section["title"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(titles, ["Tren tayangan", "Ringkasan per kanal", "Reach", "Engagement", "Engagement rate", "Pertumbuhan followers", "Performa konten"]);
+        assert_eq!(titles, ["Tren tayangan", "Ringkasan per kanal", "Reach", "Engagement", "Engagement rate", "Pertumbuhan followers", "Performa konten", "Skor konten", "Format konten"]);
         assert!(!one.missing.iter().any(|gap| gap.title == "Pinterest"), "kanal lain tidak membuat LinkedIn parsial");
+    }
+
+    #[test]
+    fn a_post_is_scored_against_its_own_account_and_format() {
+        let end = range(7).end;
+        let post = |days_ago: u64, kind: &str, likes, clicks| Post { date: end - Days::new(days_ago), kind: kind.into(), impressions: Some(100), reach: Some(50), engagements: Some(10), clicks, likes, comments: Some(1), shares: Some(1), saves: None };
+        // Bobot = suka + 2 + 3 + 2×klik. Lima gambar: 10, 10, 10, 20, 7 dengan median 10.
+        let mut posts: Vec<_> = [5, 5, 5, 15, 2].into_iter().enumerate().map(|(at, likes)| post(10 + at as u64, "gambar", Some(likes), Some(0))).collect();
+        posts.extend([post(3, "gambar", Some(500), Some(0)), post(120, "gambar", Some(500), Some(0)), post(20, "gambar", Some(500), None), post(20, "video", Some(500), Some(0))]);
+        let channel = Channel { platform: "linkedin", brand: "grun-resorts", days: BTreeMap::new(), followers: None, posts };
+        assert_eq!(channel.formats(end), BTreeMap::from([("gambar".into(), (10.0, 5))]), "yang muda, lama, tanpa klik, dan jarang tidak ikut median");
+        let mut out = Document::new(Kind::SocialMedia, "GRÜN Resorts", "tanggal UTC", end, end);
+        score(&mut out, &[&channel], "linkedin", end);
+        let rows = out.public()["sections"][0]["rows"].clone();
+        assert_eq!(rows.as_array().unwrap().len(), 5);
+        assert_eq!((rows[0][1].as_str(), rows[0][2].as_str(), rows[0][3].as_str()), (Some("+100%"), Some("2"), Some("Strong")));
+        assert_eq!((rows[4][1].as_str(), rows[4][2].as_str(), rows[4][3].as_str()), (Some("−30%"), Some("0,7"), Some("Weak")));
+        assert_eq!([2.0, 1.3, 1.0, 0.8, 0.79].map(grade), ["Strong", "Good", "OK", "Below", "Weak"]);
+        let few = Channel { platform: "linkedin", brand: "grun-resorts", days: BTreeMap::new(), followers: None, posts: channel.posts.into_iter().take(4).collect() };
+        let mut out = Document::new(Kind::SocialMedia, "GRÜN Resorts", "tanggal UTC", end, end);
+        score(&mut out, &[&few], "linkedin", end);
+        assert!(out.sections.is_empty() && out.missing[0].title == "Skor konten");
     }
 
     #[test]
