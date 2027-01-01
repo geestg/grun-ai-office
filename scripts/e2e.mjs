@@ -461,7 +461,8 @@ try {
       { viewport: { w: 1440, h: 900 } }, { wait: 600 },
       ...clickOn('#room'), ...clickOn('#ask-open'),
       { as: 'chatOpen', waitFor: `document.body.dataset.panel === 'page' && !document.getElementById('ask').hidden` },
-      { wait: 500 },
+      // Kolom laporan bergeser memberi tempat. Di mesin yang sibuk gerakannya bisa lebih dari satu detik, jadi yang ditunggu selesainya.
+      { as: 'slid', waitFor: `(() => { const main = document.getElementById('desk-main'); return document.body.classList.contains('asking') && !main.getAnimations().length && !main.style.transform; })()`, timeout: 8000 },
       { as: 'askLayout', eval: `(() => { const a = document.getElementById('ask').getBoundingClientRect(); return [...document.querySelectorAll('.desk-head, #desk-latest')].every((el) => { const r = el.getBoundingClientRect(); return r.right <= a.left || r.bottom <= a.top; }); })()` },
       { as: 'icons', eval: `[...document.querySelectorAll('svg.ico')].filter((s) => s.checkVisibility()).map((s) => { const r = s.getBoundingClientRect(); return r.width ? Math.round(r.width) + 'x' + Math.round(r.height) : null; }).filter(Boolean)` },
     );
@@ -485,6 +486,7 @@ try {
       }
     }
     assert.equal(v.menuOpen, true);
+    assert.equal(v.slid, true, 'kolom laporan selesai bergeser');
     assert.equal(v.menuBox, true, 'menu Tim tidak terpotong');
     assert.equal(v.menuOnly, true, 'menu Tim hanya memantau');
     assert.equal(v.chatOpen, true);

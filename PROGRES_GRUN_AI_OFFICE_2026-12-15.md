@@ -618,3 +618,4 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Iklan Meta:** subjek gambarnya memakai daftar tanda yang sama, jadi polanya dapat dibandingkan dengan konten organik.
 - **Skor Pinterest:** kini memakai bobotnya sendiri: klik pin 1, simpan 3, klik ke situs 4. Sebelumnya konten Pinterest tidak dapat dinilai.
 - **Status:** fixture sintetis. Menunggu S1 dan S3, yaitu siapa yang memberi tanda. Gambar tidak dikirim ke model mana pun.
+- **Tes tata letak:** langkah “Satu layar” pernah gagal sekali di tengah beban. Kolom laporan bergeser saat percakapan dibuka, dan tes mengukurnya setelah jeda tetap 500 ms. Pada 12 percobaan di bawah beban posisi akhirnya selalu benar, tetapi gerakannya bisa berlangsung sampai 1,2 detik. Tes kini menunggu gerakannya selesai. Pemeriksaannya tidak diubah.
