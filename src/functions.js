@@ -38,6 +38,7 @@ export const REPORT_VIEW = 'laporan';
 export const AGENT_VIEW = 'agen';
 export const FUNCTION_VIEW = 'fungsi';
 export const ARCHIVE_VIEW = 'arsip';
+export const CARD_VIEW = 'pilihan'; // fungsi atau versi yang sedang tampil di area laporan utama
 const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
 const REPORT_ID = /^(?:[0-9a-f-]{36}|\d{4}-\d{2}-\d{2}\.\d+(?:\.[a-z-]+)?)$/;
 const FILTER = /^[a-z]+$/;
@@ -63,6 +64,7 @@ export function readHash(hash) {
   if (view === 'morning-board') return VERSION.test(id) ? at(REPORT_VIEW, id) : at(''); // alamat lama Morning Board
   if (view === REPORT_VIEW && REPORT_ID.test(id)) return at(view, id);
   if (view === FUNCTION_VIEW && functionById(id)) return at(view, id, query);
+  if (view === CARD_VIEW && (functionById(id) || REPORT_ID.test(id))) return at(view, id);
   if (view === AGENT_VIEW) return at(view, id !== 'coordinator' && (functionOfAgent(id) || AGENTS.some((agent) => agent.id === id)) ? id : '');
   return at(view === ARCHIVE_VIEW ? view : '');
 }

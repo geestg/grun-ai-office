@@ -5,7 +5,7 @@ import { getHistory, setHistory, clearHistory, onHistoryChange, streamChat } fro
 import { titleOf } from './conversations.js';
 import { el as node, KINDS as KIND_OF, reportCard } from './reports.js';
 import { icon } from './icons.js';
-import { createMorph } from './motion.js';
+import { createMorph, createScroller } from './motion.js';
 
 // Tanya Koordinator: percakapan pendukung di samping laporan, hanya terbuka bila manajer memilihnya.
 // Semua pertanyaan masuk ke Koordinator, yang meneruskannya ke agen terkait.
@@ -71,11 +71,14 @@ export function createAsk({ archive, version, onOpenReport, onOpenBoard, onRepor
   let dropped = ''; // konteks yang dilepas manajer, sampai laporan aktifnya berganti
 
   // ---------- pesan ----------
+  const scroller = createScroller(messages);
+  // Jawaban yang sedang ditulis diikuti selama manajer berada di ujungnya dan tidak sedang menggulir.
   const scrollDown = (force = false) => {
     const near = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 140;
-    if (force || near) messages.scrollTo({ top: messages.scrollHeight, behavior: force ? 'instant' : 'smooth' });
+    if (force) scroller.jump(messages.scrollHeight);
+    else if (near && !scroller.busy) messages.scrollTo({ top: messages.scrollHeight, behavior: 'smooth' });
   };
-  const showStart = (el) => { messages.scrollTop = el.offsetTop - messages.offsetTop - 12; };
+  const showStart = (el) => scroller.jump(el.offsetTop - messages.offsetTop - 12);
   function bubble(role, html, text, about) {
     const inner = node('div', { className: 'bubble' });
     if (role === 'user') inner.textContent = text;

@@ -36,12 +36,15 @@ function halt(node) {
 function clear(node, ...names) {
   for (const name of names) node.style.removeProperty(name);
 }
+// Chrome melepas fokus dari sebuah tombol begitu induknya mulai dipudarkan, tanpa kejadian yang dapat dicegah. Bagian yang
+// sedang memegang fokus langsung tampil; bagian di sekitarnya tetap bergerak.
+const holds = (node) => node !== document.activeElement && node.contains(document.activeElement);
 
 // ---------- kedatangan ----------
 // Bagian yang muncul berurutan, sekali per kedatangan. Jeda totalnya dibatasi, jadi daftar panjang tidak menunggu.
-export function stagger(nodes, { delay = 0, by = 0.045, y = 14, x = 0 } = {}) {
+export function stagger(nodes, { delay = 0, by = 0.06, y = 20, x = 0 } = {}) {
   if (calm()) return;
-  nodes.forEach((node, at) => play(node, { opacity: [0, 1], transform: [`translate(${x}px, ${y}px)`, 'translate(0px, 0px)'] },
+  nodes.filter((node) => !holds(node)).forEach((node, at) => play(node, { opacity: [0, 1], transform: [`translate(${x}px, ${y}px)`, 'translate(0px, 0px)'] },
     { ...SPRING, delay: delay + Math.min(at * by, 0.4), opacity: { duration: 0.28, delay: delay + Math.min(at * by, 0.4), ease: 'linear' } }, () => clear(node, 'transform', 'opacity')));
 }
 // Baris hasil agen yang baru datang membuka tempatnya sendiri.
@@ -60,20 +63,82 @@ export function glow(node) {
   setTimeout(() => node.classList.remove('fresh'), GLOW_MS);
 }
 export function fade(node) {
-  if (!calm()) play(node, { opacity: [0, 1] }, { duration: 0.3 }, () => clear(node, 'opacity'));
+  if (!calm() && !holds(node)) play(node, { opacity: [0, 1] }, { duration: 0.3 }, () => clear(node, 'opacity'));
 }
 
 // ---------- kolom halaman ----------
 // Kolom dan panel bergeser ke tempat barunya tanpa menyusun ulang teksnya.
 export function glide(nodes, change) {
   for (const node of nodes) { halt(node); clear(node, 'transform'); }
-  const before = nodes.map((node) => node.getBoundingClientRect().left);
+  const before = nodes.map(boxOf);
   change();
   nodes.forEach((node, at) => {
-    const by = Math.round(before[at] - node.getBoundingClientRect().left);
-    if (!by || !node.offsetWidth || calm()) return;
-    play(node, { transform: [`translateX(${by}px)`, 'translateX(0px)'] }, SPRING, () => clear(node, 'transform'));
+    const now = boxOf(node);
+    const [x, y] = [Math.round(before[at].left - now.left), Math.round(before[at].top - now.top)];
+    if ((!x && !y) || !node.offsetWidth || calm()) return;
+    play(node, { transform: [`translate(${x}px, ${y}px)`, 'translate(0px, 0px)'] }, SPRING, () => clear(node, 'transform'));
   });
+}
+// Penanda pilihan berpindah dari baris lama ke baris baru di daftar yang sama.
+export function slide(marker, node) {
+  if (!node) { halt(marker); marker.hidden = true; return; }
+  const to = { top: `${node.offsetTop}px`, height: `${node.offsetHeight}px` };
+  const still = marker.hidden || calm();
+  marker.hidden = false;
+  if (still) { halt(marker); Object.assign(marker.style, to); return; }
+  if (!running.has(marker) && marker.style.top === to.top && marker.style.height === to.height) return;
+  play(marker, to, SPRING);
+}
+
+// ---------- isi yang berganti di tempat ----------
+// Kartu yang sama memuat laporan lain. Nama, angka utama, dan grafik kecil di baris yang dipilih berpindah menjadi judul,
+// angka, dan grafik kartunya; bagian lain menyusul berurutan.
+export function swap(card, change, from) {
+  const was = from && !calm() ? marks(from) : new Map();
+  change();
+  if (calm()) return;
+  const flown = [];
+  for (const node of card.querySelectorAll('[data-share]')) {
+    const start = was.get(node.dataset.share);
+    const end = boxOf(node);
+    if (!start?.width || !end.width || start.top + start.height < 0 || start.top > innerHeight) continue;
+    const chart = node.dataset.share === 'grafik';
+    const scale = chart ? Math.min(start.width / end.width, 1) : start.font / sizeOf(node);
+    const y = chart ? start.top - end.top : start.top + start.height / 2 - end.top - (end.height * scale) / 2;
+    flown.push(node);
+    node.style.transformOrigin = '0 0';
+    play(node, { transform: [`translate(${(start.left - end.left).toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)})`, REST], ...(chart && { opacity: [0.35, 1] }) }, SPRING, () => clear(node, 'transform', 'transform-origin', 'opacity'));
+  }
+  card.style.zIndex = '2'; // yang berpindah melintas di atas daftarnya
+  const own = card.dataset.swap = String(performance.now());
+  setTimeout(() => { if (card.dataset.swap === own) { card.style.removeProperty('z-index'); delete card.dataset.swap; } }, 700);
+  stagger([...card.querySelectorAll('[data-rest]')].filter((node) => !flown.some((twin) => twin.contains(node) || node.contains(twin))), { delay: flown.length ? 0.1 : 0.02, y: 18 });
+}
+// Baris yang dipilih tetap terlihat bila daftarnya memendek karena kartu di atasnya memanjang.
+export function keep(list, node) {
+  const [frame, box] = [list.getBoundingClientRect(), node.getBoundingClientRect()];
+  const by = Math.max(box.bottom - frame.bottom, 0) || Math.min(box.top - frame.top, 0);
+  if (Math.abs(by) >= 1 && list.scrollHeight > list.clientHeight) list.scrollTo({ top: list.scrollTop + by, behavior: calm() ? 'instant' : 'smooth' });
+}
+// Baris atau batang yang dipilih mengembang menjadi permukaan daftarnya, lalu memudar di belakang isinya.
+export function bloom(card, from) {
+  if (calm() || !from) return;
+  const [frame, start] = [boxOf(card), from.getBoundingClientRect ? boxOf(from) : from];
+  const wash = Object.assign(document.createElement('div'), { className: 'wash', ariaHidden: 'true' });
+  card.prepend(wash);
+  const box = (at) => ({ left: `${at.left - frame.left}px`, top: `${at.top - frame.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+  Object.assign(wash.style, box(start), { opacity: '1' });
+  play(wash, { ...box(frame), opacity: 0 }, { ...SPRING, opacity: { duration: 0.42, ease: 'linear' } }, () => wash.remove());
+}
+// Tinggi kartu mengikuti isinya dengan pegas yang sama, misalnya di ponsel saat daftar menggantikan grafiknya.
+export function resize(node, change) {
+  halt(node); clear(node, 'height', 'overflow');
+  const before = node.offsetHeight;
+  change();
+  const after = node.offsetHeight;
+  if (calm() || Math.abs(after - before) < 2) return;
+  node.style.overflow = 'clip';
+  play(node, { height: [`${before}px`, `${after}px`] }, SPRING, () => clear(node, 'height', 'overflow'));
 }
 
 // ---------- kantor ke halaman Koordinator ----------
@@ -110,6 +175,7 @@ export function movePill(pill, from, to) {
 const boxOf = (node) => { const { left, top, width, height } = node.getBoundingClientRect(); return { left, top, width, height }; };
 const sizeOf = (node) => parseFloat(getComputedStyle(node).fontSize);
 const REST = 'translate(0px, 0px) scale(1)';
+const marks = (root) => new Map(root ? [...root.querySelectorAll('[data-share]')].map((node) => [node.dataset.share, { ...boxOf(node), font: sizeOf(node) }]) : []);
 export function createMorph(panel, { share = false } = {}) {
   const glass = panel.querySelector('.glass');
   const body = panel.querySelector('.glass-body');
@@ -138,7 +204,6 @@ export function createMorph(panel, { share = false } = {}) {
     if (!at?.width || at.top + at.height < 0 || at.top > innerHeight) return { left: frame.width - 40, top: 0, width: 40, height: 40, radius: 8 };
     return { left: at.left - frame.left, top: at.top - frame.top, width: at.width, height: at.height, radius: Math.min(at.height / 4, radius()) };
   }
-  const marks = (root) => new Map(root ? [...root.querySelectorAll('[data-share]')].map((node) => [node.dataset.share, { ...boxOf(node), font: sizeOf(node) }]) : []);
   // Pasangan yang terlihat di kedua sisi, dengan perpindahan dari tempat asalnya.
   function pairs(from, frame) {
     return [...body.querySelectorAll('[data-share]')].flatMap((node) => {
@@ -279,7 +344,8 @@ export function tick(node, before, after) {
 // ---------- grafik ----------
 // Batang tumbuh dari nolnya, garis terbuka dari kiri, dan sel muncul berurutan saat grafiknya pertama terlihat.
 export function growCharts(root, scope) {
-  const plots = [...root.querySelectorAll('.plot')].filter((plot) => !plot.closest('.mini'));
+  const plots = [...root.querySelectorAll('.plot')].filter((plot) => !plot.closest('.mini') && !plot.dataset.grown);
+  for (const plot of plots) plot.dataset.grown = ''; // sesudah ini grafiknya hanya bergerak dari nilai lamanya
   if (calm() || !plots.length) return;
   const show = (node, delay) => play(node, { opacity: [0, 1] }, { duration: 0.24, delay, ease: 'linear' }, () => clear(node, 'opacity'));
   const grow = (plot) => {
@@ -302,6 +368,27 @@ export function growCharts(root, scope) {
   }, { root: scope });
   for (const plot of plots) { plot.classList.add('waiting'); watch.observe(plot); }
 }
+// Garis dan titiknya berpindah dari nilai lama ke nilai baru. Bentuknya harus sama: jumlah garis, titik, dan tanggalnya.
+const NUMBER = /-?\d+(?:\.\d+)?/g;
+export const between = (before, after, part) => { const old = before.match(NUMBER) || []; let at = 0; return after.replace(NUMBER, (now) => { const was = Number(old[at++]); return (was + (Number(now) - was) * part).toFixed(3); }); };
+export function shapeOf(plot) {
+  return { lines: [...plot.querySelectorAll('path')].map((path) => path.getAttribute('d')), points: [...plot.querySelectorAll('.ink > :is(u, strong, .baseline)')].map((node) => node.style.top) };
+}
+export function drift(plot, before) {
+  const [lines, points] = [[...plot.querySelectorAll('path')], [...plot.querySelectorAll('.ink > :is(u, strong, .baseline)')]];
+  const ends = shapeOf(plot);
+  const same = lines.length === before.lines.length && points.length === before.points.length && ends.lines.every((line, at) => line.match(NUMBER).length === before.lines[at].match(NUMBER).length);
+  if (calm() || !same || !plot.offsetWidth || JSON.stringify(ends) === JSON.stringify(before)) return;
+  halt(plot);
+  const draw = (part) => {
+    lines.forEach((line, at) => line.setAttribute('d', part === 1 ? ends.lines[at] : between(before.lines[at], ends.lines[at], part)));
+    points.forEach((node, at) => { node.style.top = part === 1 ? ends.points[at] : between(before.points[at], ends.points[at], part); });
+  };
+  draw(0);
+  const controls = animate(0, 1, { duration: 0.45, ease: EASE, onUpdate: draw });
+  running.set(plot, { stop: () => { controls.stop(); draw(1); } });
+  controls.then(() => { if (lines[0]?.isConnected) draw(1); running.delete(plot); });
+}
 // Baris yang berganti urutan bergeser ke tempat barunya, misalnya saat ukuran grafik diganti.
 export function reorder(parent, nodes) {
   const before = new Map([...parent.children].map((node) => [node, node.getBoundingClientRect().top]));
@@ -317,14 +404,15 @@ export function reorder(parent, nodes) {
 // Lenis hanya menghaluskan roda tetikus, dan hanya hidup selama isinya melampaui wadahnya. Sentuhan, keyboard,
 // batang gulir, dan tabel memakai gulir bawaan browser. Loop-nya berhenti sendiri saat gulir selesai.
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
-export function createScroller(root, content) {
+// `content` satu elemen yang memuat seluruh isinya. Tanpa itu, misalnya daftar pesan, pertambahan isinya yang diikuti.
+export function createScroller(root, content = null) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let lenis = null;
   function sync() {
     const wanted = !reduced.matches && root.clientHeight > 0 && root.scrollHeight > root.clientHeight + 1;
     root.dataset.scroll = wanted ? 'halus' : 'bawaan';
     if (wanted === Boolean(lenis)) return;
-    if (wanted) lenis = new Lenis({ wrapper: root, content, autoRaf: true, lerp: 0.14, allowNestedScroll: true });
+    if (wanted) lenis = new Lenis({ wrapper: root, content: content || root, autoRaf: true, lerp: 0.14, allowNestedScroll: true });
     else { lenis.destroy(); lenis = null; }
   }
   // Ekor gulir halus tidak boleh menimpa gulir bawaan: tombol keyboard, batang gulir, dan sentuhan langsung mengambil alih.
@@ -333,9 +421,16 @@ export function createScroller(root, content) {
   root.addEventListener('pointerdown', release);
   const observer = new ResizeObserver(() => requestAnimationFrame(sync));
   observer.observe(root);
-  observer.observe(content);
+  if (content) observer.observe(content);
+  else {
+    let due = 0;
+    new MutationObserver(() => { due ||= requestAnimationFrame(() => { due = 0; sync(); lenis?.resize(); }); })
+      .observe(root, { childList: true, subtree: true, characterData: true });
+  }
   reduced.addEventListener('change', sync);
   return {
+    // Roda tetikus sedang menggerakkan isinya; gulir lain menunggu sampai selesai.
+    get busy() { return lenis?.isScrolling === 'smooth'; },
     // Langsung ke posisi itu, tanpa sisa gulir sebelumnya.
     jump(top) { root.scrollTop = top; lenis?.reset(); },
     glide(top) {

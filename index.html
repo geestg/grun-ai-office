@@ -15,9 +15,9 @@
    <div class="desk-actions"><button id="board-update" class="retry" type="button"><i data-icon="refresh"></i>Periksa data terbaru</button><button id="ask-open" class="retry primary" type="button" aria-expanded="false" aria-controls="ask">Tanya Koordinator</button></div>
   </header>
   <div id="desk-main" class="desk-main">
-   <section id="desk-latest" class="sheet" aria-labelledby="latest-title" data-scope="terbaru"><h2 id="latest-title">Laporan terbaru</h2><div></div></section>
+   <section id="desk-latest" class="sheet" aria-labelledby="latest-title" data-scope="terbaru"><header><h2 id="latest-title" aria-live="polite">Laporan terbaru</h2><button id="latest-back" class="link" type="button" hidden><i data-icon="back"></i><span>Laporan terbaru</span></button></header><div></div></section>
    <section id="desk-agents" class="sheet list" aria-labelledby="agents-title"><h2 id="agents-title">Hasil per fungsi <span class="count"></span></h2><ul class="rows"></ul></section>
-   <section id="desk-past" class="sheet list" aria-labelledby="past-title"><header><h2 id="past-title">Arsip laporan <span class="count"></span></h2><button id="past-open" class="link" type="button" aria-haspopup="dialog" hidden><i data-icon="search"></i>Cari arsip</button></header><ul class="rows"></ul></section>
+   <section id="desk-past" class="sheet list" aria-labelledby="past-title"><header><button id="past-back" class="icon-btn" type="button" data-icon="back" aria-label="Kembali ke semua kategori" hidden></button><h2 id="past-title"><span>Arsip laporan</span> <span class="count"></span></h2><span id="past-range" class="note" role="status" hidden></span><button id="past-before" class="icon-btn" type="button" data-icon="chevron-left" aria-label="Lima versi sebelumnya" hidden></button><button id="past-next" class="icon-btn" type="button" data-icon="chevron-right" aria-label="Lima versi berikutnya" hidden></button><button id="past-open" class="link" type="button" aria-haspopup="dialog" hidden><i data-icon="search"></i><span>Cari arsip</span></button></header><div class="shelf"></div><ul class="rows" hidden></ul></section>
   </div>
   <section id="board" class="board" aria-labelledby="board-title"><h2 id="board-title">Morning Board</h2><div id="board-report" hidden></div></section>
  </div></section>

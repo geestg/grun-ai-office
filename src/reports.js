@@ -76,9 +76,16 @@ const dot = (status, parts = []) => el('span', { className: `data-status ${statu
 export const statusLabel = ({ status, period, synthetic }) => dot(status, [dataDate(period) ? `data ${dataDate(period)}` : 'tanggal data belum tersedia', synthetic && 'data contoh']);
 export const absentLabel = () => dot('kosong');
 export const coverageLabel = ({ status, missing, synthetic }) => dot(status, [missing > 0 && `${missing} bagian belum tersedia`, synthetic && 'data contoh']);
-// "22–28 Desember 2026" menjadi "22–28 Des" di daftar sempit; tahun lain tetap disebut.
-const year = () => new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Makassar', year: 'numeric' });
-export const shortDate = (period) => dataDate(period).replace(/\p{L}{4,}/gu, (month) => month.slice(0, 3)).replace(` ${year()}`, '');
+// "22–28 Desember 2026" menjadi "22–28 Des" di daftar sempit. Tahunnya baru disebut bila tanggalnya lebih dari setengah
+// tahun dari hari ini, jadi 31 Desember tetap ringkas saat dibaca pada awal Januari.
+const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
+const NEAR_MS = 183 * 86_400_000;
+export const shortDate = (period, now = Date.now()) => {
+  const text = dataDate(period);
+  const [, day, month, year] = /(\d{1,2}) (\p{L}+) (\d{4})$/u.exec(text) || [];
+  const near = year && Math.abs(Date.UTC(year, MONTHS.split('|').indexOf(month), day) - now) < NEAR_MS;
+  return (near ? text.replace(/ \d{4}/g, '') : text).replace(/\p{L}{4,}/gu, (name) => name.slice(0, 3));
+};
 export const briefLabel = (entry) => {
   const label = dot(entry.status, [shortDate(entry.period)]);
   label.title = statusLabel(entry).textContent;
@@ -102,21 +109,8 @@ export const figures = (entry, from = new Map()) => entry.kpis.length > 0 && sha
   return el('div', {}, el('dt', { textContent: label, title: label }), detail);
 })), 'angka');
 
-const MONTHS = 'Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember';
 const numbers = (text) => (text.replace(new RegExp(`\\b\\d{1,2} (?:${MONTHS})(?: \\d{4})?`, 'g'), '').match(/\d[\d.]*(?:,\d+)?/g) || []).map((found) => found.replace(/\.$/, ''));
 const sentences = (text) => text.split(/(?<=\.) (?=\p{Lu})/u);
-// Satu kalimat temuan per laporan. Kalimat yang sebagian besar angkanya sudah tertulis di baris sebelumnya dilewati,
-// jadi dua laporan tentang produksi yang sama tidak mengulang angka yang sama.
-export function briefs(entries) {
-  const said = new Set();
-  return new Map(entries.map(({ id, finding, findings = [] }) => {
-    const all = [finding, ...findings].filter(Boolean).flatMap(sentences);
-    const fresh = (sentence) => { const found = numbers(sentence); return found.length > 0 && found.filter((number) => said.has(number)).length * 2 < found.length; };
-    const text = all.find(fresh) || all.find((sentence) => !numbers(sentence).length && !said.has(sentence)) || '';
-    for (const part of [text, ...numbers(text)]) said.add(part);
-    return [id, text];
-  }));
-}
 // Temuan yang menambah makna: kalimat yang semua angkanya sudah ada di deretan KPI dilewati.
 export function meaningful(findings, kpis) {
   const known = new Set(kpis.flatMap(({ value }) => numbers(value ?? '')));

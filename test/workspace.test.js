@@ -3,12 +3,12 @@ import test from 'node:test';
 import { createArchive } from '../src/conversations.js';
 import { createSeen, toPop } from '../src/notifications.js';
 import { adopt, carried, requestText } from '../src/ask.js';
-import { placeOf } from '../src/functions.js';
+import { pageHash, placeOf, readHash } from '../src/functions.js';
 import { dateLabel } from '../src/report.js';
 import { arrange, moves } from '../src/desk.js';
 import { filterOf, groupsOf, kindsOf, pageOf, witaDay } from '../src/archive.js';
-import { measure, reels } from '../src/motion.js';
-import { briefs, dataDate, meaningful } from '../src/reports.js';
+import { between, measure, reels } from '../src/motion.js';
+import { dataDate, meaningful, shortDate } from '../src/reports.js';
 import { leads, ranked } from '../src/briefing.js';
 import { streamChat } from '../src/chat.js';
 import { startOffice } from './support/office.js';
@@ -197,17 +197,34 @@ test('Temuan penting melewati kalimat yang hanya menyalin KPI', () => {
     ['Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.', 'Direct membawa 11 malam.', 'Data tahun lalu belum tersedia.']);
 });
 
-test('Hasil agen: satu kalimat per laporan tanpa mengulang angka baris sebelumnya', () => {
-  const pickUp = { id: 'a', finding: 'Pick Up terakhir tersedia untuk 22 Desember: 34 room nights dari 14 booking. Data hari ini belum tersedia.' };
-  const sales = { id: 'b', finding: '34 room nights dari 14 booking, revenue booked Rp120.840.255.', findings: ['34 room nights dari 14 booking, revenue booked Rp120.840.255.', 'Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.'] };
-  assert.deepEqual([...briefs([pickUp, sales]).values()], ['Pick Up terakhir tersedia untuk 22 Desember: 34 room nights dari 14 booking.', 'Kanal terbesar OTA: revenue Rp81.446.255, 67,4% dari total.']);
-  assert.deepEqual([...briefs([sales]).values()], ['34 room nights dari 14 booking, revenue booked Rp120.840.255.']);
-  assert.deepEqual([...briefs([pickUp, { id: 'c', finding: '34 room nights dari 14 booking.' }, { id: 'd', finding: null }, { id: 'e', finding: 'Harga Situs Resmi belum tersedia.' }]).values()].slice(1), ['', '', 'Harga Situs Resmi belum tersedia.']);
+test('Hasil per fungsi memakai laporan yang ringkasannya dipilih backend, dan hasil tanpa berkas membawa kepalanya sendiri', () => {
+  const entry = (id, kind) => ({ id, kind, agent: 'revenue-yield' });
+  const reports = [entry('baru', 'pick-up'), entry('lama', 'pick-up')];
+  const brief = { report: 'lama', kpi: { label: 'Room nights', value: '34' }, chart: {} };
+  const found = arrange({ reports, agents: [], functions: [{ id: 'sales-pick-up', brief }, { id: 'operations', brief: { ...brief, report: undefined, entry: { id: 'operations', status: 'parsial' } } }, { id: 'b2b-mail', reason: 'Menunggu.' }] });
+  assert.equal(found.latest.id, 'baru');
+  assert.deepEqual(found.results.map(({ fn, entry: { id, module }, brief: { kpi } }) => [fn.id, id, module, kpi.value]), [['sales-pick-up', 'lama', undefined, '34'], ['operations', 'operations', 'operations', '34']]);
+  assert.equal(found.waiting.find(({ fn }) => fn.id === 'b2b-mail').reason, 'Menunggu.');
+  // Laporan yang sudah keluar dari daftar diganti hasil terakhir fungsinya.
+  assert.equal(arrange({ reports, agents: [], functions: [{ id: 'sales-pick-up', brief: { ...brief, report: 'hilang' } }] }).results[0].entry.id, 'baru');
+});
+
+test('Isi area laporan utama punya alamat sendiri, hanya untuk fungsi dan versi yang dikenal', () => {
+  for (const id of ['social-media', '2026-12-30.1.revenue-yield', '0b7f1f0e-7c1c-4d0e-9d6a-6a7f5d3b2c1a']) assert.deepEqual(readHash(pageHash('pilihan', id)), { view: 'pilihan', id, query: '' });
+  for (const id of ['tidak-ada', '../rahasia', '']) assert.notEqual(readHash(`#ruang-koordinator/pilihan/${id}`)?.view, 'pilihan', id);
+});
+
+test('Garis grafik bergerak dari nilai lama ke nilai baru dan berhenti tepat di sana', () => {
+  assert.equal(between('M10 80L20 -4.5', 'M10 40L20 10.5', 0.5), 'M10.000 60.000L20.000 3.000');
+  assert.equal(between('M10 80L20 -4.5', 'M10 40L20 10.5', 1), 'M10.000 40.000L20.000 10.500');
 });
 
 test('Tanggal data ringkas, juga untuk rentang lintas bulan dan tahun', () => {
   for (const [period, text] of [['22 Desember 2026 · tanggal booking WITA', '22 Desember 2026'], ['23 Desember 2026 sampai 29 Desember 2026 · tanggal UTC', '23–29 Desember 2026'],
     ['28 November 2026 sampai 4 Desember 2026', '28 November–4 Desember 2026'], ['28 Desember 2026 sampai 3 Januari 2027', '28 Desember 2026–3 Januari 2027'], ['', '']]) assert.equal(dataDate(period), text);
+  // Di daftar sempit tahunnya hanya disebut bila tanggalnya dapat tertukar, termasuk sesudah pergantian tahun.
+  const now = Date.UTC(2027, 0, 1);
+  for (const [period, text] of [['25 Desember 2026 sampai 31 Desember 2026 · tanggal booking WITA', '25–31 Des'], ['28 Desember 2026 sampai 3 Januari 2027', '28 Des–3 Jan'], ['1 Mei 2026', '1 Mei'.concat(' 2026')], ['21 Agustus 2026', '21 Agu'], ['', '']]) assert.equal(shortDate(period, now), text);
 });
 
 test('Setiap pilihan formulir laporan dipahami backend tanpa pertanyaan tambahan', async (t) => {

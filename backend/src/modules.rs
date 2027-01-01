@@ -3,7 +3,7 @@
 //! pilihannya ditentukan di sini; browser hanya menampilkannya.
 
 use crate::{
-    google_hotels::PriceCheck,
+    google_hotels::{PriceCheck, PriceNights},
     reports::{self, Document, Kind, Missing},
     sales_production::WITA,
     sales_scope::{DateRange, Property},
@@ -41,7 +41,7 @@ pub(crate) struct Module {
 pub(crate) fn reasons() -> Value {
     json!([
         {"id": "repeat-guest", "reason": guests::UNAVAILABLE},
-        {"id": "operations", "reason": format!("{} Kamar out of order dapat dibaca di fungsi ini.", crate::hermes::OPERATIONS_UNAVAILABLE)},
+        {"id": "operations", "reason": crate::hermes::OPERATIONS_UNAVAILABLE},
         {"id": "b2b-mail", "reason": "Belum ada laporan tersimpan. Buka fungsi ini untuk membaca prioritas B2B saat ini."},
     ])
 }
@@ -76,6 +76,18 @@ pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<Fix
     };
     found.checked(id, now);
     Ok(Some(found))
+}
+
+pub(crate) const OPERATIONS: &str = "operations";
+
+/// Operations tidak punya laporan terjadwal, tetapi simpanannya ada di laptop ini, jadi dapat dibaca tanpa jaringan. Identitas
+/// dan waktunya milik simpanan itu: isi yang sama tidak terbaca sebagai hasil baru.
+pub(crate) fn local(sources: &Sources, now: DateTime<FixedOffset>) -> Option<(Document, DateTime<FixedOffset>)> {
+    let found = read(sources, OPERATIONS, &Query::new(), now).inspect_err(|error| eprintln!("Ringkasan {OPERATIONS}: {error:#}")).ok()??.result.ok()?;
+    let stored = sources.sales.as_deref().and_then(|sales| sales.direct()).and_then(|direct| direct.closed(true, now.with_timezone(&WITA).date_naive()).iter().map(|night| night.checked_at).min());
+    let at = stored.filter(|_| !found.synthetic).or_else(|| found.start.and_hms_opt(0, 0, 0)?.and_local_timezone(WITA).single())?;
+    let synthetic = found.synthetic;
+    Some((found.scheduled(OPERATIONS.into(), at, synthetic), at))
 }
 
 /// Versi yang tersimpan bersama satu briefing, dibuka dari temuan Morning Board.
@@ -156,7 +168,8 @@ fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate,
     }
     let record = sources.forecast.as_deref().and_then(|path| crate::on_the_books::Forecast::load(path).inspect_err(|error| eprintln!("Forecast VHP: {error:#}")).ok());
     let prices = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, today));
-    Ok(pricing::current(record.as_ref(), prices.as_ref(), only.unwrap_or(Property::Uluwatu), today, days))
+    let nights = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, today, days));
+    Ok(pricing::current(record.as_ref(), prices.as_ref(), nights.as_ref(), only.unwrap_or(Property::Uluwatu), today, days))
 }
 
 fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {

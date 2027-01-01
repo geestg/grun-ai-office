@@ -9,6 +9,8 @@ export const ROWS = 5;
 const WITA = { timeZone: 'Asia/Makassar' };
 export const witaDay = (iso) => new Date(iso).toLocaleDateString('sv-SE', WITA); // 2026-12-31
 const published = (iso) => `${new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short', year: 'numeric' })} ${new Date(iso).toLocaleTimeString('id-ID', { ...WITA, hour: '2-digit', minute: '2-digit' })} WITA`;
+// "31 Des 12.32" untuk daftar yang sempit.
+export const terbit = (iso) => `${new Date(iso).toLocaleDateString('id-ID', { ...WITA, day: 'numeric', month: 'short' })} ${new Date(iso).toLocaleTimeString('id-ID', { ...WITA, hour: '2-digit', minute: '2-digit' })}`;
 export const kindName = (kind) => KINDS[kind] || kind;
 
 // Entri datang dari yang terbaru. Kelompok dan versinya mempertahankan urutan itu.
@@ -31,20 +33,9 @@ export function kindsOf(entries) {
   }
   return [...kinds.values()].map(({ properties, ...rest }) => ({ ...rest, properties: [...properties] })).sort((a, b) => b.total - a.total);
 }
-// Banyaknya versi menurut fungsi bisnis. Jenis di luar fungsi mana pun, misalnya Morning Board, berdiri sendiri.
-export function functionsOf(entries) {
-  const found = new Map();
-  for (const { kind, property } of entries) {
-    const { id, name } = functionOfKind(kind) || { id: kind, name: kindName(kind) };
-    if (!found.has(id)) found.set(id, { id, name, properties: new Set(), total: 0 });
-    found.get(id).properties.add(property);
-    found.get(id).total += 1;
-  }
-  return [...found.values()].map(({ properties, ...rest }) => ({ ...rest, properties: [...properties] })).sort((a, b) => b.total - a.total);
-}
 const plain = (text) => text.toLocaleLowerCase('id-ID').normalize('NFD').replace(/\p{M}/gu, '');
 // `kind` berupa satu jenis, atau 'fungsi:<id>' untuk semua jenis di satu fungsi bisnis.
-const within = (entry, kind) => !kind || entry.kind === kind || (kind.startsWith('fungsi:') && functionOfKind(entry.kind)?.id === kind.slice(7));
+export const within = (entry, kind) => !kind || entry.kind === kind || (kind.startsWith('fungsi:') && functionOfKind(entry.kind)?.id === kind.slice(7));
 // Setiap kata harus ada di nama, properti, periode, sumber, atau temuannya. Tanggal adalah tanggal terbit WITA.
 export function filterOf(entries, { query = '', kind = '', from = '', to = '' } = {}) {
   const words = plain(query).split(/\s+/).filter(Boolean);

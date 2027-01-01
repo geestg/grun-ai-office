@@ -1,4 +1,4 @@
-import { reorder } from './motion.js';
+import { drift, reorder, shapeOf, tick } from './motion.js';
 
 // Penyaji grafik untuk laporan, kartu, analisis fungsi bisnis, dan Morning Board. Urutan, teks angka, sumbu, titik acuan, dan
 // pencilan datang dari ChartSpec di backend (contracts/visualization.md); di sini hanya posisi dan interaksinya.
@@ -67,7 +67,9 @@ function bars(spec, measure, { limit, mark, kept }) {
       bar.style.left = at(Math.min(end, 0));
       bar.style.width = pct((Math.abs(end) / span) * 100);
       bar.dataset.tone = TONES[spec.form]?.(end, spec) || '';
-      value.textContent = shown[row] ?? GAP;
+      const text = shown[row] ?? GAP;
+      if (value.dataset.now && value.dataset.now !== text) tick(value, value.dataset.now, text); else if (!value.dataset.now) value.textContent = text;
+      value.dataset.now = text;
       value.className = known === null ? 'none' : end < 0 ? 'left' : '';
       value.style.left = at(end);
     });
@@ -85,14 +87,14 @@ function bars(spec, measure, { limit, mark, kept }) {
 // Tempat paling lengang di sepanjang garis acuan untuk namanya, di atas atau di bawahnya. Yang dihitung adalah garis di
 // antara titik, bukan titiknya saja, karena garis yang menyeberang juga menimpa namanya. Bila sama lengang, tepi didahulukan.
 const LABEL = { wide: 0.2, tall: 0.12 };
-export function clearSide(series, level, top) {
+export function clearSide(series, level, height) {
   const between = (values, x) => {
     const at = Math.min(Math.max(x * values.length - 0.5, 0), values.length - 1);
     const [from, to] = [values[Math.floor(at)], values[Math.ceil(at)]];
     return from === null || to === null ? null : from + (to - from) * (at % 1);
   };
   const crowd = (start, under) => series.reduce((sum, { values }) => sum + Array.from({ length: 13 }, (_, k) => between(values, start + (LABEL.wide * k) / 12))
-    .filter((value) => value !== null).map((value) => (under ? level - value : value - level) / top).filter((gap) => gap > -0.01 && gap < LABEL.tall).length, 0);
+    .filter((value) => value !== null).map((value) => (under ? level - value : value - level) / height).filter((gap) => gap > -0.01 && gap < LABEL.tall).length, 0);
   const starts = [0, 1 - LABEL.wide, ...Array.from({ length: 15 }, (_, k) => (k + 1) / 20)];
   return starts.flatMap((start) => [false, true].map((under) => ({ start, under, count: crowd(start, under) }))).sort((a, b) => a.count - b.count)[0];
 }
@@ -100,9 +102,11 @@ export function clearSide(series, level, top) {
 function line(spec, measure, { mark, mini }) {
   const { series, ticks, peak, outliers } = spec.measures[measure];
   const count = spec.labels.length;
-  const top = mini && !spec.shared ? Math.max(...series.flatMap(({ values }) => values.map((value) => value ?? 0)), 1) : ticks.at(-1).value;
+  const known = series.flatMap(({ values }) => values.map((value) => value ?? 0));
+  const own = mini && !spec.shared; // tanpa angka sumbu, jadi seluruh tingginya untuk datanya
+  const [low, top] = own ? [Math.min(...known, 0), Math.max(...known, Math.min(...known) < 0 ? 0 : 1)] : [ticks[0].value, ticks.at(-1).value];
   const x = (at) => ((at + 0.5) / count) * 100;
-  const y = (value) => (1 - value / top) * 100;
+  const y = (value) => (1 - (value - low) / (top - low)) * 100;
   const partial = new Set(spec.partial);
   const empty = spec.labels.map((_, at) => series.every(({ values }) => values[at] === null));
   const paths = series.flatMap(({ values }, s) => runs(values).flatMap((run) => {
@@ -124,7 +128,7 @@ function line(spec, measure, { mark, mini }) {
     canvas.append(dot);
     if (at !== peak || s || mini) return;
     const label = el('strong', { textContent: `${series[s].shown[at]}${outliers.includes(at) ? ' · pencilan' : ''}` });
-    label.className = x(at) > 85 ? 'end' : x(at) < 15 ? 'start' : '';
+    label.className = [x(at) > 85 ? 'end' : x(at) < 15 && 'start', low < 0 && y(value) < 88 && 'low'].filter(Boolean).join(' ');
     Object.assign(label.style, { left: pct(x(at)), top: pct(y(value)) });
     canvas.append(label);
   }));
@@ -134,7 +138,7 @@ function line(spec, measure, { mark, mini }) {
     const node = el('span', { className: 'baseline' }, !mini && el('small', { textContent: `${baseline.label} ${baseline.shown}` }));
     node.style.top = pct(y(baseline.value));
     if (!mini) {
-      const { start, under } = clearSide(series, baseline.value, top);
+      const { start, under } = clearSide(series, baseline.value, top - low);
       node.classList.toggle('under', under);
       node.classList.toggle('after', start === 1 - LABEL.wide);
       node.style.setProperty('--at', pct(start * 100));
@@ -148,7 +152,7 @@ function line(spec, measure, { mark, mini }) {
     return node;
   });
   canvas.prepend(...guides); // satu bidang dengan titiknya, jadi garis bantu dan nilai selalu sejajar
-  return { nodes: [canvas, ...nodes], style: { '--axis': `${Math.max(...ticks.map(({ shown }) => shown.length)) + 1}ch` }, absent: empty.filter(Boolean).length };
+  return { nodes: [canvas, ...nodes], style: { '--axis': `${Math.max(...ticks.map(({ shown }) => shown.length)) + 1}ch` }, absent: empty.filter(Boolean).length, broken: spec.labels.some((_, at) => !empty[at] && series.some(({ values }) => values[at] === null)) };
 }
 
 function heatmap(spec, measure, { mark }) {
@@ -167,8 +171,9 @@ function heatmap(spec, measure, { mark }) {
 const FORMS = { line, heatmap };
 
 // ---------- grafik ----------
-// `mini` untuk Morning Board: tanpa sumbu, tanpa interaksi. `onPick(row)` hanya dipakai kartu laporan terbaru.
-export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
+// `mini` untuk Morning Board dan daftar fungsi: tanpa sumbu, tanpa interaksi. `onPick(row, elemen)` dipakai kartu laporan dan
+// arsip; `hint` menyebut akibatnya bagi pembaca layar.
+export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}) {
   const plot = el('div');
   const tip = el('div', { className: 'tip', hidden: true });
   const caption = el('figcaption', { textContent: spec.title, title: spec.purpose });
@@ -192,12 +197,14 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     const { form } = spec;
     const bar = !FORMS[form];
     const kept = fresh || !bar ? null : marks;
+    const before = !fresh && form === 'line' ? shapeOf(plot) : null;
     marks = new Map(kept || []);
     const drawn = (FORMS[form] || bars)(spec, measure, { limit, mark, mini, kept });
     plot.className = `plot ${bar ? 'bars' : form}`;
     plot.dataset.form = form;
     for (const [name, value] of Object.entries(drawn.style)) plot.style.setProperty(name, value);
     if (kept) reorder(plot, drawn.nodes); else plot.replaceChildren(...drawn.nodes);
+    if (before) drift(plot, before);
     for (const [row, node] of marks) if (!node.isConnected && !drawn.nodes.includes(node)) marks.delete(row);
     if (form === 'diverging' && !mini) plot.dataset.baseline = `${spec.baseline.label} = 0${spec.measures[measure].unit === 'change' ? '%' : ''}`; else delete plot.dataset.baseline;
     const { series } = spec.measures[measure];
@@ -205,7 +212,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     else {
       plot.role = 'group';
       plot.ariaLabel = `${spec.title}. Panah untuk berpindah.`;
-      for (const [row, node] of marks) node.ariaLabel = spoken(reading(spec, measure, row));
+      for (const [row, node] of marks) node.ariaLabel = [spoken(reading(spec, measure, row)), hint].filter(Boolean).join(' ');
       const first = form === 'line' ? marks.get(spec.labels.length - 1) : [...marks.values()][0];
       for (const node of marks.values()) node.tabIndex = node === first ? 0 : -1;
     }
@@ -224,6 +231,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     note.textContent = [
       drawn.hidden > 0 && `${drawn.nodes.length} dari ${drawn.nodes.length + drawn.hidden} baris. Seluruhnya ada di PDF dan HTML.`,
       drawn.absent > 0 && `${drawn.absent} dari ${spec.labels.length} tanggal belum tersedia, garisnya terputus di sana.`,
+      drawn.broken && 'Garis terputus di tanggal yang datanya belum tersedia.',
       form === 'line' && spec.partial.length > 0 && 'Titik kosong masih parsial.',
       spec.measures[measure].outliers.length > 0 && 'Pencilan: jauh di atas hari lain.',
       form === 'heatmap' && 'Makin gelap, makin besar. Tanda — berarti tidak tercatat.',
@@ -269,7 +277,7 @@ export function chart(spec, { limit = 15, mini = false, onPick } = {}) {
     plot.addEventListener('pointerleave', () => tell(plot.querySelector('.mark:focus-visible')));
     plot.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) tell(under(e)); });
     plot.addEventListener('focusout', () => tell(null));
-    plot.addEventListener('click', (e) => { const node = under(e); if (node) { tell(node); onPick?.(Number(node.dataset.row)); } });
+    plot.addEventListener('click', (e) => { const node = under(e); if (node) { tell(node); onPick?.(Number(node.dataset.row), node); } });
     plot.addEventListener('keydown', (e) => {
       const list = [...plot.querySelectorAll('.mark')];
       const at = list.indexOf(under(e));

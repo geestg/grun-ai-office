@@ -155,7 +155,7 @@ python3 scripts/google-hotels-capture.py --backend /path/ke/grun-ai-office --dir
 
 Pengambilan memeriksa kuota melalui SerpApi, memakai kembali snapshot properti dan tanggal yang sudah diambil hari itu, dan mengikuti rencana Rust untuk Uluwatu, Canggu, dan Ubud. Untuk uji satu tanggal, tambahkan `--property Uluwatu --check-in YYYY-MM-DD`. Kunci dibaca dari `SERPAPI_API_KEY` di lingkungan proses atau file privat `~/.config/grun-ai-office/serpapi.env`. Setelan permintaan adalah 1 kamar, 2 dewasa, 1 malam, IDR, pasar Indonesia dan filter bawaan.
 
-Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Sales Production dan Pricing & Yielding menampilkan perbandingan ketiga properti untuk inap malam ini. Di Koordinator, kirim `Tampilkan price check Google Hotels` untuk perbandingan yang sama, `/harga-tampil Uluwatu YYYY-MM-DD` untuk melihat harga penjual dari satu snapshot, dan `/harga-tampil cakupan` untuk melihat jumlah tanggal dengan harga dari hari WITA itu. Perbandingan memakai harga tampil Situs Resmi dari snapshot yang sama. Untuk pasar Indonesia, `display_price` sudah termasuk pajak dan biaya menurut [dokumentasi SerpApi](https://serpapi.com/blog/serpapi-weekly-changelog-october-19-25-2026/). Rincian pajak eksplisit, jika tersedia, dipakai untuk memeriksa basis tiap penawaran. Status kosong saat acuan atau basis sebanding belum tersedia.
+Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Sales Production dan Pricing & Yielding menampilkan perbandingan ketiga properti untuk inap malam ini. Bila sedikitnya dua malam tersimpan, Pricing & Yielding dan laporan Harga tampil juga menggambar selisih harga terendah per malam inap, sampai 30 malam ke depan. Malam tanpa harga yang sebanding memutus garisnya dan disebut jumlahnya; umur pengambilan tertua ikut disebut. Di Koordinator, kirim `Tampilkan price check Google Hotels` untuk perbandingan yang sama, `/harga-tampil Uluwatu YYYY-MM-DD` untuk melihat harga penjual dari satu snapshot, dan `/harga-tampil cakupan` untuk melihat jumlah tanggal dengan harga dari hari WITA itu. Perbandingan memakai harga tampil Situs Resmi dari snapshot yang sama. Untuk pasar Indonesia, `display_price` sudah termasuk pajak dan biaya menurut [dokumentasi SerpApi](https://serpapi.com/blog/serpapi-weekly-changelog-october-19-25-2026/). Rincian pajak eksplisit, jika tersedia, dipakai untuk memeriksa basis tiap penawaran. Status kosong saat acuan atau basis sebanding belum tersedia.
 
 ### Kontrak SSE chat ruang
 
@@ -219,15 +219,16 @@ Tabel, metodologi, sumber, dan daftar data yang belum tersedia ada di PDF dan HT
 **Koordinator** di bar atas membuka `#ruang-koordinator`. Isinya tampil tanpa permintaan, dalam satu layar di desktop:
 
 - **Morning Board:** paling banyak empat fungsi bisnis yang punya temuan. Temuan briefing resmi memimpin. Angka terkini dari VHP menyusul di bawahnya dan disebut di luar briefing resmi. Platform seperti LinkedIn disebut di dalam Social Media.
-- **Laporan terbaru:** periode, sumber, status data, angka utama, dan grafiknya.
-- **Hasil per fungsi:** satu baris per fungsi bisnis. Fungsi yang belum punya data disertai alasannya.
-- **Arsip:** semua versi laporan menurut fungsi, properti, dan periode, lima baris per halaman.
+- **Area laporan utama:** laporan terbaru dengan periode, status data, angka utama, dan grafiknya. Isinya berganti di tempat saat fungsi atau versi arsip dipilih, dan **Laporan terbaru** mengembalikannya.
+- **Hasil per fungsi:** satu baris per fungsi bisnis, berisi kelengkapan datanya, satu angka, dan satu grafik kecil dari laporan tersimpan. Fungsi yang belum punya data dikumpulkan di satu baris beserta alasannya.
+- **Arsip laporan:** batang jumlah versi per kategori. Batangnya membuka daftar versi, lima sekaligus, di kartu yang sama. **Cari arsip** menyaring menurut fungsi, properti, dan periode.
 
-Laporan, analisis, temuan, dan arsip dibuka di satu panel baca yang tumbuh dari kartunya:
+Laporan lengkap, analisis berfilter, temuan, dan pencarian arsip dibuka di satu panel baca yang tumbuh dari kartunya:
 
 | Alamat | Isi |
 | --- | --- |
 | `#ruang-koordinator/fungsi/<fungsi>?<filter>` | Analisis satu fungsi beserta filternya, misalnya `social-media?platform=linkedin&brand=stilt-studios` |
+| `#ruang-koordinator/pilihan/<fungsi atau id>` | Isi area laporan utama: hasil terakhir satu fungsi, atau satu versi arsip |
 | `#ruang-koordinator/agen/<agen>` | Fungsi tempat agen itu bekerja |
 | `#ruang-koordinator/laporan/<id>` | Satu versi laporan |
 | `#ruang-koordinator/arsip` | Arsip |
@@ -249,7 +250,7 @@ Jenis yang tersedia: Sales Production, Pick Up, Channels, harga tampil, Pricing 
 
 | Endpoint, dengan PIN | Isi |
 | --- | --- |
-| `GET /api/office/feed` | Hasil terjadwal dan laporan yang diminta, terbaru di atas, beserta keadaan setiap agen |
+| `GET /api/office/feed` | Hasil terjadwal dan laporan yang diminta, terbaru di atas, beserta keadaan setiap agen, ringkasan setiap fungsi, dan jumlah versi di arsip |
 | `GET /api/office/modules/{fungsi}` | Analisis satu fungsi menurut filternya, atau alasan datanya belum tersedia |
 | `GET /api/office/modules/{fungsi}/laporan.pdf` dan `/laporan.html` | Unduhan analisis yang sedang tampil |
 | `GET /api/office/reports` | Riwayat laporan dari `TASK_DATA_DIR/reports` |

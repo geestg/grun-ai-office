@@ -8,6 +8,8 @@ const PATHS = {
   'chevron-down': 'M6 9l6 6 6-6',
   expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
   'arrow-right': 'M5 12h13m-5-5l5 5-5 5',
+  'chevron-left': 'M15 6l-6 6 6 6',
+  'chevron-right': 'M9 6l6 6-6 6',
   back: 'M19 12H6m5-5l-5 5 5 5',
   search: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15.5 15.5L20 20',
   check: 'M5 12.5l4.5 4.5L19 7.5',

@@ -1,6 +1,6 @@
 # Permintaan akses data GRÜN AI Office
 
-Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada view yang dibuat. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
+Status 1 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada view yang dibuat. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
 
 ## Daftar permintaan
 
@@ -8,6 +8,7 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 | --- | --- | --- | --- | --- |
 | ☐ | A1 | Persetujuan sumber untuk tujuh view agregat | Pemilik VHP, WhatsApp, Google Analytics dan Google Ads, serta Guest Happiness | Balasan tertulis per sumber |
 | ☐ | A2 | Pembuatan view yang sudah disetujui | Administrator database | Daftar view yang aktif |
+| ☐ | A3 | Login ulang sesi pembaca Supabase di Asus | Manager, langsung di terminal Asus | `python3 scripts/supabase-ro-login.py` berhasil |
 | ☐ | B | Jumlah kamar jual resmi | Pemilik operasional properti | Satu angka per properti dan tanggal berlakunya |
 | ☐ | C | Pembacaan Sales CRM | Pemilik CRM | Persetujuan tertulis, lalu ID Sheet disimpan di Asus |
 | ☐ | D | Akun dan akses baca Meta Ads | Marketing | Akun yang ditunjuk dan akses baca aktif |
@@ -21,13 +22,16 @@ Status 31 Desember 2026. Satu daftar untuk manager: apa yang diminta, kepada sia
 | ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T5 dan nama view yang aktif |
 | ☐ | S1 | Akun Instagram, Facebook, dan Pinterest resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
+| ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
 Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md).
 
 ## Urutan tindak lanjut
 
-Per 31 Desember 2026 belum ada jawaban yang tercatat. Pesannya siap disalin di bawah; pengirimannya oleh manager.
+**A3 didahulukan.** Sejak 31 Desember 2026 siang, Supabase menolak memperpanjang sesi pembaca pilot, jadi Pick Up resmi berhenti di angka terakhirnya. Login mengembalikannya tanpa perubahan kode, dan tidak dapat dilakukan orang lain karena kata sandinya hanya diketik di terminal.
+
+Per 1 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesannya siap disalin di bawah; pengirimannya oleh manager.
 
 | Urutan | Yang dipastikan | No | Kepada | Yang sudah disiapkan |
 | --- | --- | --- | --- | --- |
@@ -37,7 +41,8 @@ Per 31 Desember 2026 belum ada jawaban yang tercatat. Pesannya siap disalin di b
 | 4 | Jumlah kamar jual per properti | B | Pemilik operasional properti | Pembanding dari VHP ditambahkan di pesan B |
 | 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
 | 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
-| 7 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
+| 7 | Pengambilan harga Google Hotels | P3 | Pengambilan terakhir 22 Desember 2026. Satu putaran 30 malam untuk tiga properti memakai 90 pencarian |
+| 8 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
 
 P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
 

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { PRICES, writePrices } from './support/hotels.js';
 import { produced, startOffice, wita } from './support/office.js';
 
 const UUID = /^[0-9a-f-]{36}$/;
@@ -236,4 +238,37 @@ test('Halaman Koordinator: hasil terjadwal terbit sendiri, tetap sama selama isi
 
   assert.equal((await app.get('/api/office/feed', { headers: {} })).status, 401);
   for (const id of [`${today}.9`, `${today}.1.grun-mail`, `${today}.1.social-media`]) assert.equal((await app.get(`/api/office/reports/${id}`)).status, 404, id);
+});
+
+test('Ringkasan per fungsi dan arsip berasal dari laporan tersimpan yang sama', async (t) => {
+  const hotels = await mkdtemp(join(tmpdir(), 'grun-hotels-'));
+  await writePrices(hotels, { night: wita(), gaps: PRICES });
+  const app = await startOffice({ env: { GRUN_GOOGLE_HOTELS_SNAPSHOTS: hotels } });
+  t.after(async () => { await app.stop(); await rm(hotels, { recursive: true, force: true }); });
+  for (const text of ['Buat laporan Pick Up Canggu 7 hari', 'Buat laporan LinkedIn', 'Buat laporan Harga tampil semua properti hari ini', 'Buat laporan Pick Up Uluwatu kemarin']) assert.ok((await app.ask(text)).report, text);
+  const feed = await (await app.get('/api/office/feed')).json();
+  const of = (id) => feed.functions.find((item) => item.id === id);
+  const latest = feed.reports.find(({ agent }) => agent !== 'coordinator');
+  const document = async (id) => { const body = await (await app.get(`/api/office/reports/${id}`)).json(); return body.document || body; };
+
+  const sales = of('sales-pick-up').brief;
+  assert.equal(sales.chart.form, 'line');
+  assert.notEqual(sales.report, latest.id, 'grafik laporan utama tidak diulang');
+  const report = await document(sales.report);
+  assert.ok(report.sections.some(({ chart }) => chart && JSON.stringify(chart.measures[0].series[0].shown) === JSON.stringify(sales.chart.measures[0].series[0].shown)), 'angkanya berasal dari laporannya');
+  assert.equal(report.kpis.find(({ label }) => label === sales.kpi.of).value, sales.kpi.value);
+
+  const { chart, kpi } = of('pricing-yielding').brief;
+  assert.deepEqual([chart.form, chart.labels, chart.measures[0].series[0].shown], ['diverging', ['Uluwatu', 'Canggu', 'Ubud'], ['−4%', '−12%', '+3%']]);
+  assert.deepEqual(kpi, { label: 'Selisih terendah, Canggu', value: '−12%', of: null });
+  assert.ok(of('social-media').brief.chart);
+  assert.deepEqual([of('operations').brief.entry.id, of('operations').brief.entry.synthetic], ['operations', true]);
+  for (const id of ['paid-media', 'repeat-guest', 'b2b-mail']) assert.equal(of(id).brief, undefined, `${id} tanpa grafik`);
+
+  const [{ series }] = feed.archive.chart.measures;
+  assert.equal(series[0].values.reduce((sum, value) => sum + value, 0), feed.reports.length, 'setiap versi dihitung sekali');
+  assert.equal(feed.archive.ids[0], 'sales-pick-up');
+  // Membaca ringkasannya tidak mengubah isinya, jadi halaman tidak menggambar ulang.
+  const again = await (await app.get('/api/office/feed')).json();
+  assert.deepEqual([again.functions, again.archive], [feed.functions, feed.archive]);
 });

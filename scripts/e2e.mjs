@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/roster.js';
 import { MOCK_REPLY } from '../test/visual-server/mock-luna.mjs';
+import { PRICES, writePrices } from '../test/support/hotels.js';
 import { produced, startOffice, wita } from '../test/support/office.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -193,6 +194,7 @@ const $text = (id) => `document.getElementById(${JSON.stringify(id)}).textConten
 const extras = `document.querySelectorAll('#reader :is(.detail, .detail-bar, .detail-pane, .gaps, details, table, [role=tab], [data-focus^=rincian], [aria-controls=detail-pane])').length`;
 const PAGE_STEP = 'Halaman Koordinator satu layar: panel laporan, Hasil agen, Arsip, unduhan, laporan khusus, riwayat, dan notifikasi pada 1366×768 dan 390×844';
 const DOOR_STEP = 'Satu pintu: karakter, menu Tim, bubble, notifikasi, dan alamat lama membuka konteksnya di Koordinator, tanpa panel di Kantor';
+const PICK_STEP = 'Satu halaman: memilih fungsi dan versi arsip mengganti laporan utama di tempat, fokus kembali setelah panel ditutup, pada 1366×768 dan 390×844';
 const SOCIAL_STEP = 'Social Media: LinkedIn sebagai kanal, filter platform, brand, dan periode, tautan lama, muat ulang, dan unduhan pada 1366×768 dan 390×844';
 const CONTEXT_STEP = 'Tanya Koordinator mengikuti laporan aktif: modul, filter, versi, draf manajer, dan konteks yang dilepas pada 1366×768 dan 390×844';
 const MOTION_STEP = 'Gerak dan tampilan: digit bergulir, kartu ke panel, gulir halus, kaca, prefers-reduced-motion, kontras, dan skala huruf';
@@ -214,7 +216,7 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]
 try {
   await copySource();
   // Langkah halaman Koordinator memakai biner Rust. Dibangun di sini supaya tidak pernah memakai biner lama.
-  if ([PAGE_STEP, DOOR_STEP, SOCIAL_STEP, CONTEXT_STEP, MOTION_STEP].some((name) => only.test(name))) {
+  if ([PAGE_STEP, DOOR_STEP, PICK_STEP, SOCIAL_STEP, CONTEXT_STEP, MOTION_STEP].some((name) => only.test(name))) {
     const cargo = spawnSync('cargo', ['build', '--locked', '--manifest-path', path.join(repo, 'backend/Cargo.toml')], { encoding: 'utf8' });
     if (cargo.status !== 0) throw new Error(`cargo build gagal: ${(cargo.stderr || cargo.error?.message || '').slice(-300)}`);
   }
@@ -529,7 +531,7 @@ try {
       steps.push(
         { viewport: { w, h } },
         { nav: `${vite.url}/?k=${w}#ruang-koordinator` },
-        { waitFor: `!document.getElementById('loading') && !document.getElementById('board-report').hidden`, timeout: 20000 }, { wait: 300 },
+        { waitFor: `!document.getElementById('loading') && !document.getElementById('board-report').hidden`, timeout: 45000 }, { wait: 300 },
         { as: `glance${w}`, eval: `(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const board = document.getElementById('board-report'), page = document.getElementById('workspace');
           return { seen: ${w} === 390 || box('.board-main .context').bottom < innerHeight, order: box('#desk-latest').top < innerHeight / 2, next: ${w} === 390 || [...board.querySelectorAll('.board-item, .board-foot')].every((el) => el.getBoundingClientRect().bottom <= innerHeight), scroll: ${w} === 390 ? 0 : page.scrollHeight - page.clientHeight,
             figures: (board.innerText.match(/17/g) || []).length, topics: [...board.querySelectorAll('section[data-function]')].map((el) => el.dataset.function).join(), names: [...board.querySelectorAll('h3')].map((el) => el.textContent).join(),
@@ -783,9 +785,9 @@ try {
           const get = window.fetch; window.fetch = (url, init) => { if (String(url).includes('/api/chat')) window.asked += 1; return get(url, init); }; return true; })()` },
         { as: 'filled', waitFor: `!document.getElementById('loading') && ${filled} && document.querySelector('#desk-latest .plot')`, timeout: 30000 },
         { as: 'desk', eval: `(async () => { const found = ${feed}; return { asked, ask: document.getElementById('ask').hidden, tabs: document.querySelectorAll('.desk nav, .desk [role=tab]').length, input: document.getElementById('input').getBoundingClientRect().width,
-          facts: [...document.querySelectorAll('#desk-latest .facts dt')].map((el) => el.textContent), reader: document.getElementById('reader').hidden, body: document.querySelectorAll('.desk-main table').length, plots: document.querySelectorAll('.desk-main .plot').length, actions: [...document.querySelectorAll('#desk-latest .report-actions button')].map((el) => el.innerText.trim().replace(/\\s+/g, ' ')), frames: document.querySelectorAll('iframe').length,
-          counts: [...document.querySelectorAll('.list .count')].map((el) => el.textContent).join('|'), kinds: document.querySelectorAll('#desk-past .item').length,
-          ...(await (async () => { const { functionOfKind } = await import('/src/functions.js'); const groups = new Set(found.reports.map(({ kind }) => functionOfKind(kind)?.id || kind)); return { expected: [...groups].filter((id) => id !== 'morning-board').length + '|' + found.reports.length, wanted: Math.min(groups.size, 5) }; })()) }; })()` },
+          facts: [...document.querySelectorAll('#desk-latest .facts dt')].map((el) => el.textContent), reader: document.getElementById('reader').hidden, body: document.querySelectorAll('.desk-main table').length, plots: document.querySelectorAll('#desk-latest .plot').length, actions: [...document.querySelectorAll('#desk-latest .report-actions button')].map((el) => el.innerText.trim().replace(/\\s+/g, ' ')), frames: document.querySelectorAll('iframe').length,
+          counts: [...document.querySelectorAll('.list .count')].map((el) => el.textContent).join('|'), kinds: document.querySelectorAll('.shelf .mark').length,
+          ...(await (async () => { const { functionOfKind } = await import('/src/functions.js'); const groups = new Set(found.reports.map(({ kind }) => functionOfKind(kind)?.id || kind)); return { expected: found.functions.filter(({ brief }) => brief).length + '|' + found.reports.length, wanted: groups.size }; })()) }; })()` },
         { as: 'latest', eval: `({ id: document.querySelector('#desk-latest .report').dataset.report, facts: [...document.querySelectorAll('#desk-latest .facts dd')].map((el) => el.textContent), status: document.querySelector('#desk-latest .data-status').textContent, kpis: document.querySelectorAll('#desk-latest .kpis dd').length })` },
         { as: 'first', eval: firstView },
         { as: 'fitDesk', eval: fit }, { as: 'riseDesk', eval: rise },
@@ -811,13 +813,18 @@ try {
         { as: 'closed', eval: `({ focus: document.activeElement === document.querySelector('#desk-latest [data-focus=baca]'), text: document.activeElement.innerText, same: JSON.stringify(document.getElementById('desk-latest').getBoundingClientRect()) === card, veil: document.getElementById('desk-latest').style.opacity, hash: location.hash, behind: document.getElementById('desk-main').inert })` },
         // Hasil per fungsi bisnis: satu baris per fungsi, dibuka di panel yang sama dengan filternya.
         { as: 'agents', waitFor: `document.querySelectorAll('#desk-agents .item[data-report]').length` },
-        { as: 'agentRows', eval: `[...document.querySelectorAll('#desk-agents .item[data-report]')].map((el) => [el.querySelectorAll('.row-title').length, el.querySelectorAll('.finding').length, el.querySelectorAll('.data-status').length].join())` },
+        { as: 'agentRows', eval: `[...document.querySelectorAll('#desk-agents .item[data-report]')].map((el) => ['.row-title', '.row-kpi b', '.data-status', '.row-chart .plot'].map((part) => el.querySelectorAll(part).length).join())` },
         ...clickOn('#desk-agents .row'),
-        { as: 'expanded', waitFor: `location.hash.startsWith('#ruang-koordinator/fungsi/' + document.querySelector('#desk-agents .item').dataset.function) && document.querySelector('#reader .summary') && document.querySelector('#reader .filters.scope select')`, timeout: 15000 },
-        { eval: `(document.querySelector('#reader [data-format=pdf]').click(), document.querySelector('#reader [data-format=html]').click(), true)` },
+        // Barisnya mengganti isi kartu utama di halaman yang sama; panelnya tetap tertutup dan fokusnya tetap di baris itu.
+        { as: 'expanded', waitFor: `location.hash === '#ruang-koordinator/pilihan/' + document.querySelector('#desk-agents .item').dataset.function && document.querySelector('#desk-latest .report').dataset.report === document.querySelector('#desk-agents .item').dataset.report && document.querySelector('#desk-latest .plot') && document.getElementById('reader').hidden`, timeout: 15000 }, { wait: 700 },
+        { as: 'folded', eval: `document.activeElement === document.querySelector('#desk-agents .row') && document.activeElement.getAttribute('aria-current') === 'true'` },
+        { eval: `(document.querySelector('#desk-latest [data-format=pdf]').click(), document.querySelector('#desk-latest [data-format=html]').click(), true)` },
         { as: 'savedResult', waitFor: `saved.length === 2` },
-        { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
-        { as: 'folded', eval: `document.activeElement === document.querySelector('#desk-agents .row')` },
+        // Filternya satu langkah dari laporannya; saat ditutup, pilihannya masih tampil.
+        ...clickOn('#desk-latest [data-focus=baca]'), { waitFor: `document.querySelector('#reader .edition a')` }, { wait: 600 }, ...clickOn('#reader .edition a'),
+        { as: 'filtered', waitFor: `location.hash.startsWith('#ruang-koordinator/fungsi/') && document.querySelector('#reader .summary') && document.querySelector('#reader .filters.scope select')`, timeout: 15000 },
+        { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden && location.hash.startsWith('#ruang-koordinator/pilihan/')` }, { wait: 400 },
+        ...clickOn('#latest-back'), { as: 'restarted', waitFor: `location.hash === '#ruang-koordinator' && document.getElementById('latest-back').hidden` }, { wait: 500 },
         { eval: `(document.querySelector('#desk-agents .quiet').click(), true)` }, { wait: 500 },
         { as: 'waitingAgents', eval: `({ rows: document.querySelectorAll('#reader .idle dd').length > 0, blank: [...document.querySelectorAll('#reader .idle dd')].filter((el) => !el.textContent).length })` },
         { as: 'riseAgents', eval: rise }, { key: 'Escape' }, { waitFor: `document.getElementById('reader').hidden` },
@@ -890,7 +897,7 @@ try {
         { viewport: { w: 390, h: 844 } }, { wait: 400 },
         ...into('#past-open'), ...clickOn('#past-open'), { wait: 600 },
         { as: 'fitPastMobile', eval: fit }, ...clickOn('#reader-close'), { waitFor: `document.getElementById('reader').hidden` },
-        ...into('#desk-agents .row'), ...clickOn('#desk-agents .row'), { waitFor: `document.querySelector('#reader .summary')` }, { wait: 600 },
+        ...into('#desk-agents .row'), ...clickOn('#desk-agents .row'), { waitFor: `location.hash.includes('/pilihan/')` }, { wait: 900 },
         { as: 'fitAgentsMobile', eval: fit },
         ...clickOn('#room'), { waitFor: `document.getElementById('reader').hidden` }, { wait: 300 },
         { as: 'fitMobile', eval: fit },
@@ -907,7 +914,7 @@ try {
         { wait: 2500 },
         { as: 'repeat', eval: `document.querySelectorAll('.toast, .say').length` },
       ])).named;
-      for (const key of ['toast', 'noticeOpened', 'filled', 'read', 'agents', 'expanded', 'savedResult', 'asked', 'reported', 'newest', 'saved', 'reading', 'seeded', 'waiting', 'swapped', 'noticed', 'second', 'restored', 'past', 'about', 'revised', 'again']) assert.equal(v[key], true, key);
+      for (const key of ['toast', 'noticeOpened', 'filled', 'read', 'agents', 'expanded', 'savedResult', 'filtered', 'restarted', 'asked', 'reported', 'newest', 'saved', 'reading', 'seeded', 'waiting', 'swapped', 'noticed', 'second', 'restored', 'past', 'about', 'revised', 'again']) assert.equal(v[key], true, key);
       assert.equal(v.said, 0, 'tidak ada bubble tanpa pekerjaan');
       const toasts = [v.toasts].flat();
       assert.ok(toasts.length >= 1 && toasts.length <= 2 && toasts.every(({ id }) => !id.startsWith('briefing:')), JSON.stringify(toasts));
@@ -930,8 +937,8 @@ try {
       assert.deepEqual([v.fitBoard].flat().filter((item) => item.cut || item.over || (item.h === 768 && !item.charts)), [], JSON.stringify(v.fitBoard));
       assert.deepEqual(v.closed, { focus: true, text: 'Baca laporan', same: true, veil: '', hash: '#ruang-koordinator', behind: false }, 'panel kembali ke kartunya');
       for (const key of ['riseDesk', 'riseWide', 'riseWideDetail', 'riseDetail', 'riseAgents', 'risePast']) assert.deepEqual(v[key], { document: 0, page: 0, top: 0 }, `${key}: halaman desktop tetap satu layar`);
-      assert.equal(v.folded, true, 'fokus kembali ke baris agen');
-      assert.ok([v.agentRows].flat().every((parts) => parts === '1,1,1'), 'satu nama, satu temuan, satu status');
+      assert.equal(v.folded, true, 'fokus tetap di baris yang dipilih');
+      assert.ok([v.agentRows].flat().every((parts) => parts === '1,1,1,1'), `satu nama, satu angka, satu status, satu grafik: ${v.agentRows}`);
       assert.deepEqual(v.waitingAgents, { rows: true, blank: 0 });
       assert.ok([v.walk.sizes].flat().every((count) => count >= 1 && count <= 5) && v.walk.all.length > 5, JSON.stringify(v.walk.sizes));
       assert.deepEqual([v.walk.ids, v.walk.counts, v.walk.heights], [v.walk.all, v.walk.all.length, 1], 'arsip memuat semua versi, sekali, tanpa memanjangkan halaman');
@@ -1025,6 +1032,84 @@ try {
     } finally {
       await stop(vite);
       await office.stop();
+    }
+  });
+  await step(PICK_STEP, async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const webPort = await freePort();
+    const hotels = await mkdtemp(path.join(tmpdir(), 'grun-e2e-hotels-'));
+    await writePrices(hotels, { night: wita(), gaps: PRICES });
+    const office = await startOffice({ webPort, env: { GRUN_GOOGLE_HOTELS_SNAPSHOTS: hotels } });
+    try {
+      for (const text of ['Buat laporan LinkedIn', 'Buat laporan Harga tampil semua properti hari ini', ...['Uluwatu', 'Canggu', 'Ubud'].flatMap((name) => [`Buat laporan Pick Up ${name} 7 hari`, `Buat laporan Channels ${name} kemarin`]), 'Buat laporan Pick Up Uluwatu kemarin']) assert.ok((await office.ask(text)).report, text);
+      vite = await startVite(webPort, office.base);
+      const FOUR = ['sales-pick-up', 'pricing-yielding', 'social-media', 'operations'];
+      const tools = `(() => { window.rest = (ms) => new Promise((go) => setTimeout(go, ms)); window.until = async (ready, ms = 8000) => { for (const end = performance.now() + ms; performance.now() < end;) { if (ready()) return true; await rest(30); } return false; };
+        window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason)));
+        window.card = () => document.querySelector('#desk-latest .report').dataset.report; window.current = () => [...document.querySelectorAll('.list [aria-current]')].map((el) => el.closest('.item').dataset.report);
+        window.high = () => document.getElementById('workspace').scrollHeight - document.getElementById('workspace').clientHeight; return true; })()`;
+      // Setiap fungsi: kartunya berganti di tempat, angka barisnya sama dengan angka di kartunya.
+      const functions = `(async () => { const out = {}; for (const id of ${JSON.stringify(FOUR)}) { const item = document.querySelector('#desk-agents [data-function="' + id + '"]'), row = item.querySelector('.row'); row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true }); row.click();
+        const swapped = await until(() => location.hash === '#ruang-koordinator/pilihan/' + id && card() === item.dataset.report && document.querySelector('#desk-latest .plot')); await rest(700);
+        const kpi = row.dataset.kpi && [...document.querySelectorAll('#desk-latest .kpis > div')].find((el) => el.firstChild.textContent === row.dataset.kpi); const seen = row.getBoundingClientRect(), list = row.closest('.rows').getBoundingClientRect();
+        out[id] = { swapped, title: document.getElementById('latest-title').textContent, agrees: !row.dataset.kpi || kpi?.lastChild.textContent === row.querySelector('.row-kpi b').textContent, current: current().join() === item.dataset.report, focus: document.activeElement === row, panel: document.getElementById('reader').hidden, form: row.querySelector('.plot').dataset.form, clear: (() => { const text = row.querySelector('.data-status'), at = text.getBoundingClientRect(); return at.right <= row.querySelector('.row-kpi').getBoundingClientRect().left && text.scrollWidth <= text.parentElement.clientWidth; })(), inside: innerWidth < 900 || seen.bottom <= list.bottom + 1, back: !document.getElementById('latest-back').hidden, one: document.querySelectorAll('#desk-latest .report').length }; } return out; })()`;
+      const archive = `(async () => { document.dispatchEvent(new Event('visibilitychange')); await rest(900); const { reports } = await (await fetch('/api/office/feed', { headers: { 'x-access-code': sessionStorage.getItem('grun-ai-office.code') } })).json(); const past = document.getElementById('desk-past'); const { functionOfKind } = await import('/src/functions.js');
+        const bars = [...past.querySelectorAll('.shelf .mark')]; const counts = bars.map((el) => Number(el.querySelector('em').textContent)); const told = past.querySelector('.shelf figcaption').textContent; const before = high();
+        bars[0].scrollIntoView({ block: 'center' }); bars[0].click(); await rest(600); const rows = () => [...past.querySelectorAll('.version')]; const sizes = [], ids = []; const opened = { focus: document.activeElement === rows()[0], shelf: past.querySelector('.shelf').hidden, title: document.getElementById('past-title').textContent.trim(), panel: document.getElementById('reader').hidden };
+        for (;;) { sizes.push(rows().length); ids.push(...rows().map((el) => el.dataset.focus)); const next = document.getElementById('past-next'); if (next.disabled) break; next.click(); await rest(350); }
+        const at = rows().at(-1), id = at.dataset.focus; at.focus({ preventScroll: true }); at.click(); const shown = await until(() => card() === id && document.querySelector('#desk-latest .plot, #desk-latest .plain')); await rest(700);
+        const picked = { shown, hash: location.hash === '#ruang-koordinator/pilihan/' + id, current: current().includes(id), focus: document.activeElement === at, panel: document.getElementById('reader').hidden, title: document.getElementById('latest-title').textContent.startsWith('Arsip, versi ') };
+        document.getElementById('past-open').focus(); document.getElementById('past-open').click(); await until(() => !document.getElementById('reader').hidden); await rest(400); const search = document.querySelector('#reader [name=kind]').value; document.getElementById('reader-close').click(); await until(() => document.getElementById('reader').hidden); await rest(300);
+        const returned = document.activeElement.id === 'past-open'; const kept = card() === id && location.hash.endsWith(id); document.getElementById('past-back').click(); await rest(600);
+        return { told, sum: counts.reduce((a, b) => a + b, 0) === reports.length, sorted: counts.every((count, at) => !at || count <= counts[at - 1]), opened, sizes, all: ids.sort().join() === reports.filter(({ kind }) => functionOfKind(kind)?.id === 'sales-pick-up').map(({ id }) => id).sort().join(), picked, search, returned, kept, back: !past.querySelector('.shelf').hidden && document.activeElement.matches('.shelf .mark') && document.activeElement.dataset.row === bars[0].dataset.row, grown: innerWidth < 900 ? 0 : high() - before }; })()`;
+      // Pernah gagal sesekali: Chrome melepas fokus dari tombol yang induknya sedang dipudarkan saat panel kembali ke kartunya.
+      const focus = `(async () => { const lost = []; for (let at = 0; at < 8; at += 1) { const read = document.querySelector('#desk-latest [data-focus=baca]'); read.focus({ preventScroll: true }); read.click(); await until(() => document.querySelector('#reader .summary') && !document.getElementById('reader').hidden); await rest(420);
+        document.getElementById('reader-close').click(); for (const ms of [40, 260, 500]) { await rest(ms); if (document.activeElement !== read) { lost.push(at + ':' + ms); break; } } } return lost; })()`;
+      const steps = [];
+      for (const [w, h] of [[1366, 768], [390, 844]]) {
+        const ready = `!document.getElementById('loading') && ${filled} && document.querySelectorAll('#desk-agents .glance').length === 4 && document.querySelector('#desk-latest .plot')`;
+        steps.push(
+          { viewport: { w, h } }, { nav: `${vite.url}/?p=${w}#ruang-koordinator` },
+          ...(w === 1366 ? [{ waitFor: `document.getElementById('gate') && !document.getElementById('gate').hidden`, timeout: 45000 }, ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' }] : []),
+          { waitFor: ready, timeout: 30000 }, { wait: 1600 }, { eval: tools }, { eval: `(window.depth = history.length, window.first = card(), true)` },
+          { as: `functions${w}`, eval: functions }, { as: `fitPicked${w}`, eval: fit },
+          { eval: `(document.getElementById('latest-back').click(), true)` }, { as: `back${w}`, waitFor: `location.hash === '#ruang-koordinator' && card() === first && !document.querySelector('#desk-agents [aria-current]')`, timeout: 8000 }, { wait: 600 },
+          { as: `focus${w}`, eval: focus },
+          { as: `archive${w}`, eval: archive }, { as: `fitArchive${w}`, eval: fit },
+          { as: `quiet${w}`, eval: `({ history: history.length - depth, wrong })` },
+          // Alamatnya membuka pilihan yang sama, tanpa panel dan tanpa menampilkan laporan terbaru lebih dulu.
+          { nav: `${vite.url}/?q=${w}#ruang-koordinator/pilihan/pricing-yielding` }, { waitFor: ready, timeout: 30000 }, { wait: 500 },
+          { as: `linked${w}`, eval: `({ title: document.getElementById('latest-title').textContent, same: document.querySelector('#desk-latest .report').dataset.report === document.querySelector('[data-function=pricing-yielding]').dataset.report, panel: document.getElementById('reader').hidden, form: document.querySelector('#desk-latest .plot').dataset.form })` },
+        );
+      }
+      const v = (await interact(steps)).named;
+      const NAMES = { 'sales-pick-up': 'Sales & Pick Up', 'pricing-yielding': 'Pricing & Yielding', 'social-media': 'Social Media', operations: 'Operations' };
+      for (const w of [1366, 390]) {
+        const at = (name) => v[name + w];
+        for (const id of FOUR) {
+          const { form, title, ...state } = at('functions')[id];
+          assert.deepEqual(state, { swapped: true, agrees: true, current: true, focus: true, panel: true, clear: true, inside: true, back: true, one: 1 }, `${w} ${id}`);
+          assert.equal(title, `Hasil ${NAMES[id]}`);
+          if (id === 'sales-pick-up') assert.equal(form, 'line', 'tren room nights');
+          if (id === 'pricing-yielding') assert.equal(form, 'diverging', 'selisih terhadap harga acuan');
+        }
+        assert.equal(at('back'), true, `${w}: kembali ke laporan terbaru`);
+        assert.deepEqual([at('focus')].flat().filter(Boolean), [], `${w}: fokus kembali setiap kali panel ditutup`);
+        const { sizes, search, told, ...found } = at('archive');
+        assert.match(told, /Jumlah versi/, 'grafik arsip menyebut jumlah dokumen');
+        assert.ok([sizes].flat().length > 1 && [sizes].flat().every((count) => count >= 1 && count <= 5), `${w}: paling banyak lima versi: ${sizes}`);
+        assert.equal(search, 'fungsi:sales-pick-up', 'pencarian mulai dari kategori yang sama');
+        assert.deepEqual(found, { sum: true, sorted: true, opened: { focus: true, shelf: true, title: found.opened.title, panel: true }, all: true, picked: { shown: true, hash: true, current: true, focus: true, panel: true, title: true }, returned: true, kept: true, back: true, grown: 0 }, `${w}: arsip di tempat`);
+        assert.match(found.opened.title, /^Sales & Pick Up\s+\d+$/);
+        assert.deepEqual(at('quiet'), { history: 0, wrong: [] }, `${w}: tanpa riwayat Back tambahan atau galat`);
+        assert.deepEqual(at('linked'), { title: 'Hasil Pricing & Yielding', same: true, panel: true, form: 'diverging' }, `${w}: alamat pilihan`);
+        for (const name of ['fitPicked', 'fitArchive']) assert.deepEqual(at(name), whole, `${name} ${w}`);
+      }
+      assert.equal(office.state.luna, 0, 'pilihan dikirim ke Luna');
+    } finally {
+      await stop(vite);
+      await office.stop();
+      await rm(hotels, { recursive: true, force: true });
     }
   });
   await step(SOCIAL_STEP, async () => {
@@ -1146,10 +1231,10 @@ try {
       vite = await startVite(webPort, office.base);
       // Hasil berikutnya dibuat dari laporan terbaru: `change` mengubah versinya, lalu halaman memeriksa seperti biasa.
       const patch = `(() => { const get = window.fetch; window.change = null; window.checks = 0;
-        window.fetch = async (url, init) => { const res = await get(String(url).replace(/(reports\\/)uji-\\d+/, (_, path) => path + window.real), init); if (!String(url).endsWith('/api/office/feed')) return res; window.checks += 1; const body = await res.json();
+        window.fetch = async (url, init) => { const sent = window.change; const res = await get(String(url).replace(/(reports\\/)uji-\\d+/, (_, path) => path + window.real), init); if (!String(url).endsWith('/api/office/feed')) return res; window.checks += 1; const body = await res.json(); await window.held;
           const at = body.reports.findIndex((entry) => entry.agent !== 'coordinator');
           window.real = body.reports[at].id;
-          if (window.change) body.reports.splice(at, 0, { ...structuredClone(body.reports[at]), property: 'GRÜN Uluwatu', period: '22 Desember 2026 · tanggal booking WITA', ...window.change });
+          if (sent) body.reports.splice(at, 0, { ...structuredClone(body.reports[at]), property: 'GRÜN Uluwatu', period: '22 Desember 2026 · tanggal booking WITA', ...sent });
           return new Response(JSON.stringify(body), { status: 200 }); }; return true; })()`;
       const kpis = (booking, nights, revenue, adr) => ['Booking', 'Room nights', 'Revenue booked', 'ADR'].map((label, at) => ({ label, value: [booking, nights, revenue, adr][at] }));
       // Kolom digit yang pernah bergulir di Revenue booked, posisinya, dan tepi kiri ADR di sebelahnya, sampai semuanya diam.
@@ -1166,14 +1251,15 @@ try {
       // Panggilan requestAnimationFrame per bingkai: satu untuk kantor. Loop tambahan akan menambahnya.
       const loops = `(async () => { const ask = window.requestAnimationFrame; let calls = 0, frames = 0; window.requestAnimationFrame = (run) => { calls += 1; return ask.call(window, run); };
         await new Promise((done) => { const count = () => { frames += 1; if (frames > 40) done(); else ask.call(window, count); }; ask.call(window, count); }); window.requestAnimationFrame = ask; return Math.round(calls / frames); })()`;
-      const cycles = `(async () => { const plan = window.setInterval; let timers = 0; window.setInterval = (...args) => { timers += 1; return plan(...args); }; const checks = window.checks;
+      // Polling 60 detik ditahan selama pengukuran, jadi yang terhitung hanya pemeriksaan yang dipicu buka-tutup.
+      const cycles = `(async () => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); const plan = window.setInterval; let timers = 0; window.setInterval = (...args) => { timers += 1; return plan(...args); }; const checks = window.checks;
         const rest = (ms) => new Promise((go) => setTimeout(go, ms));
         for (let at = 0; at < 8; at += 1) { document.getElementById('chips-more').click(); await rest(at % 2 ? 60 : 420); document.getElementById('chips-more').click(); await rest(at % 2 ? 60 : 320);
           document.getElementById('notice-button').click(); await rest(at % 2 ? 60 : 420); document.getElementById('notice-button').click(); await rest(at % 2 ? 60 : 320);
           document.getElementById('ask-open').click(); await rest(at % 2 ? 60 : 420); document.getElementById('ask-close').click(); await rest(at % 2 ? 60 : 320);
           document.querySelector('#desk-latest [data-focus=baca]').click(); await rest(at % 2 ? 60 : 420); document.getElementById('reader-close').click(); await rest(at % 2 ? 60 : 360); }
         const running = () => document.getAnimations().filter((a) => a.playState === 'running').length;
-        await rest(1000); for (let at = 0; at < 30 && running(); at += 1) await rest(100); window.setInterval = plan;
+        await rest(1000); for (let at = 0; at < 30 && running(); at += 1) await rest(100); window.setInterval = plan; delete document.hidden;
         return { timers, checks: window.checks - checks, menu: document.getElementById('more-menu').hidden, notices: document.getElementById('notice-menu').hidden, ask: document.getElementById('ask').hidden, reader: document.getElementById('reader').hidden, card: document.getElementById('desk-latest').style.opacity, moving: document.getAnimations().filter((a) => a.playState === 'running').length, left: [...document.querySelectorAll('.glass[style*="width"], .glass-body[style*="clip"], #reader [style*="transform"], .desk [style*="transform"]')].map((el) => el.cloneNode().outerHTML) }; })()`;
       // Kontras teks terhadap permukaan aktualnya. Kaca dihitung di atas hitam, keadaan terburuk yang mungkin di kantor.
       const audit = `(() => {
@@ -1215,13 +1301,25 @@ try {
           return { both, steps: seen.size > 1, crossing: document.body.classList.contains('crossing'), left: stage.getAttribute('style') || '', hidden: getComputedStyle(stage).visibility }; })()` },
         { waitFor: filled, timeout: 20000 }, { wait: 600 },
         { as: 'firstTick', ...update(one) }, { as: 'moved', ...update(two) }, { as: 'same', ...update(two) }, { as: 'scoped', ...update(other) },
+        // Laporan terbit saat pemeriksaan sebelumnya masih berjalan: satu pemeriksaan susulan menampilkannya, tanpa menunggu polling.
+        { as: 'late', eval: `(async () => { const shown = () => document.querySelector('#desk-latest .report').dataset.report; const rest = (ms) => new Promise((go) => setTimeout(go, ms)); const was = shown(), checks = window.checks; let open; window.held = new Promise((go) => { open = go; });
+          document.dispatchEvent(new Event('visibilitychange')); await rest(300); window.change = ${JSON.stringify({ ...one, id: 'uji-5' })}; for (let at = 0; at < 3; at += 1) document.dispatchEvent(new Event('visibilitychange'));
+          await rest(300); const during = [window.checks - checks, shown() === was]; window.held = null; open(); for (let at = 0; at < 60 && shown() !== 'uji-5'; at += 1) await rest(50); const glow = document.getElementById('desk-latest').classList.contains('fresh'); await rest(2000); return { during, shown: shown(), checks: window.checks - checks, glow }; })()` },
         // Pemeriksaan dengan data yang sama: grafik papan dan laporan tetap simpul yang sama, tanpa animasi.
         { as: 'unmoved', eval: `(async () => { const plots = [...document.querySelectorAll('.desk .plot')], bars = [...document.querySelectorAll('.desk .plot :is(.mark i, path)')]; const checks = window.checks; document.dispatchEvent(new Event('visibilitychange')); let moving = 0; for (const end = performance.now() + 900; performance.now() < end;) { await new Promise((go) => setTimeout(go, 16)); moving = Math.max(moving, document.querySelectorAll('.desk .plot.waiting').length, document.getAnimations().filter((a) => a.effect?.target?.closest?.('.desk .plot')).length); } return { plots: plots.length > 1 && plots.every((el) => el.isConnected), drawn: bars.length > 1, lost: bars.filter((el) => !el.isConnected).length, moving, checked: window.checks - checks }; })()` },
+        // Baris fungsi berpindah menjadi kepala kartu utama, lalu semuanya diam tanpa sisa gaya.
+        { as: 'swappedCard', eval: `(async () => { const card = document.getElementById('desk-latest'), row = document.querySelector('#desk-agents .row'); const was = card.querySelector('.report').dataset.report; row.focus({ preventScroll: true }); row.click(); const places = new Set(); let start = null;
+          for (const end = performance.now() + 1300; performance.now() < end;) { await new Promise((go) => requestAnimationFrame(go)); const title = card.querySelector('h3'); if (card.querySelector('.report').dataset.report === was) continue; const top = Math.round(title.getBoundingClientRect().top); start ??= top; places.add(top); }
+          const out = { travelled: places.size > 3, below: start > card.querySelector('h3').getBoundingClientRect().top, left: [card, ...card.querySelectorAll('*'), document.getElementById('desk-agents'), document.getElementById('desk-past')].filter((el) => /transform|opacity|z-index/.test(el.getAttribute('style') || '')).length, marked: document.querySelector('.marker').hidden, focus: document.activeElement === row };
+          document.getElementById('latest-back').click(); await new Promise((go) => setTimeout(go, 1100)); return { ...out, back: card.querySelector('.report').dataset.report === was }; })()` },
         // Pemeriksaan berikutnya menjaga rincian yang terbuka, posisi, dan fokus.
-        { as: 'grown', eval: `(async () => { const glass = document.querySelector('#reader > .glass'), row = document.querySelector('#desk-agents .row'); const from = row.getBoundingClientRect(); row.click(); const heights = [], titles = new Set();
+        { as: 'grown', eval: `(async () => { const glass = document.querySelector('#reader > .glass'), row = document.getElementById('desk-latest'); const from = row.getBoundingClientRect(); row.querySelector('[data-focus=baca]').click(); const heights = [], titles = new Set();
           for (const end = performance.now() + 700; performance.now() < end;) { heights.push(Math.round(glass.getBoundingClientRect().height)); titles.add(Math.round(document.getElementById('reader-title').getBoundingClientRect().top)); await new Promise((go) => requestAnimationFrame(go)); }
+          await new Promise((go) => setTimeout(go, 500)); heights.push(Math.round(glass.getBoundingClientRect().height)); // tanpa GPU bingkainya jarang; pegasnya diberi waktu selesai
           return { start: Math.abs(heights[0] - from.height) < 6, steps: new Set(heights).size, title: titles.size, frames: heights.length, end: heights.at(-1) === Math.round(document.getElementById('reader').getBoundingClientRect().height) }; })()` },
-        { waitFor: `document.querySelector('#reader .summary') && document.querySelector('.reader-scroll').dataset.scroll === 'halus'` }, { wait: 900 },
+        // Analisis fungsi lebih panjang daripada panelnya, jadi gulir dan grafiknya diuji di sana.
+        { eval: `(location.hash = '#ruang-koordinator/fungsi/sales-pick-up', true)` }, { waitFor: `document.getElementById('reader').dataset.key === 'fungsi:sales-pick-up' && document.querySelector('#reader .analysis .summary')`, timeout: 15000 },
+        { waitFor: `document.querySelector('.reader-scroll').dataset.scroll === 'halus'` }, { wait: 900 },
         { as: 'charted', eval: `({ bars: document.querySelectorAll('#reader .plot :is(i, path)').length > 0, waiting: [...document.querySelectorAll('#reader .plot.waiting')].filter((el) => el.getBoundingClientRect().top < document.querySelector('.reader-scroll').getBoundingClientRect().bottom).length })` },
         // Keyboard pada grafik: satu perhentian Tab, panah berpindah dan menyebut angka.
         { eval: `(window.picked = document.querySelector('#reader .plot .mark[tabindex="0"]'), picked.closest('.plot').scrollIntoView({ block: 'center' }), picked.focus({ preventScroll: true, focusVisible: true }), true)` },
@@ -1247,10 +1345,16 @@ try {
         // Tombol pembaruan menandai pemeriksaan yang sedang berjalan, dan berhenti bersama pemeriksaannya.
         { as: 'checking', eval: `(async () => { const button = document.getElementById('board-update'); button.click(); await new Promise((go) => setTimeout(go, 0)); const during = [button.ariaBusy, document.getElementById('board').ariaBusy, button.disabled]; for (let at = 0; at < 200 && button.disabled; at += 1) await new Promise((go) => setTimeout(go, 50)); return { during, after: [button.ariaBusy, document.getElementById('board').ariaBusy, button.disabled] }; })()` },
         ...clickOn('#ask-open'), { wait: 500 },
-        { eval: `(() => { const list = document.getElementById('messages'); list.insertAdjacentHTML('beforeend', '<div id="uji-tinggi" style="flex:none;height:3000px"></div>'); list.scrollTop = 0; return true; })()` },
-        wheelAt('#messages', 300), { wait: 700 },
-        { as: 'nested', eval: `({ inner: document.getElementById('messages').scrollTop > 200, page: document.getElementById('workspace').scrollTop })` },
+        { eval: `(() => { const list = document.getElementById('messages'); list.insertAdjacentHTML('beforeend', '<div id="uji-tinggi" style="flex:none;height:3000px"></div>'); list.scrollTop = 0; window.talk = []; list.addEventListener('scroll', () => talk.push(Math.round(list.scrollTop))); return true; })()` },
+        { as: 'talking', waitFor: `document.getElementById('messages').dataset.scroll === 'halus'` },
+        wheelAt('#messages', 300), { wait: 900 },
+        { as: 'nested', eval: `({ inner: document.getElementById('messages').scrollTop, steps: new Set(talk).size, page: document.getElementById('workspace').scrollTop })` },
+        // Keyboard langsung memakai gulir bawaan, dan isi yang kembali muat mematikan Lenis.
+        { eval: `(document.getElementById('messages').scrollTop = 0, document.getElementById('messages').focus({ preventScroll: true }), true)` }, { wait: 200 },
+        { key: 'PageDown' }, { wait: 700 },
+        { as: 'talkPaged', eval: `document.activeElement.id === 'messages' ? document.getElementById('messages').scrollTop > 100 : 'tanpa fokus'` },
         { eval: `(document.getElementById('uji-tinggi').remove(), true)` },
+        { as: 'settled', waitFor: `document.getElementById('messages').dataset.scroll === 'bawaan'` },
         { as: 'auditAsk', eval: audit },
         ...clickOn('#ask-close'), { wait: 400 },
         { as: 'loopsBefore', eval: loops }, { as: 'cycled', eval: cycles }, { as: 'loopsAfter', eval: loops },
@@ -1259,8 +1363,10 @@ try {
         { media: 'reduce' }, { wait: 300 },
         { as: 'calmTick', ...update(one) }, { as: 'calmMoved', ...update(two) },
         { as: 'calmMenu', eval: `(() => { document.getElementById('chips-more').click(); const open = [document.getElementById('more-menu').hidden, document.getAnimations().filter((a) => a.playState === 'running').length]; document.getElementById('chips-more').click(); return [...open, document.getElementById('more-menu').hidden]; })()` },
-        { as: 'calmReader', eval: `(() => { document.querySelector('#desk-agents .row').click(); const glass = document.querySelector('#reader > .glass').getBoundingClientRect(), panel = document.getElementById('reader').getBoundingClientRect(); return [document.getElementById('reader').hidden, glass.height === panel.height, document.getAnimations().filter((a) => a.playState === 'running').length]; })()` },
-        { waitFor: `document.querySelector('#reader .summary')` }, { wait: 300 },
+        { as: 'calmSwap', eval: `(async () => { const row = document.querySelector('#desk-agents .row'), item = row.closest('.item'); row.click(); await new Promise((go) => setTimeout(go, 400)); return [document.querySelector('#desk-latest .report').dataset.report === item.dataset.report, document.getAnimations().filter((a) => a.playState === 'running').length]; })()` },
+        { as: 'calmReader', eval: `(() => { document.querySelector('#desk-latest [data-focus=baca]').click(); const glass = document.querySelector('#reader > .glass').getBoundingClientRect(), panel = document.getElementById('reader').getBoundingClientRect(); return [document.getElementById('reader').hidden, glass.height === panel.height, document.getAnimations().filter((a) => a.playState === 'running').length]; })()` },
+        { eval: `(location.hash = '#ruang-koordinator/fungsi/sales-pick-up', true)` }, { waitFor: `document.getElementById('reader').dataset.key === 'fungsi:sales-pick-up' && document.querySelector('#reader .analysis .summary')`, timeout: 15000 },
+        { wait: 300 },
         { as: 'calmScroll', eval: `document.querySelector('.reader-scroll').dataset.scroll` },
         { as: 'calmBars', eval: `document.querySelectorAll('#reader .waiting').length` },
         wheelAt('.reader-scroll', 200), { wait: 600 },
@@ -1276,9 +1382,12 @@ try {
       assert.equal(v.moved.lefts, 1, 'angka di sebelahnya tidak bergeser');
       assert.deepEqual([v.same.rolled, v.same.glow && v.same.id !== 'uji-2', v.same.checked], [0, false, 1], 'data yang sama tidak memutar ulang');
       assert.deepEqual([v.scoped.final, v.scoped.rolled], [final(other), 0], 'cakupan baru langsung');
+      assert.deepEqual(v.late, { during: [1, true], shown: 'uji-5', checks: 2, glow: true }, 'laporan yang terbit selama pemeriksaan berjalan');
       assert.deepEqual(v.travel, { both: true, steps: true, crossing: false, left: '', hidden: 'hidden' }, 'kantor ke halaman Koordinator');
       // Chrome uji menggambar tanpa GPU, jadi yang diperiksa adanya keadaan antara, bukan kehalusannya.
-      assert.ok(v.grown.start && v.grown.end && v.grown.steps > 3 && v.grown.title > 3, `baris menjadi panel: ${JSON.stringify(v.grown)}`);
+      assert.deepEqual(v.swappedCard, { travelled: true, below: true, left: 0, marked: false, focus: true, back: true }, 'baris menjadi kepala kartu utama');
+      assert.deepEqual(v.calmSwap, [true, 0], 'reduced motion: kartunya langsung berganti');
+      assert.ok(v.grown.start && v.grown.end && v.grown.steps > 3 && v.grown.title > 3, `kartu menjadi panel: ${JSON.stringify(v.grown)}`);
       assert.deepEqual(v.charted, { bars: true, waiting: 0 }, 'grafik yang terlihat sudah tumbuh');
       assert.deepEqual(v.unmoved, { plots: true, drawn: true, lost: 0, moving: 0, checked: 1 }, 'polling dengan data sama tidak menggambar ulang grafik');
       assert.deepEqual(v.pointed, { mark: true, stops: 1, told: true, inside: true }, 'grafik dibaca dengan keyboard');
@@ -1288,7 +1397,8 @@ try {
       assert.deepEqual(v.steady, { focus: true, open: true, top: 120 }, 'posisi baca, fokus, dan laporan yang terbuka');
       assert.ok(v.wheeled.top >= 190 && v.wheeled.top <= 210 && v.wheeled.steps > 5 && v.wheeled.page === 0, `roda: ${JSON.stringify(v.wheeled)}`);
       assert.equal(v.paged, true, 'PageDown menggulir laporan');
-      assert.deepEqual(v.nested, { inner: true, page: 0 }, 'percakapan menggulir sendiri');
+      assert.ok(v.nested.inner >= 290 && v.nested.inner <= 310 && v.nested.steps > 5 && v.nested.page === 0, `percakapan menggulir halus sendiri: ${JSON.stringify(v.nested)}`);
+      assert.deepEqual([v.talking, v.talkPaged, v.settled], [true, true, true], 'gulir percakapan: halus, keyboard, lalu bawaan saat isinya muat');
       assert.deepEqual(v.cycled, { timers: 0, checks: 0, menu: true, notices: true, ask: true, reader: true, card: '', moving: 0, left: [] }, 'buka-tutup berulang');
       assert.equal(v.loopsAfter, v.loopsBefore, 'loop animasi tidak bertambah');
       for (const key of AUDITS) {

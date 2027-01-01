@@ -492,21 +492,30 @@ async fn reports(State(state): State<App>, headers: HeaderMap) -> Response {
 async fn feed(State(state): State<App>, headers: HeaderMap) -> Response {
     let read = |runtime: Arc<Runtime>| {
         let recent = runtime.briefings.recent()?;
-        let mut entries: Vec<_> = crate::briefing::outcomes(&recent).iter()
-            .map(|found| (found.document.created_at(), found.document.entry(found.agent, Some(found.checked_at)))).collect();
-        entries.extend(runtime.reports.list()?.iter().map(|document| (document.created_at(), document.entry(document.agent(), None))));
-        entries.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        let reports: Vec<_> = entries.into_iter().map(|(_, entry)| entry).collect();
+        let mut documents: Vec<_> = crate::briefing::outcomes(&recent).into_iter().map(|found| {
+            let entry = found.document.entry(found.agent, Some(found.checked_at));
+            (found.document, entry)
+        }).collect();
+        documents.extend(runtime.reports.list()?.into_iter().map(|document| {
+            let entry = document.entry(document.agent(), None);
+            (document, entry)
+        }));
+        documents.sort_by_key(|(document, _)| std::cmp::Reverse(document.created_at()));
+        let reports: Vec<_> = documents.iter().map(|(_, entry)| entry).collect();
+        let all: Vec<_> = documents.iter().map(|(document, _)| document).collect();
+        let kept = runtime.sources().and_then(|sources| crate::modules::local(&sources, Utc::now().fixed_offset()));
+        let local: Vec<_> = kept.iter().map(|(document, at)| (crate::modules::OPERATIONS, document, document.entry("operations-desk", Some(*at)))).collect();
+        let functions = crate::reports::functions(&all, &local, &crate::modules::reasons());
         let tasks = runtime.last_tasks()?;
         let agents: Vec<_> = roster::agents().filter(|agent| agent.id != "coordinator").map(|agent| {
             let id = agent.id.as_str();
             // Reporting Desk menerbitkan laporan yang diminta, dari agen mana pun datanya.
-            let mine = |entry: &&Value| if id == crate::reporting::DESK { entry["scheduled"] == false } else { entry["agent"] == id };
+            let mine = |entry: &&&Value| if id == crate::reporting::DESK { entry["scheduled"] == false } else { entry["agent"] == id };
             let latest = reports.iter().find(mine);
             let reason = latest.is_none().then(|| crate::briefing::unavailable(&recent, id).or_else(|| crate::reports::unavailable(id).map(str::to_owned)));
             json!({"agent": id, "report": latest.map(|entry| &entry["id"]), "reason": reason, "task": tasks.get(id)})
         }).collect();
-        Ok(json!({"reports": reports, "agents": agents, "functions": crate::modules::reasons(), "checked_at": recent.first().map(|stored| stored.checked_at)}))
+        Ok(json!({"reports": reports, "agents": agents, "functions": functions, "archive": crate::reports::archive(&all), "checked_at": recent.first().map(|stored| stored.checked_at)}))
     };
     stored(&state, &headers, read, |found| Json(found).into_response()).await
 }

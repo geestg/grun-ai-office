@@ -24,6 +24,7 @@ export function createReader({ onChange, onSubject }) {
   const scroller = createScroller(scroll, flow);
   let stack = [];
   let origin = () => null; // kartu atau baris asal; dicari lagi saat ditutup karena bisa sudah digambar ulang
+  let opener = null; // tombol yang ditekan di kartu asal itu
   let veiled = null;
   let round = 0;
 
@@ -100,6 +101,7 @@ export function createReader({ onChange, onSubject }) {
       stack = [{ view }];
       origin = from;
       if (again) { paint(); veil(node); scroller.jump(0); turn([title, meta, filters, ...parts()], true); moved(view, silent); scroll.focus({ preventScroll: true }); return; }
+      opener = document.activeElement;
       morph.open(node, () => { paint(); scroller.jump(0); });
       veil(node);
       moved(view, silent);
@@ -154,7 +156,8 @@ export function createReader({ onChange, onSubject }) {
       } });
       moved(null, silent); // kolomnya dapat difokus lagi sebelum fokus kembali ke asalnya
       if (!held || instant) return;
-      (node?.matches('button') ? node : node?.querySelector('[data-focus=baca]') || node?.querySelector('button'))?.focus({ preventScroll: true });
+      const pressed = node?.contains(opener) && opener.offsetWidth > 0 && opener;
+      (node?.matches('button') ? node : pressed || node?.querySelector('[data-focus=baca]') || node?.querySelector('button:not([hidden])'))?.focus({ preventScroll: true });
     },
   };
   back.addEventListener('click', () => api.back());

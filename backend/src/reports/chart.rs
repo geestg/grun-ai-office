@@ -184,11 +184,13 @@ fn step(high: f64) -> f64 {
     [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().map(|times| times * power).find(|step| *step >= raw && step.fract() == 0.0).unwrap_or(raw.ceil())
 }
 
-/// Garis bantu sumbu dari nol sampai di atas nilai terbesar dan acuannya.
+/// Garis bantu sumbu dari nol sampai di atas nilai terbesar dan acuannya. Selisih negatif memperpanjangnya ke bawah nol.
 pub(super) fn ticks(plot: &Plot, baseline: Option<&Baseline>, top: Option<f64>) -> Vec<f64> {
     let high = plot.series.iter().flat_map(|series| series.values.iter().flatten().copied()).chain(baseline.map(|baseline| baseline.value)).chain(top).fold(0.0, f64::max);
-    let step = step(high);
-    (0..=(high / step).ceil().max(1.0) as usize).map(|tick| tick as f64 * step).collect()
+    let low = plot.series.iter().flat_map(|series| series.values.iter().flatten().copied()).fold(0.0, f64::min);
+    let step = step(high - low);
+    let least = if low < 0.0 { 0.0 } else { 1.0 };
+    ((low / step).floor() as i64..=(high / step).ceil().max(least) as i64).map(|tick| tick as f64 * step).collect()
 }
 
 /// Potongan yang bersambung. Tanggal tanpa data memutus garisnya.
@@ -210,16 +212,16 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     let count = table.rows.len().max(1);
     let baseline = spec.baseline.as_ref();
     let ticks = ticks(plot, baseline, spec.top);
-    let high = *ticks.last().expect("sumbu punya nol dan puncak");
-    let left = text_width(&label(Some(high), plot.unit), SIZE, false) + 10.0;
+    let (low, high) = (ticks[0], *ticks.last().expect("sumbu punya nol dan puncak"));
+    let left = ticks.iter().map(|tick| text_width(&label(Some(*tick), plot.unit), SIZE, false)).fold(0.0, f64::max) + 10.0;
     let slot = (width - left) / count as f64;
     let floor = TOP + PLOT;
-    let (across, up) = (|at: usize| left + slot * (at as f64 + 0.5), |value: f64| floor - PLOT * value / high);
+    let (across, up) = (|at: usize| left + slot * (at as f64 + 0.5), |value: f64| floor - PLOT * (value - low) / (high - low));
     let mut shapes = Vec::new();
     for tick in ticks {
         let y = up(tick);
         shapes.push(text(left - 6.0, y + SIZE * 0.35, label(Some(tick), plot.unit), Anchor::End, Ink::Muted));
-        if tick > 0.0 {
+        if tick > low {
             shapes.push(Shape::Rule { x1: left, y1: y, x2: width, y2: y, strong: false });
         }
     }
@@ -233,13 +235,25 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     };
     let empty = |at: usize| plot.series.iter().all(|series| series.values[at].is_none());
     let absent = (0..count).filter(|at| empty(*at)).count();
+    let broken = (0..count).any(|at| !empty(at) && plot.series.iter().any(|series| series.values[at].is_none()));
     for at in (0..count).filter(|at| empty(*at)) {
         shapes.push(Shape::Absent { x: across(at) - slot / 2.0 + 0.5, y: TOP, w: (slot - 1.0).max(1.0), h: PLOT });
     }
     if let Some(baseline) = baseline {
         let y = up(baseline.value);
         shapes.push(Shape::Mark { x1: left, y1: y, x2: width, y2: y });
-        shapes.push(text(left + 4.0, y - 4.0, format!("{} {}", baseline.label, label(Some(baseline.value), if baseline.value.fract() == 0.0 { plot.unit } else { Unit::Decimal })), Anchor::Start, Ink::Muted));
+        let words = format!("{} {}", baseline.label, label(Some(baseline.value), if baseline.value.fract() == 0.0 { plot.unit } else { Unit::Decimal }));
+        let wide = text_width(&words, SIZE, false);
+        // Namanya ditulis di ruang yang paling lengang di sepanjang garisnya. Bila sama lengang, tepi kiri di atas garis.
+        let crowd = |x: f64, y: f64| (0..=12).map(|step| x + wide * f64::from(step) / 12.0).map(|x| plot.series.iter().filter(|series| {
+            let at = ((x - left) / slot - 0.5).clamp(0.0, (count - 1) as f64);
+            let (from, to) = (series.values[at.floor() as usize], series.values[at.ceil() as usize]);
+            from.zip(to).is_some_and(|(from, to)| { let line = up(from + (to - from) * at.fract()); line > y - SIZE - 1.0 && line < y + 3.0 })
+        }).count()).sum::<usize>();
+        let room = (width - left - wide - 8.0).max(0.0);
+        let (_, at, beside) = [0.0, 1.0, 0.25, 0.5, 0.75].into_iter().flat_map(|part| [(left + 4.0 + room * part, y - 4.0), (left + 4.0 + room * part, y + SIZE + 3.0)])
+            .filter(|(_, y)| *y < floor).map(|(x, y)| (crowd(x, y), x, y)).min_by_key(|found| found.0).expect("selalu ada tempat di atas garis");
+        shapes.push(text(at, beside, words, Anchor::Start, Ink::Muted));
     }
     for (series, found) in plot.series.iter().enumerate() {
         let color = color(plot, series);
@@ -269,7 +283,9 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
             let (x, y) = point(at);
             let words = format!("{}{}", label(found.values[at], plot.unit), if plot.outliers.contains(&at) { ", pencilan" } else { "" });
             let half = text_width(&words, SIZE, false) / 2.0;
-            shapes.push(text(x.clamp(left + half, width - half), y - 6.0, words, Anchor::Middle, Ink::Strong));
+            // Titik terendah ditulis di bawah garisnya, selama tidak menimpa tanggal.
+            let beside = if plot.signed && y < floor - 14.0 { y + 13.0 } else { y - 6.0 };
+            shapes.push(text(x.clamp(left + half, width - half), beside, words, Anchor::Middle, Ink::Strong));
         }
     }
     let every = ((46.0 / slot).ceil() as usize).max(1);
@@ -283,10 +299,11 @@ fn line(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
         let state = if spec.partial(table, at) { ", masih parsial" } else if plot.outliers.contains(&at) { ", pencilan" } else { "" };
         shapes.push(Shape::Hit { x: across(at) - slot / 2.0, y: TOP, w: slot, h: PLOT, row: at, hint: format!("{}: {detail}{state}", day(at)) });
     }
-    shapes.push(Shape::Rule { x1: left, y1: floor, x2: width, y2: floor, strong: true });
+    shapes.push(Shape::Rule { x1: left, y1: floor, x2: width, y2: floor, strong: low == 0.0 });
     let partial = (0..count).any(|at| spec.partial(table, at));
     let note = [
         (absent > 0).then(|| format!("Bidang pucat: {absent} dari {count} tanggal belum tersedia, jadi garisnya terputus.")),
+        broken.then(|| "Garis terputus di tanggal yang datanya belum tersedia.".to_owned()),
         partial.then(|| "Titik kosong: nilainya masih parsial.".to_owned()),
         (!plot.outliers.is_empty()).then(|| "Pencilan: jauh di atas hari lain pada periode ini.".to_owned()),
     ].into_iter().flatten().collect::<Vec<_>>().join(" ");
