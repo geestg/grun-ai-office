@@ -264,6 +264,14 @@ impl SalesSource {
         self.direct.as_ref()
     }
 
+    /// Kode penolakan bila Supabase sudah menolak sesi yang sedang dipakai.
+    pub(crate) fn refused(&self) -> Option<String> {
+        match &self.credentials {
+            Some(Credentials::Managed(profile)) => profile.refused(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn refresh_session(&self) -> Result<()> {
         let Some(Credentials::Managed(profile)) = &self.credentials else {
             bail!("Refresh memerlukan profil kelola sesi Supabase RO.");
@@ -325,7 +333,10 @@ fn supabase_request(
         .args([
             "--disable",
             "--silent",
-            "--fail",
+            // Refresh sesi membaca sendiri statusnya, supaya penolakan terbedakan dari gangguan jaringan.
+            if body.is_some() { "--no-fail" } else { "--fail" },
+            "--write-out",
+            if body.is_some() { "\n%{http_code}" } else { "" },
             "--connect-timeout",
             "3",
             "--max-time",
@@ -386,7 +397,13 @@ fn supabase_request(
         "Permintaan Supabase RO gagal (curl {}).",
         received.status.code().unwrap_or(-1)
     );
-    Ok(received.stdout)
+    if body.is_none() {
+        return Ok(received.stdout);
+    }
+    let at = received.stdout.iter().rposition(|byte| *byte == b'\n').context("Respons Supabase Auth tidak lengkap.")?;
+    let status = std::str::from_utf8(&received.stdout[at + 1..]).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0);
+    session::outcome(status, &received.stdout[..at])?;
+    Ok(received.stdout[..at].to_vec())
 }
 
 fn configure_view(endpoint: &mut Url, view: &str, columns: &str, date_column: &str) -> Result<()> {
@@ -541,6 +558,28 @@ mod tests {
         assert!(
             SalesSource::new("http://example.test", "sales_production_daily_ro", None).is_err()
         );
+    }
+
+    #[test]
+    fn a_refresh_reads_its_own_status_through_curl() {
+        use std::io::Read;
+        let ask = |status: &'static str, body: &'static str| {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = Url::parse(&format!("http://{}/auth/v1/token", server.local_addr().unwrap())).unwrap();
+            let served = std::thread::spawn(move || {
+                let (mut stream, _) = server.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]).unwrap();
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let found = supabase_request(&endpoint, None, Some("{}"), "8192");
+            served.join().unwrap();
+            found
+        };
+        assert_eq!(ask("200 OK", "{\"a\":\n1}").unwrap(), b"{\"a\":\n1}");
+        let refused = ask("400 Bad Request", r#"{"error_code":"session_expired"}"#).unwrap_err();
+        assert_eq!(refused.downcast_ref::<session::Refused>().unwrap().0, "session_expired");
+        let busy = ask("503 Service Unavailable", "sibuk").unwrap_err();
+        assert!(busy.downcast_ref::<session::Refused>().is_none() && busy.to_string().contains("503"), "{busy:#}");
     }
 
     #[test]

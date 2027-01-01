@@ -1,6 +1,6 @@
 # Permintaan akses data GRÜN AI Office
 
-Status 1 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada view yang dibuat. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
+Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa, dan pesan yang tinggal disalin. Belum ada view yang dibuat. Akses VHP langsung untuk akun Uluwatu dan Collective sudah aktif di Asus, dan pilotnya cocok dengan Supabase.
 
 ## Daftar permintaan
 
@@ -8,7 +8,7 @@ Status 1 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | --- | --- | --- | --- | --- |
 | ☐ | A1 | Persetujuan sumber untuk tujuh view agregat | Pemilik VHP, WhatsApp, Google Analytics dan Google Ads, serta Guest Happiness | Balasan tertulis per sumber |
 | ☐ | A2 | Pembuatan view yang sudah disetujui | Administrator database | Daftar view yang aktif |
-| ☐ | A3 | Login ulang sesi pembaca Supabase di Asus | Manager, langsung di terminal Asus | `python3 scripts/supabase-ro-login.py` berhasil |
+| ☑ | A3 | Login ulang sesi pembaca Supabase di Asus | Manager, langsung di terminal Asus | `python3 scripts/supabase-ro-login.py` berhasil |
 | ☐ | B | Jumlah kamar jual resmi | Pemilik operasional properti | Satu angka per properti dan tanggal berlakunya |
 | ☐ | C | Pembacaan Sales CRM | Pemilik CRM | Persetujuan tertulis, lalu ID Sheet disimpan di Asus |
 | ☐ | D | Akun dan akses baca Meta Ads | Marketing | Akun yang ditunjuk dan akses baca aktif |
@@ -24,15 +24,20 @@ Status 1 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
 | ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap |
+| ☐ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Persetujuan. Jadwalnya tetap; yang berubah hanya cara berhenti saat sesi ditolak |
+| ☐ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Persetujuan. Rilis dan penyimpanannya tetap |
+| ☐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Persetujuan mengubah `.wslconfig`, lalu Windows dimulai ulang |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
 Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md).
 
 ## Urutan tindak lanjut
 
-**A3 didahulukan.** Sejak 31 Desember 2026 siang, Supabase menolak memperpanjang sesi pembaca pilot, jadi Pick Up resmi berhenti di angka terakhirnya. Login mengembalikannya tanpa perubahan kode, dan tidak dapat dilakukan orang lain karena kata sandinya hanya diketik di terminal.
+**A3 selesai** pada 1 Januari 2027 pukul 23.50 WITA. Login memulihkan sesi, bukan memperluas izin: yang dapat dibaca tetap dua view pilot untuk 22 Desember 2026. Tabel mentah ditolak database, dan view usulan A1, A2, P1, dan R1 belum ada.
 
-Per 1 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesannya siap disalin di bawah; pengirimannya oleh manager.
+**O1 sampai O3** adalah keputusan Glen untuk Asus. Rancangannya sudah diuji di lingkungan terpisah dan dijelaskan di [README](../README.md#pemulihan-setelah-wsl-dimulai-ulang).
+
+Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesannya siap disalin di bawah; pengirimannya oleh manager.
 
 | Urutan | Yang dipastikan | No | Kepada | Yang sudah disiapkan |
 | --- | --- | --- | --- | --- |

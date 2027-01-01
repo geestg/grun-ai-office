@@ -7,6 +7,7 @@ Modelnya selalu GPT-6 Luna. Rahasia dibaca dari berkas privat dan tidak pernah d
 
     python3 scripts/preview.py            bangun HEAD lalu ganti preview
     python3 scripts/preview.py --restart  jalankan ulang rilis terakhir, misalnya setelah key diisi
+    python3 scripts/preview.py --layani   nyalakan rilis terakhir hanya bila port-nya kosong, untuk systemd
 
 Briefing terjadwal :43102 dijalankan dan dipasang oleh scripts/briefing_job.py.
 """
@@ -124,10 +125,30 @@ def stop(pid):
     sys.exit("Preview lama tidak berhenti.")
 
 
+def serve(record):
+    """Menjadi preview yang tercatat. Tidak membangun, tidak menghentikan proses lain, dan tidak menghapus rilis."""
+    if pid := listener(PORT):
+        print(f"Port {PORT} sudah dipakai (pid {pid}). Tidak ada yang dijalankan.")
+        return
+    last = json.loads(record.read_text())
+    release = Path(last["release"])
+    if not os.access(release / "grun-ai-office", os.X_OK):
+        sys.exit(f"Rilis {last['sha'][:7]} tidak ditemukan di {release}. Tidak ada yang dibangun.")
+    env = environment()
+    partial = record.with_suffix(".baru")
+    partial.write_text(json.dumps({**last, "pid": os.getpid()}))
+    partial.replace(record)
+    print(f"Preview :{PORT} · SHA {last['sha'][:7]} · pid {os.getpid()}", flush=True)
+    os.chdir(release)
+    os.execve(release / "grun-ai-office", [NAME], env)
+
+
 def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     record = STATE / "running.json"
+    if sys.argv[1:] == ["--layani"]:
+        return serve(record)
     if sys.argv[1:] == ["--restart"]:
         last = json.loads(record.read_text())
         sha, release = last["sha"], Path(last["release"])

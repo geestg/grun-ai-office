@@ -286,8 +286,31 @@ Di Asus, `scripts/briefing_job.py` menjalankan briefing terjadwal untuk penyimpa
 - **Percobaan:** paling banyak tiga per run, masing-masing 3 menit, dengan jeda 1 dan 3 menit. Pemuatan VHP yang belum ada juga dicoba lagi. Run yang gagal diulang systemd setelah 10 menit, paling banyak tiga run per jadwal.
 - **Hasil:** pembacaan berjalan pada salinan kerja. Penyimpanan resmi hanya berubah oleh percobaan yang berhasil, atau oleh percobaan terakhir yang mempertahankan angka lama dan menandai sumbernya gagal.
 - **Run terputus:** dua menit setelah WSL hidup, timer memeriksa jadwal terakhir dan melanjutkannya. Jadwal dari tanggal sebelumnya dicatat terlewat.
+- **Sesi ditolak:** bila Supabase menolak sesi pembaca, job berhenti pada percobaan itu dan mencatat jadwalnya `ditolak`. Sumber tidak ditanya lagi sampai ada login baru. Sesudah `python3 scripts/supabase-ro-login.py`, lanjutkan dengan `systemctl --user start grun-briefing-preview.service`.
+
+Backend membedakan keduanya dari jawaban Supabase Auth: 4xx selain 408 dan 429 berarti ditolak, sisanya gangguan sementara yang boleh diulang. Kode penolakannya (misalnya `session_expired`) ditulis ke log dan ke `supabase-ro.env.ditolak` di samping profil, tanpa token. Catatan itu gugur sendiri begitu sesinya berganti.
 
 Catatannya ada di jurnal (`journalctl --user -u grun-briefing-preview`) dan `python3 scripts/briefing_job.py --status`, tanpa angka bisnis. `python3 scripts/briefing_job.py --pasang` memasang salinan dari HEAD, memeriksa unit di direktori sementara, dan mencadangkan unit lama. Perintah itu menolak bila job sedang berjalan. Timer hanya dapat berjalan selama Windows menyala dan WSL hidup.
+
+#### Pemulihan setelah WSL dimulai ulang
+
+Setelah Windows atau WSL mati, `:3101` dan timer briefing kembali sendiri. Preview `:43102` dan `:43112` tidak. `python3 scripts/pemulihan.py` menampilkan keadaan keduanya dan rancangan unit systemd-nya, tanpa mengubah apa pun:
+
+- Unit menyalakan rilis di `running.json` lewat `--layani`. Tidak ada yang dibangun, diganti, atau dihapus, dan penyimpanannya tetap.
+- Bila port sudah terpakai, unit selesai tanpa berbuat apa-apa. Preview yang diganti lewat `scripts/preview.py` tidak dinyalakan lagi oleh unitnya.
+- `python3 scripts/pemulihan.py --pasang` memasangnya untuk awal WSL berikutnya. **Belum dipasang; menunggu persetujuan O2.**
+
+WSL juga mematikan distro yang tidak dipakai sekitar 15 detik setelah terminal terakhir ditutup, walaupun layanan systemd masih berjalan. Supaya jadwal tidak bergantung pada terminal yang terbuka, `%UserProfile%\.wslconfig` perlu memuat baris di bawah, dan berlaku setelah Windows dimulai ulang. **Belum diterapkan; menunggu persetujuan O3.**
+
+```ini
+[general]
+instanceIdleTimeout=-1
+
+[wsl2]
+vmIdleTimeout=-1
+```
+
+Laptop yang dimatikan tetap melewatkan jadwal. Tidak ada pengaturan di WSL yang dapat menggantinya.
 
 Jangan jalankan `systemd-analyze --user verify` pada sesi aktif: tanpa `dbus-user-session`, perintah itu mengganti soket kontrol systemd dan memutus `systemctl --user` sampai manajer pengguna dimulai ulang. Tidak ada penjadwal untuk layanan `:3101`.
 

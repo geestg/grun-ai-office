@@ -31,6 +31,9 @@ use anyhow::{Context, Result};
 use std::net::{Ipv4Addr, SocketAddr};
 use tokio::net::TcpListener;
 
+/// Kode keluar `--briefing-daily` bila sesinya ditolak. scripts/briefing_job.py berhenti mengulang pada kode ini.
+const REFUSED: i32 = 77;
+
 fn read_sources(config: &config::Config) -> sources::Sources {
     sources::Sources {
         sales: config.sales_source.clone(),
@@ -96,6 +99,10 @@ async fn main() -> Result<()> {
             let stored = briefings
                 .refresh(now, |date| briefing::Collected::read(&sources, &briefings.snapshots, date, now))?;
             println!("{}", stored.job_report(now));
+            if let Some(code) = config.sales_source.as_ref().filter(|_| stored.refresh_failed).and_then(|source| source.refused()) {
+                eprintln!("Supabase menolak sesi pembaca ({code}). Angka terakhir dipertahankan sampai login ulang.");
+                std::process::exit(REFUSED);
+            }
             // Kode keluar gagal membuat systemd mengulang; briefing terakhir tetap tersimpan.
             anyhow::ensure!(!stored.refresh_failed, "Sebagian sumber gagal dibaca. Angka terakhir dipertahankan.");
             return Ok(());

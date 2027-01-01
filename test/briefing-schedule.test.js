@@ -49,6 +49,12 @@ async function schedule(t) {
   await writeFile(resolve(release, 'grun-ai-office'), `#!/bin/sh
 echo jalan >> '${home}/panggilan'
 [ -e '${home}/macet' ] && exec sleep 30
+# Rilis yang mengenali penolakan keluar dengan kode 77; rilis lama hanya menulis kalimatnya.
+for mode in ditolak lama; do [ -e "${home}/$mode" ] || continue
+  env -i TASK_DATA_DIR="$TASK_DATA_DIR" ${settings} '${binary}' "$@"
+  [ $mode = ditolak ] && exit 77
+  echo 'Refresh Supabase Auth gagal.'; exit 1
+done
 exec env -i TASK_DATA_DIR="$TASK_DATA_DIR" ${settings} '${binary}' "$@"
 `);
   await chmod(resolve(release, 'grun-ai-office'), 0o700);
@@ -68,6 +74,9 @@ exec env -i TASK_DATA_DIR="$TASK_DATA_DIR" ${settings} '${binary}' "$@"
     official, home, start, files,
     run: (options) => start(options).done,
     calls: async () => (await readFile(resolve(home, 'panggilan'), 'utf8').catch(() => '')).split('\n').filter(Boolean).length,
+    // Sesi di profil: login mengganti isinya, dan hanya itu yang membuka jadwal yang ditolak.
+    login: async (token) => { const profile = resolve(home, '.config/grun-ai-office/supabase-ro.env'); await mkdir(resolve(profile, '..'), { recursive: true }); await writeFile(profile, `sesi=${token}`); },
+    mode: (name, on) => (on ? writeFile(resolve(home, name), '') : rm(resolve(home, name), { force: true })),
     stuck: (on) => (on ? writeFile(resolve(home, 'macet'), '') : rm(resolve(home, 'macet'), { force: true })),
     slots: async () => Object.values(JSON.parse(await readFile(resolve(state, 'jadwal/catatan.json'), 'utf8')).jadwal),
     briefing: async () => (await official.get('/api/office/briefing')).json(),
@@ -76,6 +85,12 @@ exec env -i TASK_DATA_DIR="$TASK_DATA_DIR" ${settings} '${binary}' "$@"
 }
 const until = async (check) => { for (let at = 0; at < 200; at += 1) { if (await check()) return; await delay(25); } assert.fail('tidak tercapai dalam 5 detik'); };
 const correct = (row) => ({ ...row, room_nights: row.room_nights + 1, pick_up: { ...row.pick_up, channels: row.pick_up.channels.map((channel, at) => (at ? channel : { ...channel, room_nights: channel.room_nights + 1 })) } });
+
+// Jadwal uji 00:00 sampai 00:02 harus sudah jatuh tempo dan 23:59 belum, jadi uji di sekitar tengah malam WITA menunggu.
+test.before(async () => {
+  const minute = () => Math.floor((Date.now() / 60e3 + 8 * 60) % 1440);
+  while (minute() >= 1438 || minute() < 3) await delay(5000);
+});
 
 test('Satu jadwal menerbitkan satu versi, dan pemicu berikutnya tidak mengulangnya', async (t) => {
   const job = await schedule(t);
@@ -124,6 +139,47 @@ test('Sumber putus: percobaan dibatasi, angka terakhir tetap, dan pemulihan terc
   for (let at = 0; at < 3; at += 1) assert.equal((await job.run(last)).code, 1);
   const halted = await job.run(last);
   assert.deepEqual([halted.code, /sudah gagal 3 kali/.test(halted.out)], [0, true]);
+});
+
+test('Sesi yang ditolak tidak dicoba berulang, dan login melanjutkan jadwal yang sama tanpa versi ganda', async (t) => {
+  const job = await schedule(t);
+  await job.login('satu');
+  await job.run();
+  const before = await job.briefing();
+  const next = { SCHEDULE: ['00:00', '00:01'] };
+  job.official.state.down = true;
+  await job.mode('ditolak', true);
+  const refused = await job.run(next);
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.out, /percobaan 1 dari 3: sesi Supabase ditolak, menunggu login ulang; angka terakhir dipertahankan/);
+  assert.equal(await job.calls(), 2, 'satu percobaan, bukan tiga');
+  const kept = await job.briefing();
+  assert.deepEqual([kept.id, kept.text, kept.refresh_failed], [before.id, before.text, true]);
+  // Pemicu ulang systemd tidak menyentuh sumber selama sesinya sama.
+  for (let again = 0; again < 2; again += 1) {
+    const waiting = await job.run(next);
+    assert.deepEqual([waiting.code, /masih ditolak/.test(waiting.out), await job.calls()], [0, true, 2], waiting.out);
+  }
+  // Login: jadwal yang sama dilanjutkan, versinya tetap satu, dan peringatannya hilang.
+  job.official.state.down = false;
+  await job.mode('ditolak', false);
+  await job.login('dua');
+  const healed = await job.run(next);
+  assert.equal(healed.code, 0, healed.out);
+  assert.match(healed.out, /sudah diperbarui[\s\S]*selesai/);
+  const after = await job.briefing();
+  assert.deepEqual([after.id, after.refresh_failed, await job.files()], [before.id, false, [`${wita()}.1.json`]]);
+  const notices = await job.notices();
+  assert.equal(new Set(notices).size, notices.length);
+  assert.deepEqual([notices.filter((id) => id.startsWith('briefing:')).length, notices.filter((id) => id.startsWith('sumber-gagal')).length], [1, 0]);
+
+  // Rilis lama tidak membedakan penyebabnya: satu kegagalan diulang sekali, yang kedua dibaca sebagai penolakan.
+  job.official.state.down = true;
+  await job.mode('lama', true);
+  const calls = await job.calls();
+  const old = await job.run({ SCHEDULE: ['00:00', '00:01', '00:02'] });
+  assert.deepEqual([old.code, await job.calls() - calls], [1, 2], old.out);
+  assert.match(old.out, /percobaan 2 dari 3: sesi Supabase ditolak/);
 });
 
 test('Jaringan yang datang terlambat ditunggu, dan pemuatan VHP yang belum ada dicoba lagi', async (t) => {

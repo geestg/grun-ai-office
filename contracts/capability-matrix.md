@@ -1,6 +1,6 @@
 # Capability matrix GRÜN AI Office
 
-Keadaan 1 Januari 2027. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
+Keadaan 2 Januari 2027. Tabel ini menjawab apa yang benar-benar dapat dipakai manager, bukan apa yang sudah punya tampilan.
 
 ## Cara membaca
 
@@ -23,7 +23,7 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | E. Paid Media dan funnel | Belum ada | Akun iklan, Google Analytics, WhatsApp |
 | F. Operations dan B2B | Kamar out of order | Guest Happiness, Sales CRM |
 
-Belum ada modul yang selesai seluruhnya. Sejak 31 Desember 2026 siang sesi pembaca Supabase ditolak, jadi angka resmi Sales tidak bertambah sampai manager login ulang (A3).
+Belum ada modul yang selesai seluruhnya. Sesi pembaca Supabase pulih sejak 1 Januari 2027 pukul 23.50 WITA (A3). Cakupannya tetap satu tanggal, 22 Desember 2026: role itu hanya dapat membaca dua view pilot.
 
 ## A. Sales Production
 
@@ -112,7 +112,7 @@ Setiap tahap punya sumbernya sendiri dan belum punya kunci penghubung. Karena it
 
 Urutannya mengikuti jawaban yang paling banyak membuka angka.
 
-1. **A3:** login ulang sesi pembaca Supabase. Membuka lagi Pick Up resmi dan briefing terjadwal.
+1. **O1, O2, dan O3:** pasang penjadwal yang mengenali sesi ditolak, unit pemulihan preview, dan pengaturan WSL. Sampai itu disetujui, jadwal bergantung pada laptop dan terminal yang menyala.
 2. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
 3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Setelah keduanya dijawab, tarikan terjadwal dapat dinyalakan dan Live Now diperbarui sendiri.
 4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.

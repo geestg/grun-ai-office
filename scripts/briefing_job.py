@@ -3,7 +3,8 @@
 
 Setiap jadwal (08:05, 13:05, 19:05 WITA) selesai paling banyak satu kali. Job menunggu jaringan, membaca
 sumber memakai rilis :43102 pada salinan kerja, lalu memindahkan hasilnya ke penyimpanan resmi. Percobaan
-yang gagal tidak mengubah penyimpanan itu. Run yang terputus dilanjutkan saat WSL hidup lagi.
+yang gagal tidak mengubah penyimpanan itu. Run yang terputus dilanjutkan saat WSL hidup lagi. Sesi Supabase
+yang ditolak tidak dicoba berulang: jadwalnya menunggu login baru.
 
     python3 scripts/briefing_job.py --jalankan  dipanggil oleh systemd
     python3 scripts/briefing_job.py --status    catatan jadwal terakhir
@@ -11,6 +12,7 @@ yang gagal tidak mengubah penyimpanan itu. Run yang terputus dilanjutkan saat WS
 """
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -48,8 +50,17 @@ KEEP_DAYS = 14  # masa simpan versi di rilis :43102
 VERSION = re.compile(r"(\d{4}-\d{2}-\d{2})\.([1-9]\d*)\.json")
 
 
+REFUSED = 77  # kode keluar rilis bila Supabase menolak sesinya
+# Rilis lama hanya menulis kalimat ini, tanpa membedakan penolakan dari gangguan jaringan.
+UNREFRESHED = "Refresh Supabase Auth gagal."
+
+
 class Stopped(BaseException):
     """systemd atau WSL menghentikan job."""
+
+
+class Refused(Exception):
+    """Sesi sumber ditolak. Mengulang tidak menolong; yang memulihkannya login baru."""
 
 
 def now():
@@ -127,6 +138,12 @@ def flock(path, limit):
             time.sleep(0.2)
 
 
+def session(env):
+    """Penanda sesi Supabase di profil, tanpa isinya. Berganti hanya bila login atau refresh berhasil."""
+    profile = Path(env["GRUN_SUPABASE_RO_PROFILE"]) if env.get("GRUN_SUPABASE_RO_PROFILE") else None
+    return hashlib.sha256(profile.read_bytes()).hexdigest()[:16] if profile and profile.exists() else None
+
+
 def hosts(env):
     """Alamat setiap sumber yang dibaca lewat jaringan. Hanya namanya yang masuk log."""
     found = {}
@@ -201,7 +218,7 @@ def publish(work):
 
 
 def read_sources(release, env, work):
-    """Satu pembacaan pada salinan kerja. Mengembalikan kode keluar, atau None bila waktunya habis."""
+    """Satu pembacaan pada salinan kerja. Mengembalikan (kode keluar, sesi gagal diperbarui); kodenya None bila waktunya habis."""
     child = subprocess.Popen([JOB, "--briefing-daily"], executable=release / "grun-ai-office", cwd=release,
                              env={**env, "TASK_DATA_DIR": str(work)}, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
@@ -209,17 +226,19 @@ def read_sources(release, env, work):
         out, _ = child.communicate(timeout=ATTEMPT_LIMIT)
         for line in out.splitlines():
             log(f"  {line}")
-        return child.returncode
+        return child.returncode, UNREFRESHED in out
     except subprocess.TimeoutExpired:
-        return None
+        return None, False
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
             child.wait()
 
 
-def attempt(release, env, slot, last):
-    """Mengembalikan (berhasil, keterangan, versi). Penyimpanan resmi hanya berubah bila hasilnya dipakai."""
+def attempt(release, env, slot, last, unrefreshed=False):
+    """Mengembalikan (berhasil, keterangan, versi). Penyimpanan resmi hanya berubah bila hasilnya dipakai.
+
+    `unrefreshed`: percobaan sebelumnya juga gagal memperbarui sesi. Dua kali berturut-turut dibaca sebagai ditolak."""
     lock = flock(TASKS / "briefings/.lock", LOCK_LIMIT)
     if not lock:
         return False, "penyimpanan briefing sedang dipakai proses lain", None
@@ -232,7 +251,8 @@ def attempt(release, env, slot, last):
                 shutil.copy2(TASKS / name, work / name)
             work.mkdir(parents=True, exist_ok=True)
             before = versions(work)
-            code = read_sources(release, env, work)
+            code, stale = read_sources(release, env, work)
+            refused = code == REFUSED or (stale and unrefreshed)
             if code is None:
                 return False, f"pembacaan sumber melewati {ATTEMPT_LIMIT} detik", None
             today = [version for version in versions(work) if version[0] == str(now().date())]
@@ -248,10 +268,14 @@ def attempt(release, env, slot, last):
                     publish(work)
                     return True, outcome + ("" if fresh else ", pemuatan VHP untuk jadwal ini belum ada"), name
                 return False, "pemuatan VHP untuk jadwal ini belum ada", None
-            if last and stored.get("refresh_failed"):
+            if (last or refused) and stored.get("refresh_failed"):
                 # Angka terakhir dipertahankan oleh rilisnya, dan papan menampilkan bahwa sumbernya gagal.
                 publish(work)
+                if refused:
+                    raise Refused(f"sesi Supabase ditolak, menunggu login ulang; angka terakhir dipertahankan ({outcome})", name)
                 return False, f"sebagian sumber gagal dibaca, angka terakhir dipertahankan ({outcome})", name
+            if stale:
+                return False, UNREFRESHED.rstrip("."), None
             return False, "sebagian sumber gagal dibaca" if stored.get("refresh_failed") else f"rilis berhenti dengan kode {code}", None
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -266,10 +290,17 @@ def work_on(book, entry, slot):
     if down and len(down) == len(sources):
         raise RuntimeError(f"jaringan tidak siap dalam {READY_LIMIT} detik, sumber tidak dibaca")
     total = len(PAUSES) + 1
+    detail = ""
     for number in range(1, total + 1):
         if now().date() != slot.date():
             raise RuntimeError("tanggal WITA berganti sebelum jadwal ini selesai")
-        done, detail, version = attempt(release, env, slot, number == total)
+        try:
+            done, detail, version = attempt(release, env, slot, number == total, detail == UNREFRESHED.rstrip("."))
+        except Refused as refusal:
+            detail, entry["versi"] = refusal.args
+            entry["sesi"] = session(env)
+            log(f"{label}, percobaan {number} dari {total}: {detail}.")
+            raise Refused(detail) from None
         log(f"{label}, percobaan {number} dari {total}: {detail}.")
         if version:
             entry["versi"] = version
@@ -309,6 +340,12 @@ def run():
                 book.mark(entry, "terlewat", "tanggalnya sudah berganti")
                 log(f"{label} tanggal {slot:%d-%m-%Y} terlewat. Briefing berikutnya mengikuti jadwal hari ini.")
             return 0
+        if entry["status"] == "ditolak":
+            if entry.get("sesi") == session(preview.environment()):
+                log(f"{label}: sesi Supabase masih ditolak. Tidak ada yang dicoba sampai login ulang.")
+                return 0
+            entry["gagal"] = 0
+            log(f"{label}: sesi Supabase sudah diperbarui.")
         if entry["gagal"] >= MAX_FAILED_RUNS:
             log(f"{label} sudah gagal {entry['gagal']} kali. Menunggu jadwal berikutnya.")
             return 0
@@ -322,6 +359,11 @@ def run():
             book.mark(entry, "terputus", "dihentikan systemd")
             log(f"{label} dihentikan sebelum selesai. Dilanjutkan saat WSL atau manajer pengguna hidup lagi.")
             return 143
+        except Refused as refusal:
+            entry["gagal"] += 1
+            book.mark(entry, "ditolak", str(refusal))
+            log(f"{label} berhenti: {refusal}. Sesudah login, jalankan: systemctl --user start {JOB}.service")
+            return 1
         except Exception as error:  # apa pun sebabnya, jadwalnya harus tercatat gagal
             entry["gagal"] += 1
             book.mark(entry, "gagal", str(error))
