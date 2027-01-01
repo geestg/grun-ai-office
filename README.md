@@ -239,6 +239,16 @@ Unduhan PDF dan HTML dibuat dari dokumen yang sama dengan yang tampil, termasuk 
 
 **Tanya Koordinator** membuka percakapan di samping laporan untuk pertanyaan, analisis tambahan, revisi, dan laporan khusus. Agen lain tidak punya kolom percakapan. Konteksnya mengikuti laporan atau analisis yang sedang terbuka, beserta filternya, dan terlihat di atas kolom pesan. Konteks dapat dilepas. Kolom pesan tidak pernah diisi atau diganti, dan drafnya bertahan saat halaman dimuat ulang. Pertanyaan tentang isi laporan itu dijawab Rust dari dokumennya, tanpa Luna. **Percakapan baru** menyimpan percakapan sebelumnya di **Riwayat**, yang berada di browser, paling banyak 30 percakapan, dan tidak ikut ke perangkat lain. Percakapan per agen dari versi sebelumnya dipindahkan ke riwayat ini.
 
+Rekomendasi di laporan yang terbuka dapat diputuskan di percakapan yang sama:
+
+- `Setujui rekomendasi 1, target 20 room nights` atau `Tolak rekomendasi 2 karena stok habis`. Jawabannya memuat kode, misalnya `R-2027-01-01`, dan statusnya tampil di bawah rekomendasi itu.
+- `R-2027-01-01 berhasil` atau `R-2027-01-01 gagal` mencatat hasilnya.
+- `Keputusan rekomendasi` menampilkan daftarnya dan keyakinan per fungsi.
+
+Keputusan hanya dicatat di `keputusan/` dalam folder tugas. Tarif, booking, email, dan CRM tidak diubah.
+
+Dua topik dalam satu pesan, misalnya Pick Up dan LinkedIn, dikerjakan dua agen pada saat yang sama.
+
 Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim. Selama agen mengerjakan tugas, pekerjaannya tampil di bubble dan di menu Tim. Hanya klik pada Koordinator yang membuka halaman kerja.
 
 Laporan khusus diminta lewat formulir **Laporan khusus** atau pesan, misalnya `Buat laporan Channels Uluwatu bulan lalu dalam PDF`. Bagian yang kurang ditanyakan lebih dulu. Alurnya:
