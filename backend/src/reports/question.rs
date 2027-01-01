@@ -18,14 +18,14 @@ const TASKS: [&str; 18] = [
 const WHY: [&str; 3] = ["kenapa", "mengapa", "penyebab"];
 const WHOLE: [&str; 7] = ["ringkas", "ringkasan", "ringkaskan", "rangkum", "temuan", "rekomendasi", "isi"];
 /// Kata yang ada di hampir semua laporan, jadi tidak menunjuk satu bagian.
-const COMMON: [&str; 39] = [
+const COMMON: [&str; 40] = [
     "yang", "dan", "atau", "ini", "itu", "dari", "untuk", "pada", "dengan", "ada", "laporan", "data", "angka", "hari", "per", "total", "paling",
-    "tertinggi", "terendah", "terbesar", "terkecil", "terbanyak", "tersedikit", "terbaik", "terburuk", "puncak", "naik", "turun", "lebih", "sudah", "belum", "berapa", "grün", "periode", "tanggal", "jumlah",
+    "tertinggi", "terendah", "terbesar", "terkecil", "terbanyak", "tersedikit", "terbaik", "terburuk", "tertinggal", "puncak", "naik", "turun", "lebih", "sudah", "belum", "berapa", "grün", "periode", "tanggal", "jumlah",
     "kita", "kami", "resorts",
 ];
 const LISTED: usize = 12;
 const HIGHEST: [&str; 5] = ["tertinggi", "terbesar", "terbanyak", "terbaik", "puncak"];
-const LOWEST: [&str; 4] = ["terendah", "terkecil", "tersedikit", "terburuk"];
+const LOWEST: [&str; 5] = ["terendah", "terkecil", "tersedikit", "terburuk", "tertinggal"];
 
 /// Tanggal ISO di tabel ditulis seperti di kalimat.
 fn cell(value: &serde_json::Value, unit: Unit) -> String {
@@ -110,7 +110,9 @@ impl Document {
         };
         let weigh = |section: &Section| {
             let columns = section.table.columns.iter().skip(1).map(|column| score(&column.label)).max().unwrap_or(0);
-            2 * score(&section.title) + columns + 2 * usize::from(!rows(section).is_empty())
+            // Kolom pertama menyebut apa yang dirinci, misalnya "Asal tamu", jadi lebih tepat daripada kata yang kebetulan ada di satu baris.
+            let listed = section.table.columns.first().filter(|column| !column.label.starts_with("Tanggal")).map_or(0, |column| score(&column.label));
+            2 * (2 * score(&section.title) + columns + 2 * usize::from(!rows(section).is_empty())) + 3 * listed
         };
         let sections: Vec<_> = self.sections.iter().map(|section| (weigh(section), section)).collect();
         let heaviest = best(sections.iter().map(|(weight, _)| *weight).collect());
@@ -139,7 +141,9 @@ impl Document {
             let table = &section.table;
             let named = match edge.and_then(|highest| {
                 let columns = table.columns.iter().enumerate().skip(1).filter(|(_, column)| column.unit != Unit::Text);
-                let (at, _) = columns.max_by_key(|(at, column)| (score(&column.label), std::cmp::Reverse(*at)))?;
+                // Tanpa ukuran yang disebut, yang dipakai ukuran utama grafiknya.
+                let main = section.chart.as_ref().and_then(|chart| chart.main());
+                let (at, _) = columns.max_by_key(|(at, column)| (score(&column.label), Some(*at) == main, std::cmp::Reverse(*at)))?;
                 let values = table.rows.iter().enumerate().filter_map(|(row, cells)| Some((row, cells[at].as_f64()?)));
                 values.max_by(|a, b| { let order = a.1.total_cmp(&b.1); if highest { order } else { order.reverse() }.then(b.0.cmp(&a.0)) })
             }) {
@@ -225,6 +229,9 @@ mod tests {
         assert!(highest.contains("| Event | 240 |") && !highest.contains("| OTA"), "{highest}");
         let lowest = report().answer("Kanal mana dengan revenue terendah?", now()).unwrap();
         assert!(lowest.contains("| OTA | 24 |") && !lowest.contains("| Event"), "{lowest}");
+        // Yang disebut hanya apa yang dirinci. Ukurannya mengikuti grafik, dan jawabannya satu baris.
+        let channel = report().answer("Kanal mana yang terbesar?", now()).unwrap();
+        assert!(channel.contains("| Event | 240 |") && !channel.contains("| OTA"), "{channel}");
         assert!(report().answer("Kenapa room nights naik?", now()).unwrap().contains("tidak mencatat penyebabnya"));
         assert!(report().answer("Ringkas laporan ini", now()).unwrap().contains("Event membawa 240"));
         assert!(report().answer("Mana hour by hour?", now()).unwrap().contains("Waktu booking belum ada"));

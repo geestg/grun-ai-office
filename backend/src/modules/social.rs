@@ -267,7 +267,7 @@ impl Feed {
         }).collect();
         let measures: Vec<_> = [3, 6].into_iter().filter(|at| rows.iter().any(|row| row[*at].is_number())).collect();
         let summary = Section::new("Ringkasan per kanal", Table::new(&[
-            ("Kanal", Unit::Text), ("Tayangan", Unit::Count), ("Periode sebelumnya", Unit::Count), ("Perubahan tayangan", Unit::Change), ("Reach per hari", Unit::Decimal),
+            ("Kanal dan brand", Unit::Text), ("Tayangan", Unit::Count), ("Periode sebelumnya", Unit::Count), ("Perubahan tayangan", Unit::Change), ("Reach per hari", Unit::Decimal),
             ("Interaksi", Unit::Count), ("Perubahan interaksi", Unit::Change), ("Engagement rate", Unit::Percent), ("Engagement rate sebelumnya", Unit::Percent), ("Followers", Unit::Count),
         ], rows)).note("Interaksi berarti klik, reaksi, komentar, dan pembagian ulang. Engagement rate membagi seluruh interaksi periode ini dengan seluruh tayangannya. Angka antarplatform tidak dijumlahkan karena definisinya berbeda.");
         let summary = if measures.is_empty() { summary } else {

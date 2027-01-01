@@ -508,3 +508,17 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 **Briefing 2 Januari:** versi `2027-01-02.1` terbit pukul 00.11 WITA karena pemeriksaan sinkronisasi membuka `:43102`, bukan karena penjadwal. Rilis di sana membuat briefing pertama hari itu saat alamatnya dibuka. `:43112` mengikutinya dalam beberapa detik. Bukti penjadwal berikutnya adalah catatan job pukul 08.05 WITA.
 
 **Uji E2E:** dua langkah pernah gagal sekali saat beberapa kelompok berjalan bersamaan, lalu lulus saat diulang sendiri. Pemeriksaan ticker kini menunggu digitnya berhenti sebelum membaca nilai akhirnya.
+
+### Lanjutan: periode parsial dan Tanya Koordinator
+
+- **Periode parsial:** angka utama yang kosong tidak lagi ditampilkan. Lonjakan yang jauh di atas hari lain ditandai untuk dipastikan dengan tim Sales, sama seperti di laporan lengkap.
+- **Tanya Koordinator:** pertanyaan seperti “Kanal mana yang terbesar?” kini dijawab satu baris dari laporan yang terbuka. Sebelumnya pertanyaan itu diteruskan ke Luna. Bila angkanya sedang ditahan, jawabannya menyebut tanggal yang belum ada.
+- **Yang masih diteruskan ke Luna:** pertanyaan yang tidak menyebut apa pun di laporan, dan pertanyaan dengan periode lain dari yang sedang dibuka.
+
+| Modul roadmap | Keadaan | Menunggu |
+| --- | --- | --- |
+| D. Guest Analytics | Pengolahan dan penjaga data pribadi selesai dengan data contoh | R1 |
+| E. Paid Media | Pengolahan Google Ads selesai dengan data contoh | A1, A2, D, atau S2 |
+| F. Operations dan B2B | Kamar out of order nyata. Guest Happiness dan Sales CRM dengan data contoh | Issue #10 dan C |
+| G. Coordinator, A2A, dan Luna | Menjawab dari laporan yang terbuka tanpa mengirim isinya ke model | F, lalu key Luna |
+| H. Kesiapan produksi | Pemulihan dan penanganan sesi ditolak sudah diuji, belum dipasang | O1, O2, dan O3 |

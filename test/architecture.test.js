@@ -217,9 +217,17 @@ test('Satu tanggal yang belum dimuat meninggalkan celah di Day by Day, bukan lap
   const days = document.sections.find(({ title }) => title === 'Day by Day');
   const values = days.chart.measures[0].series[0].values;
   assert.deepEqual([values.length, values.filter((value) => value === null).length], [7, 1]);
-  assert.ok(document.kpis.slice(0, 4).every(({ value }) => !/\d/.test(value ?? '')), JSON.stringify(document.kpis));
+  assert.deepEqual(document.kpis, [], 'total sebagian tidak tampil sebagai angka utama');
   assert.ok(!document.sections.some(({ title }) => ['Channels', 'Pembanding', 'Pick Up Report'].includes(title)), 'yang membutuhkan periode utuh ditahan');
   assert.match(document.findings[0], /^6 dari 7 tanggal sudah terbaca/);
+  // Pertanyaan tentang yang ditahan dijawab dari laporan ini, bukan dari laporan lain atau Luna.
+  const context = { module: 'sales-pick-up', query: 'laporan=pick-up&properti=uluwatu&periode=7-hari' };
+  for (const [text, told] of [['Kenapa revenue kosong?', /Belum tersedia: Total booking, room nights, revenue.*6 dari 7/s], ['Kanal mana yang terbesar?', /Belum tersedia: Kanal dan pembanding/]]) {
+    const answer = await app.ask(text, { context });
+    assert.match(answer.text, told, text);
+    assert.doesNotMatch(answer.text, /Rp\d/, text);
+  }
+  assert.equal(app.state.luna, 0);
   const channels = await read('channels');
   assert.ok(!channels.document && /belum lengkap/.test(channels.reason), 'kanal tidak dapat dijawab dari periode yang berlubang');
 });
@@ -242,6 +250,20 @@ test('Tanya Koordinator menjawab dari tampilan yang sedang dibuka, sesuai filter
   // Sales: laporan dan properti yang sedang tampil.
   const sales = await asked('sales-pick-up', 'laporan=pick-up&properti=canggu&periode=terakhir', 'Berapa room nights?');
   assert.ok(sales.answer.text.includes('GRÜN Canggu') && sales.answer.text.includes(sales.document.kpis.find(({ label }) => label === 'Room nights').value), sales.answer.text);
+  const biggest = await asked('sales-pick-up', 'laporan=pick-up&properti=canggu&periode=terakhir', 'Kanal mana yang terbesar?');
+  const top = biggest.document.sections.find(({ title }) => title === 'Channels').chart;
+  assert.ok(biggest.answer.text.includes(`| ${top.labels[0]} |`) && !biggest.answer.text.includes(`| ${top.labels[1]} |`), biggest.answer.text);
+  // Yang ditanya adalah apa yang dirinci tabelnya: satu baris, dari bagian yang benar.
+  for (const [module, query, text, told] of [
+    ['repeat-guest', '', 'Asal tamu mana yang tertinggi?', /\*\*Segmentasi\*\*/],
+    ['pricing-yielding', 'properti=semua&rentang=30', 'Properti mana yang paling tertinggal?', /\*\*Gap per properti\*\*/],
+    ['pricing-yielding', 'properti=uluwatu&rentang=90', 'Pekan mana yang paling tertinggal?', /\*\*Gap per pekan\*\*/],
+    ['social-media', 'platform=linkedin&metrik=tayangan&periode=7', 'Brand mana yang tertinggi?', /\*\*Ringkasan per kanal\*\*/],
+  ]) {
+    const { answer } = await asked(module, query, text);
+    assert.match(answer.text, told, text);
+    assert.equal(answer.text.split('\n').filter((line) => line.startsWith('| ')).length, 3, `${text} dijawab satu baris: ${answer.text}`);
+  }
   // Fungsi tanpa data menjawab alasannya, bukan dugaan.
   const { answer: paid } = await asked('paid-media', 'platform=meta-ads', 'Kenapa datanya kosong?');
   assert.match(paid.text, /belum tersedia/);
