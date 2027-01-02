@@ -24,3 +24,15 @@ export const PRICES = {
   Canggu: { Agoda: -12, 'Booking.com': -3, Traveloka: 2 },
   Ubud: { Agoda: 3, 'Booking.com': 5, Traveloka: 8 },
 };
+
+// Kalender harga: `nights` malam mulai `start`. Malam ke-5 tanpa cuplikan, dan Ubud tidak tampil di malam ke-7.
+export async function writeNights(folder, start, nights = 90) {
+  const on = (at) => new Date(Date.parse(start) + at * 86400e3).toISOString().slice(0, 10);
+  const gap = (at, shift) => Math.round(12 * Math.sin((at + shift) / 6)) + 1;
+  await Promise.all(Array.from({ length: nights }, (_, at) => at).filter((at) => at !== 5).map((at) => writePrices(folder, { night: on(at), gaps: {
+    Uluwatu: { Agoda: gap(at, 0), 'Booking.com': gap(at, 0) + 3, ...Object.fromEntries(Array.from({ length: 15 }, (_, k) => [`Penjual ${k + 1}`, gap(at, 0) + 4 + k])) },
+    Canggu: { Agoda: gap(at, 9), 'Booking.com': 1, Traveloka: 6 },
+    ...(at !== 7 && { Ubud: { Agoda: gap(at, 20), 'Booking.com': 5, Traveloka: 8 } }),
+  } })));
+  return { on, gap };
+}

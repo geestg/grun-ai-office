@@ -21,6 +21,8 @@ pub(crate) enum Form {
     Line,
     /// Dua dimensi kategori, satu ukuran.
     Heatmap,
+    /// Selisih terhadap satu titik acuan untuk banyak tanggal: satu baris per seri, satu kotak per tanggal.
+    Calendar,
     /// Capaian terhadap target resmi: kolom pertama nilai, kolom kedua target.
     Bullet,
 }
@@ -62,6 +64,12 @@ pub(crate) struct ChartSpec {
     /// Puncak sumbu yang sama untuk beberapa grafik garis yang dibaca berdampingan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) top: Option<f64>,
+    /// Kolom lain di tabel yang sama, ditulis di samping setiap batang. Kalender memakai satu kolom per serinya.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) details: Vec<usize>,
+    /// Kalender posisi di hasil pencarian OTA, dibaca menurut zonanya. Selain itu kalender berisi selisih harga.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) zones: bool,
 }
 
 /// Bentuk di berkas. Laporan lama hanya menyimpan judul, satu kolom, dan penanda waktu.
@@ -94,6 +102,10 @@ struct Stored {
     ordered: bool,
     #[serde(default)]
     top: Option<f64>,
+    #[serde(default)]
+    details: Vec<usize>,
+    #[serde(default)]
+    zones: bool,
 }
 
 impl From<Stored> for ChartSpec {
@@ -111,6 +123,8 @@ impl From<Stored> for ChartSpec {
             skip: old.skip,
             ordered: old.ordered,
             top: old.top,
+            details: old.details,
+            zones: old.zones,
         }
     }
 }
@@ -127,7 +141,7 @@ pub(super) fn hour(text: &str) -> Option<u32> {
 
 impl ChartSpec {
     fn new(form: Form, title: &str, purpose: &str, measures: Vec<Vec<usize>>) -> Self {
-        Self { form, title: title.into(), purpose: purpose.into(), label: 0, across: None, measures, baseline: None, neutral: 0.0, state: None, skip: None, ordered: false, top: None }
+        Self { form, title: title.into(), purpose: purpose.into(), label: 0, across: None, measures, baseline: None, neutral: 0.0, state: None, skip: None, ordered: false, top: None, details: Vec::new(), zones: false }
     }
 
     /// Kolom pertama digambar lebih dulu; kolom lain menjadi pilihan ukuran.
@@ -155,6 +169,11 @@ impl ChartSpec {
 
     pub(crate) fn heatmap(title: &str, purpose: &str, rows: usize, across: usize, value: usize) -> Self {
         Self { label: rows, across: Some(across), ..Self::new(Form::Heatmap, title, purpose, vec![vec![value]]) }
+    }
+
+    /// Satu kotak per tanggal untuk setiap seri, dibaca terhadap `baseline` di nol.
+    pub(crate) fn calendar(title: &str, purpose: &str, series: &[usize], baseline: &str) -> Self {
+        Self::new(Form::Calendar, title, purpose, vec![series.to_vec()]).against(baseline, 0.0)
     }
 
     pub(crate) fn bullet(title: &str, purpose: &str, value: usize, target: usize) -> Self {
@@ -186,6 +205,22 @@ impl ChartSpec {
         self
     }
 
+    pub(super) fn dated(&self) -> bool {
+        self.form == Form::Calendar
+    }
+
+    /// Satu kotak per tanggal check-in untuk setiap OTA. `absent` adalah kolom yang menyebut OTA tanpa posisi beserta sebabnya.
+    pub(crate) fn zones(title: &str, purpose: &str, series: &[usize], absent: usize) -> Self {
+        let mut spec = Self::new(Form::Calendar, title, purpose, vec![series.to_vec()]).details(&[absent]);
+        spec.zones = true;
+        spec
+    }
+
+    pub(crate) fn details(mut self, columns: &[usize]) -> Self {
+        self.details = columns.to_vec();
+        self
+    }
+
     /// Small multiples: setiap grafik garis di kelompoknya memakai puncak sumbu yang sama.
     pub(crate) fn top(mut self, value: f64) -> Self {
         self.top = Some(value);
@@ -206,8 +241,10 @@ impl ChartSpec {
         ensure!(text(self.label) && self.across.is_none_or(text) && self.state.is_none_or(text), "Dimensi grafik {title} bukan kolom teks.");
         ensure!(self.across.is_some() == (self.form == Form::Heatmap), "Hanya heatmap yang memakai dua dimensi.");
         ensure!(!self.measures.is_empty(), "Grafik {title} belum punya ukuran.");
-        ensure!(self.form != Form::Diverging || self.baseline.is_some(), "Grafik selisih {title} belum menyebut titik acuannya.");
+        ensure!(!matches!(self.form, Form::Diverging | Form::Calendar) || self.zones || self.baseline.is_some(), "Grafik selisih {title} belum menyebut titik acuannya.");
         ensure!(self.baseline.as_ref().is_none_or(|baseline| baseline.value.is_finite() && !baseline.label.is_empty()), "Titik acuan {title} tidak sah.");
+        ensure!(self.details.iter().all(|at| *at < table.columns.len()), "Rincian grafik {title} tidak menunjuk kolom tabelnya.");
+        ensure!(self.form != Form::Calendar || self.details.is_empty() || self.details.len() == if self.zones { 1 } else { self.measures[0].len() }, "Kalender {title} memerlukan satu rincian per seri.");
         for series in &self.measures {
             let units: Vec<_> = series.iter().filter_map(|at| table.columns.get(*at)).map(|column| column.unit).collect();
             ensure!(units.len() == series.len() && units.iter().all(|unit| *unit != Unit::Text), "Grafik {title} tidak menunjuk kolom angka.");
@@ -216,6 +253,7 @@ impl ChartSpec {
             ensure!(match self.form {
                 Form::Grouped => (2..=3).contains(&series.len()),
                 Form::Bullet => series.len() == 2,
+                Form::Calendar => (1..=4).contains(&series.len()),
                 Form::Line => (1..=3).contains(&series.len()),
                 _ => series.len() == 1,
             }, "Jumlah seri grafik {title} tidak sesuai bentuknya.");
@@ -223,12 +261,12 @@ impl ChartSpec {
             let values = || drawn.iter().flat_map(|row| series.iter().filter_map(|at| table.rows[*row][*at].as_f64()));
             ensure!(values().next().is_some(), "Grafik {title} tidak punya angka.");
             // Garis selisih boleh turun di bawah nol, asal nolnya bernama.
-            let signed = self.form == Form::Diverging || (self.form == Form::Line && self.baseline.as_ref().is_some_and(|baseline| baseline.value == 0.0));
+            let signed = matches!(self.form, Form::Diverging | Form::Calendar) || (self.form == Form::Line && self.baseline.as_ref().is_some_and(|baseline| baseline.value == 0.0));
             ensure!(signed || values().all(|value| value >= 0.0), "Grafik {title} memuat nilai negatif pada sumbu yang mulai dari nol.");
             ensure!(self.top.is_none_or(|top| self.form == Form::Line && values().all(|value| value <= top)), "Puncak sumbu {title} tidak memuat semua nilainya.");
             ensure!(self.form != Form::Bullet || drawn.iter().any(|row| table.rows[*row][series[1]].is_number()), "Grafik {title} belum punya target.");
         }
-        if self.form == Form::Line {
+        if matches!(self.form, Form::Line | Form::Calendar) {
             // Tanggal atau bulan yang hilang harus menjadi baris kosong, supaya garisnya terputus di sana.
             let steady = |read: fn(&str) -> Option<NaiveDate>, next: fn(NaiveDate) -> NaiveDate| {
                 let dates: Option<Vec<_>> = table.rows.iter().map(|row| read(row[self.label].as_str()?)).collect();
@@ -236,7 +274,9 @@ impl ChartSpec {
             };
             let hours: Option<Vec<_>> = table.rows.iter().map(|row| hour(row[self.label].as_str()?)).collect();
             let hourly = hours.is_some_and(|hours| hours.windows(2).all(|pair| pair[0] + 1 == pair[1]));
-            ensure!(hourly || steady(|text| text.parse().ok(), |date| date + Days::new(1)) || steady(month, |date| date + Months::new(1)), "Sumbu waktu grafik {title} tidak berurutan setiap jam, hari, atau bulan.");
+            let daily = steady(|text| text.parse().ok(), |date| date + Days::new(1));
+            let weekly = self.zones && steady(|text| text.parse().ok(), |date| date + Days::new(7));
+            ensure!(daily || weekly || self.form == Form::Line && (hourly || steady(month, |date| date + Months::new(1))), "Sumbu waktu grafik {title} tidak berurutan setiap jam, hari, atau bulan.");
         }
         if let Some(across) = self.across {
             let mut pairs = std::collections::HashSet::new();
@@ -306,7 +346,7 @@ impl ChartSpec {
         let plots = self.plots(table);
         let unit = plots.first().map_or(Unit::Text, |plot| plot.unit);
         let exact = |value: f64| shown(&json!(value), if value.fract() == 0.0 || unit != Unit::Count { unit } else { Unit::Decimal });
-        json!({
+        let mut out = json!({
             "form": self.form, "title": self.title, "purpose": self.purpose, "neutral": self.neutral, "context": context, "shared": self.top.is_some(),
             "labels": (0..table.rows.len()).map(|at| self.name(table, at)).collect::<Vec<_>>(),
             "partial": (0..table.rows.len()).filter(|at| self.partial(table, *at)).collect::<Vec<_>>(),
@@ -326,7 +366,19 @@ impl ChartSpec {
                     "shown": series.values.iter().map(|value| shown(&json!(value), plot.unit)).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-        })
+        });
+        // Hanya ada pada grafik yang memakainya.
+        if let Some(plot) = plots.first().filter(|_| self.form == Form::Calendar) {
+            let (legend, note) = super::chart::reading(self);
+            out["calendar"] = json!({"levels": super::chart::classes(table, self, plot), "legend": legend, "note": note});
+        }
+        if !self.details.is_empty() && !self.zones {
+            out["details"] = self.details.iter().map(|at| json!({
+                "label": table.columns[*at].label,
+                "shown": table.rows.iter().map(|row| shown(&row[*at], table.columns[*at].unit)).collect::<Vec<_>>(),
+            })).collect();
+        }
+        out
     }
 }
 

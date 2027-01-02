@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../shared/roster.js';
 import { MOCK_REPLY } from '../test/visual-server/mock-luna.mjs';
-import { PRICES, writePrices } from '../test/support/hotels.js';
+import { PRICES, writeNights, writePrices } from '../test/support/hotels.js';
 import { produced, startOffice, wita } from '../test/support/office.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -196,6 +196,7 @@ const PAGE_STEP = 'Halaman Koordinator satu layar: panel laporan, Hasil agen, Ar
 const DOOR_STEP = 'Satu pintu: karakter, menu Tim, bubble, notifikasi, dan alamat lama membuka konteksnya di Koordinator, tanpa panel di Kantor';
 const PICK_STEP = 'Satu halaman: memilih fungsi dan versi arsip mengganti laporan utama di tempat, fokus kembali setelah panel ditutup, pada 1366×768 dan 390×844';
 const SOCIAL_STEP = 'Social Media: LinkedIn sebagai kanal, filter platform, brand, dan periode, tautan lama, muat ulang, dan unduhan pada 1366×768 dan 390×844';
+const PRICE_STEP = 'Kalender harga 90 malam: memilih malam mengganti harga penjual di area laporan yang sama, dengan tetikus, keyboard, filter, dan unduhan pada 1366×768, 1920×1080, dan 390×844';
 const CONTEXT_STEP = 'Tanya Koordinator mengikuti laporan aktif: modul, filter, versi, draf manajer, dan konteks yang dilepas pada 1366×768 dan 390×844';
 const MOTION_STEP = 'Gerak dan tampilan: digit bergulir, kartu ke panel, gulir halus, kaca, prefers-reduced-motion, kontras, dan skala huruf';
 const info = {
@@ -216,7 +217,7 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]
 try {
   await copySource();
   // Langkah halaman Koordinator memakai biner Rust. Dibangun di sini supaya tidak pernah memakai biner lama.
-  if ([PAGE_STEP, DOOR_STEP, PICK_STEP, SOCIAL_STEP, CONTEXT_STEP, MOTION_STEP].some((name) => only.test(name))) {
+  if ([PAGE_STEP, DOOR_STEP, PICK_STEP, PRICE_STEP, SOCIAL_STEP, CONTEXT_STEP, MOTION_STEP].some((name) => only.test(name))) {
     const cargo = spawnSync('cargo', ['build', '--locked', '--manifest-path', path.join(repo, 'backend/Cargo.toml')], { encoding: 'utf8' });
     if (cargo.status !== 0) throw new Error(`cargo build gagal: ${(cargo.stderr || cargo.error?.message || '').slice(-300)}`);
   }
@@ -1108,6 +1109,66 @@ try {
         for (const name of ['fitPicked', 'fitArchive']) assert.deepEqual(at(name), whole, `${name} ${w}`);
       }
       assert.equal(office.state.luna, 0, 'pilihan dikirim ke Luna');
+    } finally {
+      await stop(vite);
+      await office.stop();
+      await rm(hotels, { recursive: true, force: true });
+    }
+  });
+  await step(PRICE_STEP, async () => {
+    if (!canInteract(bin)) return { skipped: 'runner CDP butuh Chrome Windows dan PowerShell dari WSL' };
+    const webPort = await freePort();
+    const hotels = await mkdtemp(path.join(tmpdir(), 'grun-e2e-hotels-'));
+    const { on, gap } = await writeNights(hotels, wita());
+    const office = await startOffice({ webPort, env: { GRUN_GOOGLE_HOTELS_SNAPSHOTS: hotels } });
+    const shots = process.env.GRUN_E2E_SHOTS;
+    const shot = (name) => (shots ? [{ screenshot: windowsPath(shots) + `\\${name}.png` }] : []);
+    try {
+      vite = await startVite(webPort, office.base);
+      const loaded = `document.getElementById('reader').dataset.key === 'fungsi:pricing-yielding' && document.querySelector('.analysis .plot.calendar') && !document.querySelector('.analysis').ariaBusy`;
+      const cell = (row, s) => `.analysis .plot.calendar [data-row="${row}"][data-s="${s}"]`;
+      const seen = `(() => { const box = (el) => el.getBoundingClientRect(), all = (s, root = document) => [...root.querySelectorAll(s)]; const calendar = document.querySelector('.plot.calendar'), detail = document.querySelector('.plot.detailed'), frame = box(document.querySelector('.reader-scroll')); const cells = all('.cell', calendar).map(box);
+        const row = (name) => { const node = all('.mark', detail).find((el) => el.firstChild.textContent === name); return node && [...node.children].map((el) => el.textContent); };
+        return { hash: location.hash, filters: all('.filters.scope select').map((el) => el.value).join(), section: detail.closest('.chart').dataset.section, title: detail.closest('.chart').querySelector('figcaption').textContent, official: row('Situs Resmi'), agoda: row('Agoda'), sellers: all('.mark', detail).length,
+          cells: cells.length, rows: new Set(cells.map(({ top }) => Math.round(top))).size, wide: document.documentElement.scrollWidth > innerWidth || calendar.scrollWidth > calendar.clientWidth + 1 || detail.scrollWidth > detail.clientWidth + 1, small: Math.min(...cells.map(({ width }) => width)), current: all('[aria-current=true]', calendar).map((el) => el.dataset.row + '/' + el.dataset.s).join(),
+          focus: document.activeElement.dataset?.row + '/' + document.activeElement.dataset?.s, near: box(detail).top < frame.bottom - 160 && (innerWidth < 600 || box(calendar).top >= frame.top), panels: all('.reader').length, frames: all('iframe').length,
+          cut: all('.mark > :is(span, small)', detail).filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent) }; })()`;
+      const steps = [];
+      for (const [w, h] of [[1366, 768], [1920, 1080], [390, 844]]) {
+        steps.push(
+          { viewport: { w, h } }, { nav: `${vite.url}/?h=${w}#ruang-koordinator/fungsi/pricing-yielding?properti=uluwatu&rentang=30` },
+          ...(w === 1366 ? [{ waitFor: `document.getElementById('gate') && !document.getElementById('gate').hidden`, timeout: 45000 }, ...clickOn('#gate-input'), { type: office.pin }, { key: 'Enter' }] : []),
+          { waitFor: loaded, timeout: 30000 }, { wait: 900 }, { as: `first${w}`, eval: seen },
+          { eval: `(document.querySelector(${JSON.stringify(cell(20, 1))}).scrollIntoView({ block: 'center' }), true)` }, { wait: 300 }, ...shot(`kalender-${w}`),
+          ...clickOn(cell(20, 1)), { waitFor: `location.hash.includes('malam=${on(20)}') && ${loaded}`, timeout: 15000 }, { wait: 900 }, { as: `picked${w}`, eval: seen }, ...shot(`malam-${w}`),
+          // Panah kanan pindah malam, panah bawah pindah properti, Enter memilihnya.
+          { key: 'ArrowRight' }, { key: 'ArrowDown' }, { as: `moved${w}`, eval: `document.activeElement.ariaLabel` }, { key: 'Enter' },
+          { waitFor: `location.hash.includes('properti=ubud') && location.hash.includes('malam=${on(21)}') && ${loaded}`, timeout: 15000 }, { wait: 900 }, { as: `keyed${w}`, eval: seen },
+          { eval: `(() => { const el = document.querySelector('.filters.scope [name=malam]'); el.value = '${on(2)}'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()` },
+          { waitFor: `location.hash.includes('malam=${on(2)}') && ${loaded}`, timeout: 15000 }, { wait: 500 }, { as: `chosen${w}`, eval: seen },
+          { eval: `(() => { window.saved = []; const create = URL.createObjectURL; URL.createObjectURL = (blob) => { blob.text().then((text) => saved.push([blob.type, text])); return create(blob); }; for (const format of ['pdf', 'html']) document.querySelector('#reader [data-format=' + format + ']').click(); return true; })()` },
+          { as: `saved${w}`, waitFor: `saved.length === 2 && saved.every(([, text]) => text.length > 3000)`, timeout: 10000 },
+          { as: `html${w}`, eval: `(() => { const text = saved.find(([type]) => type.includes('html'))[1]; return ['Kalender harga 90 malam', 'Harga tampil Ubud', 'Situs Resmi', 'Selisih nominal', 'Status harga tampil', '${on(89)}'].every((word) => text.includes(word)); })()` },
+        );
+      }
+      const v = (await interact(steps)).named;
+      const percent = (value) => `${value < 0 ? '−' : value > 0 ? '+' : ''}${Math.abs(value)}%`;
+      const status = (value) => (value < -2 ? 'Undercut' : value > 2 ? 'Website unggul' : 'Parity');
+      const row = (name, value) => [name, percent(value), `Rp${(1_000_000 * (1 + value / 100)).toLocaleString('id-ID')}`, `${value < 0 ? '−' : ''}Rp${Math.abs(value * 10_000).toLocaleString('id-ID')}`, status(value)];
+      for (const w of [1366, 1920, 390]) {
+        const at = (name) => v[name + w];
+        for (const name of ['first', 'picked', 'keyed', 'chosen']) assert.deepEqual([at(name).cells, at(name).wide, at(name).panels, at(name).frames, at(name).cut], [270, false, 1, 0, []], `${name} ${w}: tiga properti kali 90 malam tanpa isi yang melebar atau terpotong`);
+        assert.equal(at('first').rows, { 1366: 3, 1920: 3, 390: 18 }[w], `${w}: satu baris per properti, bertumpuk hanya di layar sempit`);
+        assert.deepEqual([at('first').filters, at('first').section, at('first').sellers, at('first').current], [`yielding,uluwatu,30,${on(0)}`, 'Harga tampil Uluwatu', 18, '0/0'], `${w}: seluruh penjual tampil`);
+        assert.deepEqual(at('first').official, ['Situs Resmi', '0%', 'Rp1.000.000', 'Rp0', 'Acuan'], `${w}: harga website`);
+        assert.deepEqual([at('picked').filters, at('picked').section, at('picked').current, at('picked').focus, at('picked').near], [`yielding,canggu,30,${on(20)}`, 'Harga tampil Canggu', '20/1', '20/1', true], `${w}: malam yang dipilih tampil di area yang sama`);
+        assert.deepEqual(at('picked').agoda, row('Agoda', gap(20, 9)), `${w}: harga, selisih nominal, persen, dan status`);
+        assert.match(at('moved'), /^Ubud, .*Undercut|^Ubud, .*Parity|^Ubud, .*Website unggul/, `${w}: ${at('moved')}`);
+        assert.deepEqual([at('keyed').section, at('keyed').current, at('keyed').agoda], ['Harga tampil Ubud', '21/2', row('Agoda', gap(21, 20))], `${w}: lewat keyboard`);
+        assert.deepEqual([at('chosen').current, at('chosen').agoda], ['2/2', row('Agoda', gap(2, 20))], `${w}: lewat filter`);
+        assert.deepEqual([at('saved'), at('html')], [true, true], `${w}: unduhan memuat kalender dan malam yang sama`);
+      }
+      assert.equal(office.state.luna, 0, 'harga dikirim ke Luna');
     } finally {
       await stop(vite);
       await office.stop();

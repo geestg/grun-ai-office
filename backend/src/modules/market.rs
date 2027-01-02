@@ -1,11 +1,11 @@
 //! Posisi kita di pasar: harga terhadap hotel pembanding, dan peringkat di hasil pencarian OTA. Keduanya menunggu sumber:
-//! daftar pembanding disahkan Revenue (P5), dan peringkat dari sumber yang diizinkan pengelola OTA (P6). Barisnya wajib
+//! daftar pembanding disahkan Revenue (P5), dan peringkat dari metode yang diizinkan (P6). Barisnya wajib
 //! mengikuti `contracts/compset-prices-v1.schema.json` dan `contracts/ota-rank-v1.schema.json`.
 
 use crate::{
     briefing::day,
     consent::Source,
-    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, shown},
+    reports::{COMPLETE, ChartSpec, Document, Kind, Kpi, Missing, Origin, PARTIAL, Section, Table, Unit, hidden as unseen, shown},
     sales_scope::{DateRange, Property},
 };
 use anyhow::{Result, ensure};
@@ -241,11 +241,34 @@ struct Rank {
     read_on: NaiveDate,
     ota: String,
     property: String,
+    search: Search,
     check_in: NaiveDate,
     sort: String,
     status: Place,
     position: Option<u32>,
+    page: Option<u32>,
+    price_idr: Option<u64>,
+    strike_price_idr: Option<u64>,
     discount_percent: f64,
+    badges: Vec<String>,
+}
+
+/// Pencarian tetap menurut Brief. Pencarian lain memberi urutan lain, jadi tidak dapat dibandingkan.
+#[derive(Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    destination: String,
+    nights: u32,
+    adults: u32,
+    currency: String,
+    market: String,
+    signed_in: bool,
+}
+
+impl Search {
+    fn of(property: &str) -> Self {
+        Self { destination: property.trim_start_matches("GRÜN ").into(), nights: 2, adults: 2, currency: "IDR".into(), market: "ID".into(), signed_in: false }
+    }
 }
 
 pub(super) struct Ranks {
@@ -260,6 +283,12 @@ fn ranks(text: &str) -> Result<Vec<Rank>> {
         ensure!(OTAS.contains(&row.ota.as_str()) && Property::ALL.iter().any(|property| property.label() == row.property), "OTA atau properti pada peringkat tidak dikenal.");
         ensure!(seen.insert((row.read_on, &row.ota, &row.property, row.check_in)), "Peringkat OTA memuat baris ganda.");
         ensure!((row.status == Place::Shown) == row.position.is_some() && row.position.is_none_or(|at| (1..=400).contains(&at)), "Posisi OTA tidak cocok dengan statusnya.");
+        ensure!(row.search == Search::of(&row.property), "Peringkat OTA dibaca dengan pencarian lain dari yang ditetapkan Brief.");
+        ensure!(row.check_in.weekday() == chrono::Weekday::Fri && row.check_in >= row.read_on, "Check-in peringkat OTA harus Jumat yang belum lewat.");
+        ensure!(row.page != Some(0) && row.badges.iter().all(|badge| !badge.trim().is_empty()), "Halaman atau badge OTA tidak wajar.");
+        // Diskon dihitung dari dua harga yang sama-sama tampil, jadi ketiganya harus cocok.
+        let told = row.price_idr.zip(row.strike_price_idr).map(|(now, full)| (1.0 - now as f64 / full as f64) * 100.0);
+        ensure!(told.is_none_or(|told| (told - row.discount_percent).abs() <= 1.0), "Diskon OTA tidak cocok dengan harga coretnya.");
         ensure!((0.0..=100.0).contains(&row.discount_percent) && !row.sort.trim().is_empty(), "Diskon atau urutan OTA tidak wajar.");
     }
     Ok(rows)
@@ -290,7 +319,9 @@ impl Ranks {
         let friday = today + Days::new((11 - u64::from(today.weekday().num_days_from_monday())) % 7);
         let rows: Vec<_> = found.ranks.iter().flat_map(|ladder| [(7, &ladder.before), (0, &ladder.now)].into_iter().flat_map(move |(back, run)| run.iter().enumerate().map(move |(week, (status, position, discount))| json!({
             "read_on": today - Days::new(back), "ota": ladder.ota, "property": ladder.property, "check_in": friday + Days::new(7 * week as u64),
-            "sort": ladder.sort, "status": status, "position": position, "discount_percent": discount,
+            "search": {"destination": ladder.property.trim_start_matches("GRÜN "), "nights": 2, "adults": 2, "currency": "IDR", "market": "ID", "signed_in": false},
+            "sort": ladder.sort, "status": status, "position": position, "page": position.map(|at| at.div_ceil(25)),
+            "price_idr": null, "strike_price_idr": null, "discount_percent": discount, "badges": [],
         })))).collect();
         Ok(Self { source: found.source, rows: ranks(&json!(rows).to_string())? })
     }
@@ -310,16 +341,27 @@ impl Ranks {
         let inside = |rows: &[&Rank], low: u32, high: u32| rows.iter().filter(|row| row.position.is_some_and(|at| (low..=high).contains(&at))).count();
         let hidden = |rows: &[&Rank]| rows.iter().filter(|row| row.status == Place::Hidden).count();
         for (label, unit, value) in [
-            ("Posisi median", Unit::Decimal, json!(typical(&now))), ("Posisi median sebelumnya", Unit::Decimal, json!(typical(&run(before, None)))),
+            ("Posisi median", Unit::Decimal, json!(typical(&now))), ("Posisi median sebelumnya", Unit::Decimal, json!(typical(&run(before, None).into_iter().filter(|row| now.iter().any(|known| known.check_in == row.check_in)).collect::<Vec<_>>()))),
             ("Di posisi 1–15", Unit::Count, json!(inside(&now, 1, 15))), ("Tersembunyi", Unit::Count, json!(hidden(&now))), ("Pencarian yang dibaca", Unit::Count, json!(now.len())),
         ] {
             out.kpis.push(Kpi { label: label.into(), unit, value });
         }
         let each: Vec<_> = OTAS.iter().map(|ota| (*ota, run(Some(latest), Some(ota)), run(before, Some(ota)))).filter(|(_, now, _)| !now.is_empty()).collect();
+        let absent = |ota: &str, row: Option<&&Rank>| match row.map(|row| row.status) { Some(Place::Shown) => None, Some(Place::Hidden) => Some(unseen(ota)), Some(Place::SoldOut) => Some(format!("{ota} habis terjual")), None => Some(format!("{ota} belum dibaca")) };
+        let fridays: BTreeSet<_> = now.iter().map(|row| row.check_in).collect();
+        let columns: Vec<_> = [("Check-in", Unit::Text)].into_iter().chain(each.iter().map(|(ota, ..)| (*ota, Unit::Count))).chain([("Tanpa posisi", Unit::Text)]).collect();
+        out.sections.push(Section::new("Posisi per Jumat", Table::new(&columns, fridays.iter().map(|friday| {
+            let found: Vec<_> = each.iter().map(|(ota, now, _)| (*ota, now.iter().find(|row| row.check_in == *friday))).collect();
+            let gone = found.iter().filter_map(|(ota, row)| absent(ota, *row)).collect::<Vec<_>>().join(", ");
+            [json!(friday.to_string())].into_iter().chain(found.iter().map(|(_, row)| json!(row.and_then(|row| row.position)))).chain([json!(if gone.is_empty() { "—".into() } else { gone })]).collect()
+        }).collect()))
+            .chart(ChartSpec::zones("Posisi kita untuk setiap Jumat check-in", "Jumat mana yang tampil di layar pertama, dan mana yang tersembunyi?", &(1..=each.len()).collect::<Vec<_>>(), each.len() + 1)));
+        // Senin membaca 52 Jumat dan hari lain 12, jadi perubahan hanya dihitung dari Jumat yang ada di kedua pembacaan.
+        let same = |rows: &[&Rank], other: &[&Rank]| typical(&rows.iter().copied().filter(|row| other.iter().any(|known| known.check_in == row.check_in && known.ota == row.ota)).collect::<Vec<_>>());
         out.sections.push(Section::new("Posisi per OTA", Table::new(&[("OTA", Unit::Text), ("Sekarang", Unit::Decimal), ("Sebelumnya", Unit::Decimal)],
-            each.iter().map(|(ota, now, before)| vec![json!(ota), json!(typical(now)), json!(typical(before))]).collect()))
+            each.iter().map(|(ota, now, before)| vec![json!(ota), json!(if before.is_empty() { typical(now) } else { same(now, before) }), json!(same(before, now))]).collect()))
             .chart(ChartSpec::grouped("Posisi median per OTA, makin kecil makin atas", "Di OTA mana posisi kita berubah?", &[1, 2]))
-            .note("Angka lebih kecil berarti lebih atas. Median hanya dari pencarian yang menampilkan properti kita."));
+            .note("Angka lebih kecil berarti lebih atas. Median hanya dari pencarian yang menampilkan properti kita, pada Jumat yang dibaca di kedua waktu."));
         out.sections.push(Section::new("Zona posisi", Table::new(&[("Zona", Unit::Text), ("Pencarian", Unit::Count)], vec![
             vec![json!("1–15, layar pertama"), json!(inside(&now, 1, 15))], vec![json!("16–60, lewat filter"), json!(inside(&now, 16, 60))],
             vec![json!("61 ke bawah"), json!(inside(&now, 61, 400))], vec![json!("Tersembunyi"), json!(hidden(&now))],
@@ -338,8 +380,8 @@ impl Ranks {
             out.sections.push(Section::new("Check-in yang tersembunyi", Table::new(&[("Check-in", Unit::Text), ("OTA", Unit::Text), ("Diskon", Unit::Percent)], unseen)));
         }
         let moved = |gap: &f64| gap.abs() > 0.0;
-        if let Some((ota, gap)) = each.iter().filter_map(|(ota, now, before)| Some((*ota, typical(now)? - typical(before)?))).filter(|(_, gap)| moved(gap)).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) {
-            let (from, to) = each.iter().find(|(known, _, _)| *known == ota).map(|(_, now, before)| (typical(before), typical(now))).expect("OTA yang dibandingkan");
+        if let Some((ota, gap)) = each.iter().filter_map(|(ota, now, before)| Some((*ota, same(now, before)? - same(before, now)?))).filter(|(_, gap)| moved(gap)).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())) {
+            let (from, to) = each.iter().find(|(known, _, _)| *known == ota).map(|(_, now, before)| (same(before, now), same(now, before))).expect("OTA yang dibandingkan");
             out.findings.push(format!("Perubahan terbesar di {ota}: posisi median {} dari {} menjadi {}.", if gap < 0.0 { "naik" } else { "turun" }, say(json!(from), Unit::Decimal), say(json!(to), Unit::Decimal)));
         }
         if let Some((ota, rows, _)) = each.iter().filter(|(_, now, _)| hidden(now) > 0).max_by_key(|(_, now, _)| hidden(now)) {
@@ -407,12 +449,39 @@ mod tests {
         assert_eq!(out.start.weekday(), chrono::Weekday::Fri);
         let value = |label: &str| out.kpis.iter().find(|kpi| kpi.label == label).unwrap().value.clone();
         assert_eq!([value("Tersembunyi"), value("Pencarian yang dibaca")], [json!(3), json!(48)]);
-        let zones = &out.public()["sections"][1]["rows"];
+        let zones = &out.public()["sections"][2]["rows"];
         let sum: u32 = zones.as_array().unwrap().iter().map(|row| row[1].as_str().unwrap().parse::<u32>().unwrap()).sum();
         assert_eq!(sum, 48, "setiap pencarian ada di satu zona");
         assert!(out.findings[0].starts_with("Tersembunyi di Traveloka"), "{:?}", out.findings);
-        let row = |status: &str, position: Value| json!([{"read_on": TODAY, "ota": "Expedia", "property": "GRÜN Ubud", "check_in": "2027-01-08", "sort": "Recommended", "status": status, "position": position, "discount_percent": 0}]).to_string();
-        assert!(ranks(&row("shown", json!(3))).is_ok() && ranks(&row("hidden", json!(3))).is_err() && ranks(&row("shown", Value::Null)).is_err());
+        let row = |changes: Value| {
+            let mut row = json!({"read_on": TODAY, "ota": "Expedia", "property": "GRÜN Ubud", "check_in": "2027-01-08", "sort": "Recommended", "status": "shown", "position": 3, "page": 1, "price_idr": 900_000, "strike_price_idr": 1_000_000, "discount_percent": 10, "badges": ["Deal"],
+                "search": {"destination": "Ubud", "nights": 2, "adults": 2, "currency": "IDR", "market": "ID", "signed_in": false}});
+            for (name, value) in changes.as_object().unwrap() {
+                let place = if row["search"].get(name).is_some() { &mut row["search"] } else { &mut row };
+                place[name] = value.clone();
+            }
+            ranks(&json!([row]).to_string())
+        };
+        assert!(row(json!({})).is_ok());
+        // Pencarian yang tidak sama dengan Brief, status tanpa posisi, atau diskon yang tidak cocok tidak masuk.
+        for changes in [json!({"status": "hidden"}), json!({"position": null}), json!({"nights": 1}), json!({"destination": "Canggu"}), json!({"signed_in": true}), json!({"check_in": "2027-01-09"}), json!({"discount_percent": 30})] {
+            assert!(row(changes.clone()).is_err(), "{changes}");
+        }
+    }
+
+    #[test]
+    fn a_monday_run_compares_only_the_fridays_both_runs_read() {
+        let mut found = Ranks::fixture(today()).unwrap();
+        let median_of = |found: &Ranks| found.document(Property::Uluwatu).public()["sections"][1]["rows"].clone();
+        let before = median_of(&found);
+        // Senin membaca 40 Jumat tambahan yang semuanya jauh di bawah. Perubahan dari hari sebelumnya tidak boleh ikut turun.
+        let text = |week: u64| json!([{"read_on": TODAY, "ota": "Booking.com", "property": "GRÜN Uluwatu", "check_in": "2027-01-08".parse::<NaiveDate>().unwrap() + Days::new(7 * week), "sort": "Our top picks", "status": "shown", "position": 300, "page": 12, "price_idr": null, "strike_price_idr": null, "discount_percent": 0, "badges": [],
+            "search": {"destination": "Uluwatu", "nights": 2, "adults": 2, "currency": "IDR", "market": "ID", "signed_in": false}}]).to_string();
+        (12..52).for_each(|week| found.rows.extend(ranks(&text(week)).unwrap()));
+        assert_eq!(median_of(&found), before);
+        let out = found.document(Property::Uluwatu);
+        out.validate().unwrap();
+        assert_eq!(out.public()["sections"][0]["rows"].as_array().unwrap().len(), 52);
     }
 
     #[test]

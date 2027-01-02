@@ -447,7 +447,23 @@ pub(crate) struct Price {
     amount: f64,
     difference_idr: Option<f64>,
     difference_pct: Option<f64>,
+    /// Hanya bila penjualnya menyebutkannya. Kosong berarti tidak disebut, bukan tidak bisa dibatalkan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    free_cancellation: Option<bool>,
 }
+
+impl Price {
+    /// Status harga tampil dari nominalnya, supaya selisih tepat 2% tidak bergeser karena pembulatan.
+    fn status(self) -> Option<&'static str> {
+        let cents = |amount: f64| (amount * 100.0).round() as u64;
+        Some(crate::parity::classify(cents(self.amount), cents(self.amount - self.difference_idr?)).0)
+    }
+}
+
+const UNDERCUT: &str = "Undercut";
+const PARITY: &str = "Parity";
+/// Dua tingkat validasi: yang ini harga tampil, dan hanya booking engine yang mengonfirmasi paritasnya.
+const DISPLAYED: &str = "Ini harga tampil. Paritas baru terkonfirmasi setelah kamar, paket, dan syarat batalnya dicocokkan dengan booking engine.";
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Platform {
@@ -537,6 +553,7 @@ impl PriceCheck {
                         amount,
                         difference_idr: offer["comparison"]["difference_idr"].as_f64().map(hundredths),
                         difference_pct: offer["comparison"]["difference_pct"].as_f64().map(hundredths),
+                        free_cancellation: offer["conditions"]["free_cancellation"].as_bool(),
                     });
                 }
             }
@@ -568,7 +585,6 @@ impl PriceCheck {
         Some(Self { check_in, check_out: check_in + Days::new(1), properties, platforms })
     }
 
-    #[cfg(test)]
     pub(crate) fn night(&self) -> NaiveDate {
         self.check_in
     }
@@ -591,42 +607,36 @@ impl PriceCheck {
                 let reason = if scan.checked_at.is_some() { "Google Hotels tidak menampilkan harga saat dipindai." } else { "Belum ada harga tersimpan untuk malam ini." };
                 out.missing.push(Missing { title: format!("Harga {}", scan.property), reason: reason.into() });
             } else {
-                let below: Vec<_> = rows.iter().filter(|(_, price)| price.difference_pct.is_some_and(|gap| gap < -2.0)).collect();
+                let below: Vec<_> = rows.iter().filter(|(_, price)| price.status() == Some(UNDERCUT)).collect();
                 if scan.official.is_none() {
                     out.missing.push(Missing { title: format!("Harga Situs Resmi {}", scan.property), reason: "Belum ada harga resmi yang sebanding, jadi selisih tidak dihitung.".into() });
                 } else {
                     // Jumlahnya juga menjadi angka laporan, supaya kalimat di bawah dapat dicocokkan.
-                    out.kpis.push(Kpi { label: format!("Di bawah Situs Resmi, {}", scan.property), unit: Unit::Count, value: json!(below.len()) });
-                    out.findings.push(format!("{}: {} platform tampil lebih dari 2% di bawah Situs Resmi.", scan.property, below.len()));
+                    out.kpis.push(Kpi { label: format!("Penjual Undercut, {}", scan.property), unit: Unit::Count, value: json!(below.len()) });
+                    let lowest = below.first().map(|(name, price)| format!("terendah {name} dengan {}", shown(&json!(price.difference_pct), Unit::Change).unwrap_or_default()));
+                    out.findings.push(format!("{}, inap {}: {}.", scan.property, day(self.night()), lowest.map_or("tidak ada penjual yang tampil Undercut".into(), |lowest| format!("{} penjual tampil Undercut, {lowest}", below.len()))));
                 }
-                if let Some((name, price)) = below.first() {
-                    let gap = shown(&json!(price.difference_pct), Unit::Change).unwrap_or_default();
-                    out.findings.push(format!("Terendah di {}: {name}, {gap} terhadap Situs Resmi.", scan.property));
-                    out.recommendations.push(format!("Cocokkan harga {name} untuk {} dengan booking engine, termasuk syarat pembatalannya.", scan.property));
+                if let Some((name, _)) = below.first() {
+                    out.recommendations.push(format!("Cocokkan kamar, paket, dan syarat batal {name} di {} dengan booking engine sebelum menghubungi penjualnya.", scan.property));
                 }
-                let official = scan.official.map(|amount| vec![json!(OFFICIAL), json!(amount), json!(0), json!("acuan")]);
+                let official = scan.official.map(|amount| vec![json!(OFFICIAL), json!(amount), json!(0), json!(0), json!("Acuan"), json!("—")]);
                 let table = Table::new(
-                    &[("Platform", Unit::Text), ("Harga tampil", Unit::Idr), ("Selisih", Unit::Change), ("Status", Unit::Text)],
+                    &[("Penjual", Unit::Text), ("Harga tampil", Unit::Idr), ("Selisih nominal", Unit::Idr), ("Selisih", Unit::Change), ("Status harga tampil", Unit::Text), ("Syarat yang disebut", Unit::Text)],
                     official.into_iter().chain(rows.iter().map(|(name, price)| {
-                        let status = match price.difference_pct {
-                            None => "tanpa pembanding",
-                            Some(gap) if gap < -2.0 => "di bawah Situs Resmi",
-                            Some(gap) if gap > 2.0 => "di atas Situs Resmi",
-                            Some(_) => "setara",
-                        };
-                        vec![json!(name), json!(price.amount), json!(price.difference_pct), json!(status)]
+                        let terms = if price.free_cancellation == Some(true) { "Gratis batal" } else { "—" };
+                        vec![json!(name), json!(price.amount), json!(price.difference_idr), json!(price.difference_pct), json!(price.status().unwrap_or("Tanpa pembanding")), json!(terms)]
                     })).collect(),
                 );
                 out.sections.push(Section::new(scan.property, table)
                     .chart(match scan.official {
                         // Harga tampil, bukan paritas tarif: syarat pembatalan dan kamarnya belum dicocokkan.
                         Some(official) if rows.iter().any(|(_, price)| price.difference_pct.is_some()) => ChartSpec::diverging(
-                            &format!("Selisih harga tampil terhadap Situs Resmi, inap {}", day(self.check_in)), "Penjual mana yang tampil lebih murah dari situs resmi?", &[2],
+                            &format!("Selisih harga tampil terhadap Situs Resmi, inap {}", day(self.check_in)), "Penjual mana yang tampil lebih murah dari situs resmi?", &[3],
                             &format!("Situs Resmi {}", shown(&json!(official), Unit::Idr).unwrap_or_default()),
-                        ).neutral(2.0).skip(OFFICIAL),
-                        _ => ChartSpec::ranking(&format!("Harga tampil per malam, inap {}", day(self.check_in)), "Berapa harga tampil setiap penjual?", &[1]),
+                        ).neutral(2.0).details(&[1, 2, 4]),
+                        _ => ChartSpec::ranking(&format!("Harga tampil per malam, inap {}", day(self.check_in)), "Berapa harga tampil setiap penjual?", &[1]).details(&[4]),
                     })
-                    .note("1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Setara berarti selisihnya paling banyak 2%."));
+                    .note(format!("1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Parity berarti selisihnya paling banyak 2%. {DISPLAYED}")));
             }
             if age > 0 {
                 out.missing.push(Missing { title: format!("Kesegaran harga {}", scan.property), reason: format!("Harga diambil {age} hari lalu.") });
@@ -829,88 +839,119 @@ pub fn plan(start: NaiveDate) -> Value {
     json!({"properties": PROPERTIES, "check_in_dates_wita": dates, "searches": dates.len() * PROPERTIES.len()})
 }
 
-/// Selisih harga terendah setiap malam inap, dari cuplikan yang sudah tersimpan. Aturannya sama dengan laporan satu malam:
-/// penjual termurah dibanding Situs Resmi pada pengambilan yang sama. Malam tanpa cuplikan, tanpa penawaran, atau tanpa
-/// harga resmi yang sebanding tetap kosong.
-pub(crate) struct PriceNights {
-    rows: Vec<(NaiveDate, [Option<(String, f64)>; 3])>,
-    /// Tanggal pengambilan paling lama dan paling baru.
-    captured: (NaiveDate, NaiveDate),
-    /// Banyaknya malam yang diperiksa, termasuk yang sesudah malam terakhir yang terbaca.
-    asked: usize,
+/// Penjual termurah satu malam terhadap Situs Resmi pada pengambilan yang sama.
+struct Lowest {
+    seller: String,
+    gap: f64,
+    status: &'static str,
 }
 
-/// Google Hotels dipindai untuk 30 malam ke depan, dan 90 malam setiap Senin.
-pub(crate) const PRICE_NIGHTS: usize = 30;
+/// Satu malam di satu properti: kapan dibaca, dan penjual termurahnya bila ada harga resmi yang sebanding.
+#[derive(Default)]
+struct Spot {
+    taken: Option<NaiveDate>,
+    lowest: Option<Lowest>,
+}
+
+/// Selisih penjual termurah untuk 90 malam inap, dari cuplikan yang sudah tersimpan. Malam tanpa cuplikan, tanpa penawaran,
+/// atau tanpa harga resmi yang sebanding tetap kosong.
+pub(crate) struct PriceNights {
+    rows: Vec<(NaiveDate, [Spot; 3])>,
+    /// Malam yang punya harga penjual, jadi rinciannya dapat dibuka.
+    pub(crate) open: Vec<NaiveDate>,
+}
+
+/// Brief AI Office: 30 malam terdekat dibaca setiap hari, malam 31 sampai 90 setiap Senin.
+const NIGHTS: usize = 90;
+const DAILY: usize = 30;
 
 impl PriceNights {
-    /// `None` bila kurang dari dua malam punya selisih, karena satu malam bukan pola.
-    pub(crate) fn read(directory: &Path, start: NaiveDate, days: usize) -> Option<Self> {
-        let mut captured = Vec::new();
-        let mut rows: Vec<_> = start.iter_days().take(days).map(|night| {
-            let mut lowest = [None, None, None];
-            for (at, scan) in PriceCheck::read(directory, night).into_iter().flat_map(|check| check.properties).enumerate() {
-                if scan.lowest.is_some() {
-                    captured.extend(scan.checked_at.as_deref().and_then(|at| at.get(..10)?.parse::<NaiveDate>().ok()));
-                }
-                lowest[at] = scan.lowest;
-            }
-            (night, lowest)
-        }).collect();
-        let known = |(_, lowest): &(NaiveDate, [Option<(String, f64)>; 3])| lowest.iter().any(Option::is_some);
-        rows.truncate(rows.iter().rposition(known)? + 1);
-        let captured = (*captured.iter().min()?, *captured.iter().max()?);
-        (rows.iter().filter(|row| known(row)).count() > 1).then_some(Self { rows, captured, asked: days })
+    /// Seluruh malam yang dapat dipilih di kalendernya.
+    pub(crate) fn range(&self) -> crate::sales_scope::DateRange {
+        crate::sales_scope::DateRange { start: self.rows[0].0, end: self.rows[self.rows.len() - 1].0 }
     }
 
-    /// Menambahkan pola per malam ke laporan harga tampil, untuk satu properti atau ketiganya.
-    pub(crate) fn extend(&self, out: &mut crate::reports::Document, only: Option<crate::sales_scope::Property>, today: NaiveDate) {
-        use crate::{briefing::day, reports::{ChartSpec, Missing, Section, Table, Unit, shown, span}};
-
-        let places: Vec<_> = PROPERTIES.iter().enumerate().filter(|(at, name)| {
-            only.is_none_or(|property| property.label().ends_with(*name)) && self.rows.iter().filter(|(_, lowest)| lowest[*at].is_some()).count() > 1
+    /// `None` bila tidak satu pun malam punya harga tersimpan.
+    pub(crate) fn read(directory: &Path, today: NaiveDate) -> Option<Self> {
+        let mut open = Vec::new();
+        let rows = today.iter_days().take(NIGHTS).map(|night| {
+            let mut spots = <[Spot; 3]>::default();
+            if let Some(check) = PriceCheck::read(directory, night) {
+                open.push(night);
+                for (at, scan) in check.properties.iter().enumerate() {
+                    spots[at].taken = scan.checked_at.as_deref().and_then(|at| at.get(..10)?.parse().ok());
+                    spots[at].lowest = check.platforms.iter()
+                        .filter_map(|platform| platform.prices[at].map(|price| (platform, price)))
+                        .filter_map(|(platform, price)| Some(Lowest { seller: platform.name.clone(), gap: price.difference_pct?, status: price.status()? }))
+                        .min_by(|a, b| a.gap.total_cmp(&b.gap));
+                }
+            }
+            (night, spots)
         }).collect();
-        if places.is_empty() {
+        (!open.is_empty()).then_some(Self { rows, open })
+    }
+
+    fn known(&self, at: usize) -> impl Iterator<Item = (NaiveDate, &Lowest)> {
+        self.rows.iter().filter_map(move |(night, spots)| Some((*night, spots[at].lowest.as_ref()?)))
+    }
+
+    /// Menyisipkan kalender 90 malam di `place`, beserta angka dan temuannya untuk satu properti atau ketiganya. Barisnya
+    /// selalu ketiga properti. Satu malam bukan pola, jadi tidak digambar.
+    pub(crate) fn extend(&self, out: &mut crate::reports::Document, place: usize, only: Option<crate::sales_scope::Property>, today: NaiveDate) {
+        use crate::{briefing::day, reports::{ChartSpec, Kpi, Missing, Section, Table, Unit, shown, span}};
+
+        if (0..PROPERTIES.len()).flat_map(|at| self.known(at)).map(|(night, _)| night).collect::<std::collections::BTreeSet<_>>().len() < 2 {
             return;
         }
+        let mine: Vec<_> = PROPERTIES.into_iter().enumerate().filter(|(_, name)| only.is_none_or(|property| property.label().ends_with(name))).collect();
+        let sellers = PROPERTIES.map(|name| format!("Termurah {name}"));
         let mut columns = vec![("Tanggal inap", Unit::Text)];
-        columns.extend(places.iter().map(|(_, name)| (**name, Unit::Change)));
-        if places.len() == 1 {
-            columns.push(("Penjual termurah", Unit::Text));
-        }
-        let table = Table::new(&columns, self.rows.iter().map(|(night, lowest)| {
-            let mut row = vec![json!(night.to_string())];
-            row.extend(places.iter().map(|(at, _)| json!(lowest[*at].as_ref().map(|found| found.1))));
-            if let [(at, _)] = places[..] {
-                row.push(json!(lowest[at].as_ref().map_or("—", |found| found.0.as_str())));
-            }
-            row
+        columns.extend(PROPERTIES.map(|name| (name, Unit::Change)));
+        columns.extend(sellers.iter().map(|name| (name.as_str(), Unit::Text)));
+        let table = Table::new(&columns, self.rows.iter().map(|(night, spots)| {
+            std::iter::once(json!(night.to_string()))
+                .chain(spots.iter().map(|spot| json!(spot.lowest.as_ref().map(|found| found.gap))))
+                .chain(spots.iter().map(|spot| json!(spot.lowest.as_ref().map_or("—", |found| found.seller.as_str()))))
+                .collect()
         }).collect());
-        let mut notes = Vec::new();
-        for (at, name) in &places {
-            let known: Vec<_> = self.rows.iter().filter_map(|(night, lowest)| Some((*night, lowest[*at].as_ref()?))).collect();
-            let below = known.iter().filter(|(_, found)| found.1 < -2.0).count();
-            notes.push(format!("{name}: {below} dari {} malam.", known.len()));
-            let Some((night, (seller, gap))) = known.iter().min_by(|a, b| a.1.1.total_cmp(&b.1.1)).filter(|(_, found)| found.1 < -2.0) else { continue };
-            let gap = shown(&json!(gap), Unit::Change).unwrap_or_default();
-            out.findings.push(format!("{name}: {below} dari {} malam punya penawaran lebih dari 2% di bawah Situs Resmi. Terjauh {}, {gap} di {seller}.", known.len(), day(*night)));
+        let count = |at: usize, status: &str| self.known(at).filter(|(_, found)| found.status == status).count();
+        let nights = |at: usize| self.known(at).count();
+        let (total, below, equal) = mine.iter().fold((0, 0, 0), |sum, (at, _)| (sum.0 + nights(*at), sum.1 + count(*at, UNDERCUT), sum.2 + count(*at, PARITY)));
+        if total > 0 {
+            let scope = if let [(_, name)] = mine[..] { name } else { "semua properti" };
+            out.kpis.push(Kpi { label: format!("Malam Undercut, {scope}"), unit: Unit::Count, value: json!(below) });
+            out.kpis.push(Kpi { label: format!("Malam Parity, {scope}"), unit: Unit::Percent, value: json!(equal as f64 / total as f64 * 100.0) });
         }
-        let covered: Vec<_> = PROPERTIES.iter().enumerate().filter(|(_, name)| only.is_none_or(|property| property.label().ends_with(**name)))
-            .map(|(at, name)| (name, self.rows.iter().filter(|(_, lowest)| lowest[at].is_some()).count())).collect();
-        if covered.iter().any(|(_, nights)| *nights < self.asked) {
-            let nights = covered.iter().map(|(name, nights)| format!("{name} {nights}")).collect::<Vec<_>>().join(", ");
-            out.missing.push(Missing { title: "Harga per malam inap".into(), reason: format!("Dari {} malam yang diperiksa, yang punya harga sebanding: {nights}.", self.asked) });
+        for (at, name) in &mine {
+            let (known, below) = (nights(*at), count(*at, UNDERCUT));
+            let Some((night, worst)) = self.known(*at).min_by(|a, b| a.1.gap.total_cmp(&b.1.gap)).filter(|_| below > 0) else { continue };
+            let gap = shown(&json!(worst.gap), Unit::Change).unwrap_or_default();
+            out.findings.push(format!("Selisih terjauh di {name}: {}, {gap} di {}. Undercut pada {below} dari {known} malam yang sebanding.", day(night), worst.seller));
         }
-        let (oldest, newest) = self.captured;
-        out.sections.push(Section::new("Selisih harga per malam inap", table)
-            .chart(ChartSpec::line("Selisih harga terendah per malam inap", "Malam mana yang tampil lebih murah di penjual lain daripada di situs resmi?", &(1..=places.len()).collect::<Vec<_>>()).against("Situs Resmi", 0.0))
-            .note(format!("Penjual termurah dibanding Situs Resmi pada pengambilan yang sama, diambil {}. Lebih dari 2% di bawah Situs Resmi: {} Syarat pembatalan dan tipe kamarnya belum dicocokkan.", span(oldest, newest), notes.join(" "))));
-        let age = (today - oldest).num_days();
-        if age > 0 {
-            out.missing.push(Missing { title: "Kesegaran harga per malam".into(), reason: format!("Harga tertua di antara malam ini diambil {age} hari lalu.") });
+        if mine.iter().any(|(at, _)| nights(*at) < NIGHTS) {
+            let found = mine.iter().map(|(at, name)| format!("{name} {}", nights(*at))).collect::<Vec<_>>().join(", ");
+            out.missing.push(Missing { title: "Harga per malam inap".into(), reason: format!("Dari {NIGHTS} malam ke depan, yang punya harga sebanding: {found}.") });
         }
+        // Umur setiap malam dibaca terhadap jadwalnya sendiri, supaya malam jauh yang dibaca Senin tidak disebut usang.
+        let ages = |late: bool| self.rows.iter().enumerate().flat_map(move |(ahead, (_, spots))| {
+            taken(spots, only).map(move |taken| (today - taken).num_days()).filter(move |age| !late || *age > if ahead < DAILY { 0 } else { 7 })
+        });
+        if let Some(oldest) = ages(true).max() {
+            out.missing.push(Missing { title: "Kesegaran harga per malam".into(), reason: format!("{} malam memakai harga yang lebih lama dari jadwalnya. Tertua diambil {oldest} hari lalu.", ages(true).count()) });
+        }
+        let all = || self.rows.iter().flat_map(|(_, spots)| spots.iter().filter_map(|spot| spot.taken));
+        let when = all().min().zip(all().max()).map_or_else(String::new, |(oldest, newest)| span(oldest, newest));
+        let told = PROPERTIES.iter().enumerate().map(|(at, name)| format!("{name} {} dari {}", count(at, UNDERCUT), nights(at))).collect::<Vec<_>>().join(", ");
+        out.sections.insert(place, Section::new("Kalender harga 90 malam", table)
+            .chart(ChartSpec::calendar("Selisih penjual termurah terhadap Situs Resmi, 90 malam ke depan", "Malam mana yang tampil lebih murah di penjual lain?", &[1, 2, 3], OFFICIAL).neutral(2.0).details(&[4, 5, 6]))
+            .note(format!("Setiap kotak membandingkan penjual termurah dengan Situs Resmi pada pengambilan yang sama, diambil {when}. Undercut berarti lebih dari 2% di bawah Situs Resmi. Malam Undercut: {told}. Malam tanpa harga hanya ada di kalendernya. {DISPLAYED}")));
         out.settle();
     }
+}
+
+/// Tanggal pengambilan malam yang punya harga sebanding, untuk properti yang dilaporkan.
+fn taken(spots: &[Spot; 3], only: Option<crate::sales_scope::Property>) -> impl Iterator<Item = NaiveDate> {
+    spots.iter().zip(PROPERTIES).filter(move |(spot, name)| spot.lowest.is_some() && only.is_none_or(|property| property.label().ends_with(name))).filter_map(|(spot, _)| spot.taken)
 }
 
 #[cfg(test)]
@@ -942,30 +983,56 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let today: NaiveDate = "2026-12-31".parse().unwrap();
         capture(folder.path(), "Canggu", "2026-12-31", "2026-12-31", &[("Agoda", -1.0), ("Traveloka", 6.0)]);
-        assert!(PriceNights::read(folder.path(), today, 30).is_none(), "satu malam bukan pola");
+        assert!(PriceNights::read(folder.path(), today).is_some_and(|nights| nights.open == [today]));
         capture(folder.path(), "Canggu", "2027-01-01", "2026-12-31", &[("Agoda", -5.0), ("Traveloka", -12.0)]);
         capture(folder.path(), "Canggu", "2027-01-02", "2026-12-31", &[]);
         capture(folder.path(), "Canggu", "2027-01-04", "2026-12-29", &[("Agoda", 4.0)]);
         capture(folder.path(), "Uluwatu", "2026-12-31", "2026-12-31", &[("Agoda", 0.0)]);
-        let nights = PriceNights::read(folder.path(), today, 30).unwrap();
+        let nights = PriceNights::read(folder.path(), today).unwrap();
         let report = |only| {
             let mut out = PriceCheck::read(folder.path(), today).unwrap().document(only, today).unwrap();
-            nights.extend(&mut out, only, today);
+            let end = out.sections.len();
+            nights.extend(&mut out, end, only, today);
             out.validate().unwrap();
             serde_json::to_value(&out).unwrap()
         };
         let one = report(Some(Property::Canggu));
         let section = one["sections"].as_array().unwrap().last().unwrap();
-        // Malam tanpa penawaran (2 Januari) dan tanpa cuplikan (3 Januari) tetap kosong, dan berhenti di malam terakhir yang terbaca.
-        assert_eq!(section["table"]["rows"], json!([["2026-12-31", -1.0, "Agoda"], ["2027-01-01", -12.0, "Traveloka"], ["2027-01-02", null, "—"], ["2027-01-03", null, "—"], ["2027-01-04", 4.0, "Agoda"]]));
-        assert!(one["findings"].as_array().unwrap().iter().any(|text| text.as_str().unwrap().starts_with("Canggu: 1 dari 3 malam punya penawaran lebih dari 2% di bawah Situs Resmi. Terjauh 1 Januari 2027, −12% di Traveloka")), "{}", one["findings"]);
+        // Selalu 90 malam dan tiga properti. Malam tanpa penawaran (2 Januari) dan tanpa cuplikan (3 Januari) tetap kosong.
+        let rows = section["table"]["rows"].as_array().unwrap();
+        assert_eq!((rows.len(), &rows[89][0]), (90, &json!("2027-03-30")));
+        assert_eq!(rows[..5], [
+            json!(["2026-12-31", 0.0, -1.0, null, "Agoda", "Agoda", "—"]), json!(["2027-01-01", null, -12.0, null, "—", "Traveloka", "—"]),
+            json!(["2027-01-02", null, null, null, "—", "—", "—"]), json!(["2027-01-03", null, null, null, "—", "—", "—"]), json!(["2027-01-04", null, 4.0, null, "—", "Agoda", "—"]),
+        ]);
+        assert!(one["findings"].as_array().unwrap().iter().any(|text| text == "Selisih terjauh di Canggu: 1 Januari 2027, −12% di Traveloka. Undercut pada 1 dari 3 malam yang sebanding."), "{}", one["findings"]);
+        let kpi = |document: &Value, name: &str| document["kpis"].as_array().unwrap().iter().find(|kpi| kpi["label"] == name).unwrap()["value"].as_f64().unwrap();
+        assert_eq!((kpi(&one, "Malam Undercut, Canggu"), kpi(&one, "Malam Parity, Canggu").round()), (1.0, 33.0));
         assert_eq!(one["status"], "parsial");
-        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Harga per malam inap" && gap["reason"] == "Dari 30 malam yang diperiksa, yang punya harga sebanding: Canggu 3."), "{}", one["missing"]);
-        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Kesegaran harga per malam" && gap["reason"].as_str().unwrap().contains("2 hari lalu")));
-        // Uluwatu hanya punya satu malam, jadi tidak digambar sebagai garis bersama Canggu.
+        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Harga per malam inap" && gap["reason"] == "Dari 90 malam ke depan, yang punya harga sebanding: Canggu 3."), "{}", one["missing"]);
+        assert!(one["missing"].as_array().unwrap().iter().any(|gap| gap["title"] == "Kesegaran harga per malam" && gap["reason"] == "1 malam memakai harga yang lebih lama dari jadwalnya. Tertua diambil 2 hari lalu."), "{}", one["missing"]);
+        // Ketiga properti dijumlah bila laporannya untuk semuanya.
         let all = report(None);
-        assert_eq!(all["sections"].as_array().unwrap().last().unwrap()["table"]["columns"].as_array().unwrap().len(), 3);
-        assert_eq!(report(Some(Property::Uluwatu))["sections"].as_array().unwrap().len(), 1);
+        assert_eq!((kpi(&all, "Malam Undercut, semua properti"), kpi(&all, "Malam Parity, semua properti")), (1.0, 50.0));
+        // Malam jauh dibaca setiap Senin, jadi umur sampai tujuh hari masih sesuai jadwal.
+        capture(folder.path(), "Canggu", "2027-02-10", "2026-12-28", &[("Agoda", 1.0)]);
+        let far = PriceNights::read(folder.path(), today).unwrap();
+        let mut out = PriceCheck::read(folder.path(), today).unwrap().document(None, today).unwrap();
+        far.extend(&mut out, 0, None, today);
+        assert!(out.missing.iter().any(|gap| gap.reason.starts_with("1 malam memakai harga yang lebih lama")));
+    }
+
+    #[test]
+    fn a_seller_is_named_by_the_exact_two_percent_rule() {
+        use crate::sales_scope::Property;
+        let folder = tempfile::tempdir().unwrap();
+        let today: NaiveDate = "2026-12-31".parse().unwrap();
+        capture(folder.path(), "Ubud", "2026-12-31", "2026-12-31", &[("Agoda", -2.001), ("Traveloka", -2.0), ("Expedia", 2.0), ("Trip.com", 2.001)]);
+        let out = PriceCheck::read(folder.path(), today).unwrap().document(Some(Property::Ubud), today).unwrap();
+        out.validate().unwrap();
+        let rows = serde_json::to_value(&out).unwrap()["sections"][0]["table"]["rows"].clone();
+        let told: Vec<_> = rows.as_array().unwrap().iter().map(|row| (row[0].as_str().unwrap(), row[2].as_f64().unwrap(), row[4].as_str().unwrap())).collect();
+        assert_eq!(told, [(OFFICIAL, 0.0, "Acuan"), ("Agoda", -20_010.0, "Undercut"), ("Traveloka", -20_000.0, "Parity"), ("Expedia", 20_000.0, "Parity"), ("Trip.com", 20_010.0, "Website unggul")]);
     }
 
     #[test]

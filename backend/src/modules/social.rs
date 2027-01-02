@@ -22,6 +22,12 @@ pub(super) const PLATFORMS: [(&str, &str, &str); 5] = [
     ("pinterest", "Pinterest", "Akun Pinterest merek belum dipilih di Windsor.ai."),
     ("tiktok", "TikTok", "Akun TikTok merek belum dipilih di Windsor.ai."),
 ];
+/// Tujuh brand di Brief AI Office, sesudah halaman LinkedIn GRÜN Resorts yang mewakili ketiga properti. Brand tanpa akun
+/// terhubung tetap dapat dipilih, supaya kekosongannya terlihat dan tidak diisi angka brand lain.
+pub(super) const BRANDS: [(&str, &str); 8] = [
+    ("grun-resorts", "GRÜN Resorts"), ("grun-uluwatu", "GRÜN Uluwatu"), ("grun-canggu", "GRÜN Canggu"), ("grun-ubud", "GRÜN Ubud"),
+    ("grun-retreat", "GRÜN Retreat"), ("bukit-restaurant", "Bukit Restaurant"), ("stilt-studios", "Stilt Studios"), ("family-village", "Family Village"),
+];
 const POSTS: usize = 10;
 /// Skor konten menurut Brief AI Office (M5): interaksi berbobot dibagi median 90 hari untuk akun dan format yang sama.
 const SCORE_DAYS: u64 = 90;
@@ -51,7 +57,7 @@ fn median(mut values: Vec<u64>) -> Option<f64> {
 pub(super) const METRICS: [(&str, &str); 5] = [("tayangan", "Tayangan"), ("reach", "Reach"), ("interaksi", "Interaksi"), ("engagement-rate", "Engagement rate"), ("followers", "Followers baru")];
 
 pub(super) fn brand(slug: &str) -> &'static str {
-    PAGES.iter().find(|page| page.2 == slug).map_or("", |page| page.1)
+    BRANDS.iter().find(|known| known.0 == slug).map_or("", |known| known.1)
 }
 
 pub(super) fn platform(slug: &str) -> &'static str {
@@ -204,7 +210,7 @@ impl Feed {
             let first = end - Days::new(series.impressions.len() as u64 - 1);
             Ok(Channel {
                 platform: PLATFORMS.iter().find(|known| known.0 == series.platform).context("Platform fixture tidak dikenal.")?.0,
-                brand: PAGES.iter().find(|page| page.2 == series.brand).context("Merek fixture tidak dikenal.")?.2,
+                brand: BRANDS.iter().find(|known| known.0 == series.brand).context("Merek fixture tidak dikenal.")?.0,
                 days: series.impressions.iter().enumerate().map(|(at, impressions)| (first + Days::new(at as u64), Daily {
                     impressions: *impressions, reach: series.reach[at], engagements: series.engagements[at], follows: series.follows[at],
                 })).collect(),
@@ -285,7 +291,8 @@ impl Feed {
         let mut chosen: Vec<_> = self.channels.iter().filter(|channel| on.is_none_or(|slug| channel.platform == slug) && of.is_none_or(|slug| channel.brand == slug)).collect();
         if chosen.is_empty() {
             let reason = on.and_then(|slug| PLATFORMS.iter().find(|known| known.0 == slug)).filter(|known| !self.channels.iter().any(|channel| channel.platform == known.0)).map(|known| known.2);
-            return Err(reason.map_or_else(|| "Merek ini belum punya akun yang terbaca di kanal itu.".into(), str::to_owned));
+            let read = self.channels.iter().filter(|channel| on.is_none_or(|slug| channel.platform == slug)).map(|channel| channel.name()).collect::<Vec<_>>().join(", ");
+            return Err(reason.map_or_else(|| format!("Akun {} belum terhubung{}. Yang terbaca: {read}.", of.map_or("brand ini", brand), on.map_or_else(String::new, |slug| format!(" di {}", platform(slug)))), str::to_owned));
         }
         // Urutan tetap: kanal menurut daftarnya, lalu GRÜN Resorts sebelum Stilt Studios seperti di Morning Board.
         chosen.sort_by_key(|channel| (PLATFORMS.iter().position(|known| known.0 == channel.platform), channel.brand));
@@ -609,5 +616,11 @@ mod tests {
         let feed = Feed::fixture(range(7).end).unwrap();
         assert!(feed.document(Some("pinterest"), None, "tayangan", range(7)).err().unwrap().contains("Pinterest"));
         assert!(feed.document(Some("instagram"), Some("stilt-studios"), "tayangan", range(7)).is_err());
+        // Ketujuh brand di Brief dapat dipilih. Yang belum punya akun menyebut dirinya, bukan angka brand lain.
+        for (slug, name) in BRANDS.into_iter().filter(|known| !feed.channels.iter().any(|channel| channel.brand == known.0)) {
+            let reason = feed.document(Some("linkedin"), Some(slug), "tayangan", range(7)).err().unwrap();
+            assert_eq!(reason, format!("Akun {name} belum terhubung di LinkedIn. Yang terbaca: LinkedIn · GRÜN Resorts, LinkedIn · Stilt Studios."));
+        }
+        assert!(PAGES.iter().all(|page| brand(page.2) == page.1), "nama brand sama dengan halaman LinkedIn-nya");
     }
 }

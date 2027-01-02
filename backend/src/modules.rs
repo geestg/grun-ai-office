@@ -117,7 +117,7 @@ pub(crate) fn draft(sources: &Sources, kind: Kind, property: Option<Property>, r
     let today = now.with_timezone(&WITA).date_naive();
     Ok(match kind {
         Kind::SocialMedia => social_document(None, None, social::METRICS[0].0, range)?,
-        Kind::Pricing => pricing_document(sources, property, today, 30)?,
+        Kind::Pricing => pricing_document(sources, property, today, 30, price_nights(sources, today).as_ref(), today)?,
         Kind::RepeatGuest if synthetic() => Ok(guests::Guests::fixture()?.document()),
         Kind::RepeatGuest => Err(guests::UNAVAILABLE.into()),
         _ => bail!("Jenis laporan ini bukan analisis fungsi."),
@@ -191,16 +191,23 @@ fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -
     Ok(Module { result: sales::read(sources, kind_of, site, range, now), filters: vec![kind, place, period], version: None })
 }
 
-fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate, days: usize) -> Result<Result<Document, String>> {
+fn price_nights(sources: &Sources, today: NaiveDate) -> Option<PriceNights> {
+    PriceNights::read(sources.hotels.as_deref()?, today)
+}
+
+/// `night` adalah malam inap yang harga penjualnya ditampilkan.
+fn pricing_document(sources: &Sources, only: Option<Property>, today: NaiveDate, days: usize, nights: Option<&PriceNights>, night: NaiveDate) -> Result<Result<Document, String>> {
+    let prices = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, night));
     if synthetic() {
-        return Ok(Ok(pricing::Cockpit::fixture(today)?.document(only, days)?));
+        let mut out = pricing::Cockpit::fixture(today)?.document(only, days)?;
+        pricing::shown_prices(&mut out, prices.and_then(|check| check.document(only, today)), nights, only, today);
+        out.settle();
+        return Ok(Ok(out));
     }
     let record = sources.forecast.as_deref().and_then(|path| crate::on_the_books::Forecast::load(path).inspect_err(|error| eprintln!("Forecast VHP: {error:#}")).ok());
-    let prices = sources.hotels.as_deref().and_then(|directory| PriceCheck::read(directory, today));
-    let nights = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, today, days));
     let property = only.unwrap_or(Property::Uluwatu);
     let pickup = sources.sales.as_deref().and_then(|sales| sales.direct()).and_then(|direct| pricing::pickup(direct, property, today));
-    Ok(pricing::current(record.as_ref(), prices.as_ref(), nights.as_ref(), pickup, property, today, days))
+    Ok(pricing::current(record.as_ref(), prices.as_ref(), nights, pickup, property, today, days))
 }
 
 /// Harga hotel pembanding dan peringkat OTA. Tanpa sumber yang disetujui, hanya alasannya yang tampil.
@@ -228,8 +235,18 @@ fn pricing_yielding(sources: &Sources, query: &Query, now: DateTime<FixedOffset>
     }
     let place = choose(query, "properti", "Properti", &options, "uluwatu");
     let horizon = choose(query, "rentang", "Rentang", &[("30", "30 hari"), ("90", "90 hari"), ("120", "120 hari")], "30");
-    let result = pricing_document(sources, property(&place.value), now.date_naive(), horizon.value.parse()?)?;
-    Ok(Module { filters: vec![kind, place, horizon], result, version: None })
+    let today = now.date_naive();
+    let nights = price_nights(sources, today);
+    let mut filters = vec![kind, place, horizon];
+    // Malam yang dipilih di kalender harga. Tanpa harga tersimpan, tidak ada yang dapat dipilih.
+    let open: Vec<_> = nights.iter().flat_map(|nights| &nights.open).map(|night| (night.to_string(), crate::briefing::day(*night))).collect();
+    if let Some((first, _)) = open.first() {
+        let options: Vec<_> = open.iter().map(|(id, name)| (id.as_str(), name.as_str())).collect();
+        filters.push(choose(query, "malam", "Malam inap", &options, first));
+    }
+    let night = filters.get(3).map_or(Ok(today), |chosen| chosen.value.parse())?;
+    let result = pricing_document(sources, property(&filters[1].value), today, filters[2].value.parse()?, nights.as_ref(), night)?;
+    Ok(Module { filters, result, version: None })
 }
 
 fn social_document(platform: Option<&str>, brand: Option<&str>, metric: &str, range: DateRange) -> Result<Result<Document, String>> {
@@ -256,7 +273,7 @@ fn social_media(query: &Query, now: DateTime<FixedOffset>) -> Result<Module> {
     platforms.extend(social::PLATFORMS.iter().map(|known| (known.0, known.1)));
     let platform = choose(query, "platform", "Platform", &platforms, "semua");
     let mut brands = vec![("semua", "Semua brand")];
-    brands.extend(["grun-resorts", "stilt-studios"].map(|slug| (slug, social::brand(slug))));
+    brands.extend(social::BRANDS);
     let brand = choose(query, "brand", "Brand", &brands, "semua");
     let mut metrics = social::METRICS.to_vec();
     metrics.push(patterns::CHOICE);

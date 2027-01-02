@@ -26,15 +26,23 @@ export function runs(values) {
   });
   return out;
 }
-// Yang dibaca saat satu elemen ditunjuk: namanya, semua serinya dengan satuan, dan keadaannya.
-export function reading(spec, measure, row) {
+// Yang dibaca saat satu elemen ditunjuk: namanya, semua serinya dengan satuan, dan keadaannya. Kotak kalender milik satu seri.
+export function reading(spec, measure, row, only) {
   const { series, outliers } = spec.measures[measure];
+  if (spec.calendar) {
+    const { label, shown } = series[only];
+    const kind = spec.calendar.legend[spec.calendar.levels[only][row]];
+    // Selisih harga menyebut penjualnya. Posisi OTA menyebut nomornya, atau keadaannya bila tidak punya nomor.
+    const value = spec.baseline ? { label: spec.details?.[only].shown[row] || spec.baseline.label, shown: shown[row] ?? GAP } : { label: 'Posisi', shown: shown[row] ?? kind ?? GAP };
+    return { name: `${label}, ${long(spec.labels[row])}`, values: [value], states: [kind].filter((text) => text && text !== value.shown) };
+  }
   const values = series.map(({ label, shown, values: raw }) => ({ label, shown: shown[row] ?? GAP, zero: raw[row] === 0 }));
+  if (spec.details) values.push(...spec.details.map(({ label, shown }) => ({ label, shown: shown[row] ?? GAP })));
   const states = [
     spec.partial.includes(row) && 'Masih parsial, nilainya bisa berubah.',
     outliers.includes(row) && 'Pencilan: jauh di atas hari-hari lain pada periode ini.',
-    values.every(({ zero }) => zero) && 'Nol tercatat di sumber.',
-    spec.form === 'diverging' && Math.abs(series[0].values[row] ?? 0) <= spec.neutral && `Setara dengan ${spec.baseline.label}.`,
+    !spec.details && values.every(({ zero }) => zero) && 'Nol tercatat di sumber.',
+    spec.form === 'diverging' && !spec.details && Math.abs(series[0].values[row] ?? 0) <= spec.neutral && `Setara dengan ${spec.baseline.label}.`,
   ].filter(Boolean);
   const column = spec.grid?.columns[Math.max(...spec.grid.cells.map((cells) => cells.indexOf(row)))];
   return { name: [long(spec.labels[row]), column].filter(Boolean).join(', '), values, states };
@@ -45,7 +53,7 @@ const spoken = ({ name, values, states }) => `${name}: ${values.map(({ label, sh
 const TONES = { diverging: (value, spec) => (Math.abs(value) <= spec.neutral ? 'equal' : value < 0 ? 'below' : 'above') };
 
 // Batang mendatar: peringkat, perbandingan periode, selisih, dan capaian. Semuanya berpangkal di nol.
-function bars(spec, measure, { limit, mark, kept }) {
+function bars(spec, measure, { limit, mark, kept, full }) {
   const { series, order } = spec.measures[measure];
   const rows = order.slice(0, limit);
   const drawn = spec.form === 'bullet' ? series.slice(0, 1) : series;
@@ -54,12 +62,15 @@ function bars(spec, measure, { limit, mark, kept }) {
   const span = high - low || 1;
   const at = (value) => pct(((value - low) / span) * 100);
   const room = Math.max(...rows.flatMap((row) => drawn.map(({ shown }) => (shown[row] ?? GAP).length)));
+  const details = full ? spec.details || [] : [];
   const nodes = rows.map((row) => {
     const node = kept?.get(row) || mark(row, el('span', { textContent: spec.labels[row] }), el('b', {}, ...drawn.flatMap((_, s) => {
       const parts = [el('i'), el('em')];
       for (const part of parts) part.dataset.s = s;
       return parts;
-    }), spec.form === 'bullet' && el('s')));
+    }), spec.form === 'bullet' && el('s')), ...details.map(({ shown }) => el('small', { textContent: shown[row] ?? GAP })));
+    // Status dibaca dengan tandanya sendiri, jadi warnanya tidak berdiri sendiri.
+    if (details.length) node.lastElementChild.dataset.tone = TONES[spec.form]?.(series[0].values[row] ?? 0, spec) || '';
     drawn.forEach(({ values, shown }, s) => {
       const [bar, value] = node.querySelectorAll(`[data-s="${s}"]`);
       const known = values[row];
@@ -81,7 +92,8 @@ function bars(spec, measure, { limit, mark, kept }) {
     return node;
   });
   const zero = at(0);
-  return { nodes, style: { '--zero': zero, '--room': `${room + 1}ch`, '--room-left': low < 0 ? `${room + 1}ch` : '0px' }, hidden: order.length - rows.length };
+  if (details.length) nodes.unshift(el('div', { className: 'heads', ariaHidden: 'true' }, ...['Penjual', series[0].label, ...details.map(({ label }) => label)].map((textContent) => el('small', { textContent }))));
+  return { nodes, detailed: details.length > 0, count: rows.length, style: { '--zero': zero, '--room': `${room + 1}ch`, '--room-left': low < 0 ? `${room + 1}ch` : '0px' }, hidden: order.length - rows.length };
 }
 
 // Tempat paling lengang di sepanjang garis acuan untuk namanya, di atas atau di bawahnya. Yang dihitung adalah garis di
@@ -168,12 +180,42 @@ function heatmap(spec, measure, { mark }) {
       return node;
     })])] };
 }
-const FORMS = { line, heatmap };
+// Satu baris per seri dan satu kotak per tanggal. Tanggalnya dibagi menjadi potongan 15 malam yang berjajar selama muat,
+// lalu turun ke bawah di layar sempit dengan nama baris yang sama.
+const BAND = 15;
+function calendar(spec, measure, { mark }) {
+  const { series } = spec.measures[measure];
+  const { levels } = spec.calendar;
+  // Nama baris terpanjang menentukan lebar kolomnya di setiap potongan.
+  const name = Math.max(...series.map(({ label }) => label.length));
+  // Kalender mingguan hanya punya sedikit kotak per potongan, jadi tanggalnya ditulis setiap empat pekan.
+  const step = new Date(spec.labels[1]) - new Date(spec.labels[0]) > 86400e3 ? 4 : BAND;
+  const placed = (node, rule) => { for (const [key, value] of Object.entries(rule)) node.style.setProperty(key, value); return node; };
+  const bands = Array.from({ length: Math.ceil(spec.labels.length / BAND) }, (_, b) => {
+    const from = b * BAND;
+    const days = spec.labels.slice(from, from + BAND);
+    const dates = days.flatMap((date, d) => (d % step ? [] : [placed(el('small', { className: 'date', textContent: short(date) }), { '--at': d + 1, '--span': Math.min(step, days.length - d) })]));
+    return el('div', { className: 'band' }, ...dates, ...series.flatMap(({ label }, s) => [
+      placed(el('span', { textContent: label }), { 'grid-row': s + 2 }),
+      ...days.map((_, d) => {
+        const row = from + d;
+        if (levels[s][row] === null) return placed(el('div', { className: 'cell none', title: `${label}, ${long(spec.labels[row])}: ${spec.details?.[s].shown[row] || GAP}` }), { 'grid-row': s + 2 });
+        const node = placed(mark(row, s), { 'grid-row': s + 2 });
+        node.classList.add('cell');
+        node.dataset.level = levels[s][row];
+        return node;
+      }),
+    ]));
+  });
+  return { nodes: bands, style: { '--band': Math.min(BAND, spec.labels.length), '--name': `calc(${name}ch + 8px)` } };
+}
+const FORMS = { line, heatmap, calendar };
 
 // ---------- grafik ----------
 // `mini` untuk Morning Board dan daftar fungsi: tanpa sumbu, tanpa interaksi. `onPick(row, elemen)` dipakai kartu laporan dan
 // arsip; `hint` menyebut akibatnya bagi pembaca layar.
-export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}) {
+// `full` menampilkan rincian setiap batang beserta seluruh barisnya, di panel baca.
+export function chart(spec, { limit = 15, mini = false, full = false, onPick, hint = '' } = {}) {
   const plot = el('div');
   const tip = el('div', { className: 'tip', hidden: true });
   const caption = el('figcaption', { textContent: spec.title, title: spec.purpose });
@@ -184,10 +226,14 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
   let measure = 0;
   let marks = new Map();
 
+  // Kotak kalender dikenali dari tanggal dan serinya; bentuk lain cukup dari barisnya.
+  const key = (node) => (spec.calendar ? `${node.dataset.row}/${node.dataset.s}` : Number(node.dataset.row));
+  const read = (node) => reading(spec, measure, Number(node.dataset.row), Number(node.dataset.s ?? 0));
   function mark(row, ...children) {
-    const node = el(mini ? 'div' : 'button', { className: 'mark' }, ...children);
+    const node = el(mini ? 'div' : 'button', { className: 'mark' }, ...(spec.calendar ? [] : children));
     node.dataset.row = row;
-    marks.set(row, node);
+    if (spec.calendar) [node.dataset.s] = children;
+    marks.set(key(node), node);
     if (mini) return node;
     node.type = 'button';
     node.tabIndex = -1;
@@ -199,8 +245,8 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
     const kept = fresh || !bar ? null : marks;
     const before = !fresh && form === 'line' ? shapeOf(plot) : null;
     marks = new Map(kept || []);
-    const drawn = (FORMS[form] || bars)(spec, measure, { limit, mark, mini, kept });
-    plot.className = `plot ${bar ? 'bars' : form}`;
+    const drawn = (FORMS[form] || bars)(spec, measure, { limit: full && spec.details ? Infinity : limit, mark, mini, kept, full });
+    plot.className = `plot ${bar ? 'bars' : form}${drawn.detailed ? ' detailed' : ''}`;
     plot.dataset.form = form;
     for (const [name, value] of Object.entries(drawn.style)) plot.style.setProperty(name, value);
     if (kept) reorder(plot, drawn.nodes); else plot.replaceChildren(...drawn.nodes);
@@ -208,15 +254,17 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
     for (const [row, node] of marks) if (!node.isConnected && !drawn.nodes.includes(node)) marks.delete(row);
     if (form === 'diverging' && !mini) plot.dataset.baseline = `${spec.baseline.label} = 0${spec.measures[measure].unit === 'change' ? '%' : ''}`; else delete plot.dataset.baseline;
     const { series } = spec.measures[measure];
-    if (mini) { plot.role = 'img'; plot.ariaLabel = `${spec.title}. ${[...marks.keys()].map((row) => spoken(reading(spec, measure, row))).join(' ')}`; }
+    if (mini) { plot.role = 'img'; plot.ariaLabel = `${spec.title}. ${[...marks.values()].map((node) => spoken(read(node))).join(' ')}`; }
     else {
       plot.role = 'group';
       plot.ariaLabel = `${spec.title}. Panah untuk berpindah.`;
-      for (const [row, node] of marks) node.ariaLabel = [spoken(reading(spec, measure, row)), hint].filter(Boolean).join(' ');
+      for (const node of marks.values()) node.ariaLabel = [spoken(read(node)), hint].filter(Boolean).join(' ');
       const first = form === 'line' ? marks.get(spec.labels.length - 1) : [...marks.values()][0];
       for (const node of marks.values()) node.tabIndex = node === first ? 0 : -1;
     }
-    legend.replaceChildren(...(series.length > 1 && form !== 'bullet' ? series.map(({ label }, s) => {
+    if (spec.calendar) legend.replaceChildren(...spec.calendar.legend.map((text, level) => { const key = el('i'); key.dataset.level = level; return el('span', {}, key, text); })
+      .filter((_, level) => spec.calendar.levels.some((row) => row.includes(level))));
+    else legend.replaceChildren(...(series.length > 1 && form !== 'bullet' ? series.map(({ label }, s) => {
       const key = el('i');
       key.dataset.s = s;
       if (mini) return el('span', {}, key, label);
@@ -230,12 +278,13 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
     }) : []));
     const step = /^\d{2}\.00$/.test(spec.labels[0]) ? 'jam' : 'tanggal';
     note.textContent = [
-      drawn.hidden > 0 && `${drawn.nodes.length} dari ${drawn.nodes.length + drawn.hidden} baris. Seluruhnya ada di PDF dan HTML.`,
+      drawn.hidden > 0 && `${drawn.count} dari ${drawn.count + drawn.hidden} baris. Seluruhnya ada di PDF dan HTML.`,
       drawn.absent > 0 && `${drawn.absent} dari ${spec.labels.length} ${step} belum tersedia, garisnya terputus di sana.`,
       drawn.broken && `Garis terputus di ${step} yang datanya belum tersedia.`,
       form === 'line' && spec.partial.length > 0 && 'Titik kosong masih parsial.',
       spec.measures[measure].outliers.length > 0 && 'Pencilan: jauh di atas hari lain.',
       form === 'heatmap' && 'Makin gelap, makin besar. Tanda — berarti tidak tercatat.',
+      form === 'calendar' && `${onPick ? 'Pilih satu kotak untuk melihat harga setiap penjual malam itu. ' : ''}${spec.calendar.note}`,
       form === 'bullet' && `Garis tegak: ${series[1].label.toLowerCase()}.`,
       spec.context.stale && 'Datanya usang.',
     ].filter(Boolean).join(' ');
@@ -254,15 +303,23 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
     }) : []));
   }
 
+  // Panah naik dan turun pindah properti pada malam yang sama. Baris tanpa harga malam itu dilewati.
+  function beside({ dataset: { row, s } }, name) {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[name];
+    if (!step) return null;
+    for (let at = Number(s) + step; at >= 0 && at < spec.calendar.levels.length; at += step) if (marks.has(`${row}/${at}`)) return marks.get(`${row}/${at}`);
+    return marks.get(`${row}/${s}`);
+  }
+
   // Keterangan angka mengikuti elemen yang ditunjuk, difokus, atau disentuh, dan tidak keluar dari grafiknya.
   function tell(node) {
     if (!node) { tip.hidden = true; return; }
-    const { name, values, states } = reading(spec, measure, Number(node.dataset.row));
+    const { name, values, states } = read(node);
     const { source, status } = spec.context;
     tip.replaceChildren(el('strong', { textContent: name }), ...values.map(({ label, shown }, s) => {
       const key = el('i');
       key.dataset.s = s;
-      return el('p', {}, values.length > 1 && spec.form !== 'bullet' && key, el('span', { textContent: label }), el('b', { textContent: shown }));
+      return el('p', {}, values.length > 1 && spec.form !== 'bullet' && !spec.details && key, el('span', { textContent: label }), el('b', { textContent: shown }));
     }), ...states.map((textContent) => el('small', { textContent })), el('small', { textContent: [source, status].filter(Boolean).join(' · ') }));
     tip.hidden = false;
     const [frame, box] = [figure.getBoundingClientRect(), node.getBoundingClientRect()];
@@ -274,20 +331,27 @@ export function chart(spec, { limit = 15, mini = false, onPick, hint = '' } = {}
   }
   if (!mini) {
     const under = (e) => e.target.closest('.mark');
-    plot.addEventListener('pointerover', (e) => tell(under(e)));
+    // Isi yang bergeser di bawah penunjuk yang diam bukan pilihan pembaca.
+    let place = '';
+    plot.addEventListener('pointerover', (e) => {
+      const here = `${e.clientX},${e.clientY}`;
+      tell(here === place ? null : under(e));
+      place = here;
+    });
     plot.addEventListener('pointerleave', () => tell(plot.querySelector('.mark:focus-visible')));
     plot.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) tell(under(e)); });
     plot.addEventListener('focusout', () => tell(null));
-    plot.addEventListener('click', (e) => { const node = under(e); if (node) { tell(node); onPick?.(Number(node.dataset.row), node); } });
+    plot.addEventListener('click', (e) => { const node = under(e); if (node) { tell(node); onPick?.(Number(node.dataset.row), node, spec); } });
     plot.addEventListener('keydown', (e) => {
       const list = [...plot.querySelectorAll('.mark')];
+      if (spec.calendar) list.sort((a, b) => a.dataset.s - b.dataset.s || a.dataset.row - b.dataset.row);
       const at = list.indexOf(under(e));
       const by = { ArrowRight: 1, ArrowDown: spec.grid ? spec.grid.columns.length : 1, ArrowLeft: -1, ArrowUp: spec.grid ? -spec.grid.columns.length : -1, Home: -at, End: list.length - 1 - at }[e.key];
       if (e.key === 'Escape' && !tip.hidden) { tip.hidden = true; e.stopPropagation(); return; }
       if (by === undefined || at < 0) return;
       e.preventDefault();
       e.stopPropagation();
-      const next = list[Math.min(Math.max(at + by, 0), list.length - 1)];
+      const next = (spec.calendar && beside(list[at], e.key)) || list[Math.min(Math.max(at + by, 0), list.length - 1)];
       for (const node of list) node.tabIndex = node === next ? 0 : -1;
       next.focus({ preventScroll: true });
     });

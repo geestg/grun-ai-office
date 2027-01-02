@@ -170,7 +170,7 @@ test('Analisis fungsi: filter dari backend, dokumen, PDF, dan HTML dari angka ya
     ['b2b-mail', []],
     ['sales-pick-up?laporan=per-jam&properti=canggu', ['line', 'diverging']],
     ['pricing-yielding?laporan=pembanding&properti=ubud', ['line', 'ranking']],
-    ['pricing-yielding?laporan=peringkat-ota&properti=uluwatu', ['grouped', 'ranking']],
+    ['pricing-yielding?laporan=peringkat-ota&properti=uluwatu', ['calendar', 'grouped', 'ranking']],
     ['b2b-mail?laporan=kotak-masuk', ['ranking', 'line']],
   ]) {
     const { document, reason, filters } = await module(path);
@@ -343,13 +343,17 @@ test('Traceability matrix: setiap file acuan punya target, dan setiap bukti yang
   for (const name of ['Sales Production (4)', 'Pick Up GRÜN Uluwatu', 'Pricing Cockpit', 'Yielding & Sales', 'Brief AI Office', 'Morning Board', 'Guest Happiness Board', 'Tamu repeater', 'Sales priorities', 'LinkedIn kedua brand', 'Social media candidates', 'VHP Direct API']) {
     assert.ok(text.includes(name), name);
   }
-  const rows = text.split('\n').filter((line) => line.split(' | ').length === 9 && !line.startsWith('| Fungsi bisnis') && !line.startsWith('| ---')).map((line) => line.slice(2, -2).split(' | '));
+  const rows = text.split('\n').filter((line) => line.split(' | ').length === 10 && !line.startsWith('| Fungsi bisnis') && !line.startsWith('| ---')).map((line) => line.slice(2, -2).split(' | '));
   assert.ok(rows.length > 50);
-  const level = rows.map((row) => Number(row[7][0]));
+  const level = rows.map((row) => Number(row[8][0]));
   assert.ok(level.every((at) => at >= 1 && at <= 5));
   const counted = text.match(/\| Baris \| (.+) \|/)[1].split(' | ').map(Number);
   assert.deepEqual(counted, [...[1, 2, 3, 4, 5].map((at) => level.filter((found) => found === at).length), level.length]);
-  for (const [fungsi, , , , backend, dashboard, tes, status, hambatan] of rows) {
+  // Persyaratan asli dan keputusan pengembangan dibedakan. Tambahan teknis tidak pernah menjadi target.
+  for (const origin of ['Acuan', 'Keputusan', 'Teknis']) {
+    assert.equal(rows.filter((row) => row[1] === origin).length, Number(text.match(new RegExp(`\\| ${origin} \\| [^|]+ \\| (\\d+) \\|`))[1]), origin);
+  }
+  for (const [fungsi, , , , , backend, dashboard, tes, status, hambatan] of rows) {
     for (const [, path] of `${backend} ${dashboard} ${tes}`.matchAll(/`([^` ]+\/[^` ]+)`/g)) {
       if (!path.startsWith('/')) await access(new URL(`../${path}`, import.meta.url));
     }

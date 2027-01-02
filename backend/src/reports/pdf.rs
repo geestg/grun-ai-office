@@ -1,6 +1,6 @@
 //! Penulis PDF kecil untuk laporan: A4, Helvetica bawaan pembaca PDF, teks tetap dapat disalin dan dicari.
 
-use super::{Document, Section, Table, chart::{self, Anchor, Ink, Shape, Tip}, shown};
+use super::{Document, Section, chart::{self, Anchor, Ink, Shape, Tip}, shown};
 use std::fmt::Write as _;
 
 const WIDTH: f64 = 595.0;
@@ -243,6 +243,10 @@ impl Pages {
         if !drawing.legend.is_empty() {
             let mut x = EDGE;
             for (color, name) in &drawing.legend {
+                if x > EDGE && x + 11.0 + text_width(name, 8.5, false) > EDGE + ROOM {
+                    x = EDGE;
+                    self.y += 12.0;
+                }
                 self.fill(x, self.y + 3.0, 7.0, 7.0, &rgb(color));
                 self.text(x + 11.0, self.y + 9.5, name, 8.5, false, MUTED);
                 x += text_width(name, 8.5, false) + 28.0;
@@ -255,7 +259,8 @@ impl Pages {
         self.y += 6.0;
     }
 
-    fn table(&mut self, table: &Table) {
+    fn table(&mut self, section: &Section) {
+        let table = &section.table;
         const SIZE: f64 = 8.5;
         const PAD: f64 = 8.0;
         let count = table.columns.len();
@@ -263,7 +268,7 @@ impl Pages {
             row.iter().zip(&table.columns).map(|(value, column)| shown(value, column.unit).unwrap_or_else(|| "belum tersedia".into())).collect()
         };
         let head: Vec<_> = table.columns.iter().map(|column| column.label.clone()).collect();
-        let body: Vec<_> = table.rows.iter().map(cells).collect();
+        let body: Vec<_> = section.written().map(|(_, row)| cells(row)).collect();
         let total = table.total.as_ref().map(cells);
         // Kolom angka memakai lebar isinya; judulnya boleh turun baris. Kolom teks berbagi sisanya.
         let natural: Vec<f64> = (0..count)
@@ -358,7 +363,7 @@ pub(crate) fn render(document: &Document) -> Vec<u8> {
         let keep = chart::draw(section, 0, ROOM).map_or(50.0, |drawing| drawing.height + 48.0);
         pages.heading(&section.title, keep);
         pages.chart(section);
-        pages.table(&section.table);
+        pages.table(section);
         if let Some(note) = &section.note {
             pages.paragraph(note, 8.5, false, MUTED, 0.0);
         }

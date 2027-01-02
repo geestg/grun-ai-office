@@ -111,6 +111,15 @@ def schedules(at):
     yield ("jadwal", f"briefing {due:%d-%m %H:%M} WITA", state == "selesai", state)
 
 
+def prices_taken():
+    """Waktu yang dicatat sumbernya. Nama folder dan tanggal berkas hanya menyebut kapan disalin."""
+    times = []
+    for path in preview.HOTELS.glob("*.json"):
+        found = json.loads(path.read_text())["response"]["search_metadata"]
+        times.append(datetime.fromisoformat((found.get("processed_at") or found["created_at"]).replace("Z", "+00:00")))
+    return max(times).astimezone(job.WITA) if times else None
+
+
 def sources(at):
     refused = preview.CONFIG / "supabase-ro.env.ditolak"
     yield ("sumber", "sesi Supabase", not refused.exists(), "ditolak, perlu login ulang" if refused.exists() else "tidak ada penolakan tercatat")
@@ -133,10 +142,12 @@ def sources(at):
             healthy = used < limit and (found["mode"] != "aktif" or bool(fresh) and min(fresh) < 30)
             yield ("sumber", f"VHP {name}", healthy, f"{found['mode']}{', menunggu ' + ' dan '.join(item.split(':')[0] for item in waiting) if waiting else ''}, "
                    f"request {used}/{limit} hari ini dan {account['terpakai_bulan_ini']} bulan ini, pembacaan terakhir {min(fresh) if fresh else '-'} jam lalu")
-    if preview.HOTELS.is_dir():
-        # Tanggal pengambilannya ada di nama folder. Tanggal berkasnya hanya menyebut kapan disalin.
-        taken = datetime.strptime(preview.HOTELS.name[-10:], "%Y-%m-%d").replace(tzinfo=job.WITA)
-        yield ("sumber", "harga Google Hotels", (at - taken).days < HOTEL_DAYS, f"diambil {taken:%d-%m-%Y}, {(at - taken).days} hari lalu. Pengambilan baru menunggu P3")
+    taken = prices_taken()
+    if taken:
+        plan = SERVICE / "google-hotels/rencana.json"
+        found = json.loads(plan.read_text()) if plan.exists() else {"menunggu": ["P3"]}
+        waiting = " Pengambilan terjadwal menunggu P3" if found["menunggu"] else f" Pencarian bulan ini {found['terpakai_bulan_ini']}/{found['batas_bulanan']}"
+        yield ("sumber", "harga Google Hotels", (at - taken).days < HOTEL_DAYS, f"diambil {taken:%d-%m-%Y}, {days(at - taken)} lalu.{waiting}")
 
 
 def windows_config():

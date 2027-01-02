@@ -9,7 +9,7 @@
 #   {"clickAt": js}                 klik mouse kiri di {x,y} hasil ekspresi
 #   {"moveTo": js}                  gerakkan mouse (hover) ke {x,y} hasil ekspresi
 #   {"wheel": js}                   roda mouse di {x,y,by} hasil ekspresi (by = px ke bawah)
-#   {"key": "Enter"|"Space"|"Escape"|"Tab"|"PageDown"|"ArrowLeft"|"ArrowRight"}
+#   {"key": "Enter"|"Space"|"Escape"|"Tab"|"PageDown"|"ArrowLeft"|"ArrowRight"|"ArrowUp"|"ArrowDown"}
 #   {"type": teks}                  sisipkan teks ke elemen yang sedang fokus
 #   {"screenshot": path}         simpan PNG viewport (path Windows)
 #   {"wait": ms}
@@ -72,6 +72,8 @@ $keys = @{
   PageDown = @{ key = 'PageDown'; code = 'PageDown'; windowsVirtualKeyCode = 34 }
   ArrowLeft = @{ key = 'ArrowLeft'; code = 'ArrowLeft'; windowsVirtualKeyCode = 37 }
   ArrowRight = @{ key = 'ArrowRight'; code = 'ArrowRight'; windowsVirtualKeyCode = 39 }
+  ArrowUp = @{ key = 'ArrowUp'; code = 'ArrowUp'; windowsVirtualKeyCode = 38 }
+  ArrowDown = @{ key = 'ArrowDown'; code = 'ArrowDown'; windowsVirtualKeyCode = 40 }
 }
 
 try {

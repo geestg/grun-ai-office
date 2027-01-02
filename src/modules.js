@@ -17,6 +17,7 @@ export function functionView({ fn, query: first = '', reader, onNeedCode, onAddr
   let request = null;
   let shown = null; // { meta, actions, filters } terakhir, dipakai lagi saat kembali dari tampilan lain
   let found = null; // jawaban backend terakhir
+  let picked = null; // kotak kalender yang baru dipilih, menunggu isinya
 
   function drawFilters(filters) {
     form.hidden = !filters.length;
@@ -38,6 +39,37 @@ export function functionView({ fn, query: first = '', reader, onNeedCode, onAddr
     latest.addEventListener('click', () => select(''));
     return el('p', { className: 'edition' }, `Versi briefing ${version}`, latest);
   };
+  // Satu kotak kalender harga memilih properti dan malamnya lewat filter yang sama, jadi alamat, PDF, dan HTML ikut.
+  function pick(row, node, { measures: [{ series }], labels }) {
+    const { properti, malam } = form.elements;
+    const place = [...properti?.options || []].find(({ textContent }) => textContent.endsWith(series[node.dataset.s].label));
+    if (!malam || !place) return;
+    properti.value = place.value;
+    malam.value = labels[row];
+    picked = [row, node.dataset.s];
+    if (!choose()) show();
+  }
+  // Harga malam itu tampil di bawah kalendernya. Bila belum terlihat, kalendernya naik ke tepi atas; di layar yang tidak
+  // memuat keduanya, harganya yang naik.
+  function show() {
+    const [row, s] = picked;
+    picked = null;
+    const node = host.querySelector(`.plot.calendar [data-row="${row}"][data-s="${s}"]`);
+    node?.focus({ preventScroll: true });
+    const prices = host.querySelector('.plot.detailed');
+    const frame = host.closest('.reader-scroll');
+    if (!node || !prices || !frame) return;
+    const [calendar, list, room] = [node.closest('.plot'), prices, frame].map((item) => item.getBoundingClientRect());
+    if (list.top > room.bottom - 240) reader.glide(list.top - calendar.top > room.height - 160 ? prices.closest('.view, .primary-view') : node.closest('.plot'));
+  }
+  // Kotak malam dan properti yang sedang tampil tetap ditandai.
+  function current() {
+    const place = form.elements.properti?.selectedOptions[0]?.textContent || '';
+    for (const plot of host.querySelectorAll('.plot.calendar')) {
+      const { measures: [{ series }], labels } = found.document.sections.find(({ title }) => title === plot.closest('.chart').dataset.section).chart;
+      for (const node of plot.querySelectorAll('.mark')) node.ariaCurrent = String(labels[node.dataset.row] === form.elements.malam?.value && place.endsWith(series[node.dataset.s].label));
+    }
+  }
   // Angka dengan nama dan satuan yang sama bergulir ke nilai barunya saat filter diganti.
   const known = () => new Map([...host.querySelectorAll('.kpis > div')].map((node) => [node.firstChild.textContent, node.lastChild.textContent]));
   function put(nodes, fresh) {
@@ -62,7 +94,9 @@ export function functionView({ fn, query: first = '', reader, onNeedCode, onAddr
     const from = new Map(document.kpis.filter(({ label, value }) => { const [a, b] = [measure(before.get(label)), measure(value)]; return a && b && a.unit === b.unit && a.value !== b.value; }).map(({ label }) => [label, before.get(label)]));
     const kept = new Map([...host.querySelectorAll('.chart[data-section]')].map((node) => [node.dataset.section, node]));
     shown = { meta: [facts(card), coverageLabel(document)], actions: downloads(card, onNeedCode), filters: row };
-    put([reportKpis(document, from), reportBody(document, { kept })], fresh);
+    put([reportKpis(document, from), reportBody(document, { kept, onPick: form.elements.malam && pick })], fresh);
+    current();
+    if (picked) show();
   }
   async function load() {
     request?.abort();
@@ -91,13 +125,15 @@ export function functionView({ fn, query: first = '', reader, onNeedCode, onAddr
     reader.head(key, shown);
   }
   function select(next) {
-    if (next === query) return;
+    if (next === query) return false;
     query = next;
     onAddress(FUNCTION_VIEW, fn.id, query);
     load();
+    return true;
   }
+  const choose = () => select(new URLSearchParams([...new FormData(form)]).toString());
   form.addEventListener('submit', (e) => e.preventDefault());
-  form.addEventListener('change', () => select(new URLSearchParams([...new FormData(form)]).toString()));
+  form.addEventListener('change', choose);
 
   return {
     key, name: fn.name, select, reload: load,
