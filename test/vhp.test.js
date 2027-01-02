@@ -237,7 +237,7 @@ test('penjadwal hanya menarik yang lolos pilot, melanjutkan setelah terputus, da
   state.reports.length = 0;
   assert.equal((await run('--vhp-sync')).code, 0);
   assert.equal(state.reports.length, 1);
-  assert.equal(iso(state.reports[0].fromDate), wita(-2));
+  assert.deepEqual([iso(state.reports[0].fromDate), iso(state.reports[0].toDate)], [wita(-6), wita(0)], 'sepekan terakhir dibaca ulang dalam satu request');
   assert.deepEqual([(await day(wita(-1))).failed_at, (await day(wita(0))).complete], [null, false]);
   assert.match((await run('--vhp-sync')).out, /semua tanggal baru saja diperiksa/);
   assert.equal(state.reports.length, 1);
@@ -268,7 +268,7 @@ test('jadwal tidak mengirim request sebelum G2 dan G3 tercatat, lalu meluas per 
   await permit({ G2, G3 });
   assert.match((await run('--vhp-plan')).out, /Dry-run/);
   assert.deepEqual(calls(), before);
-  assert.deepEqual([(await plan()).mode, (await plan()).akun.uluwatu.rencana.map(({ mulai, akhir }) => [mulai, akhir])], ['dry-run', [[wita(-4), wita(0)]]], 'empat hari yang terlewat ikut dalam satu request');
+  assert.deepEqual([(await plan()).mode, (await plan()).akun.uluwatu.rencana.map(({ mulai, akhir }) => [mulai, akhir])], ['dry-run', [[wita(-6), wita(0)]]], 'hari yang terlewat ikut dalam satu request');
 
   // Tahap 1 hanya Uluwatu. Putaran kedua tidak meminta tanggal yang baru dibaca.
   const first = await run('--vhp-schedule');

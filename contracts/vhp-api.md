@@ -150,7 +150,9 @@ Ulangi `--cek` dan `--pilot` untuk `collective`, lalu `inhouseGuestList`, `histo
 
 `--izinkan` mencatat tanggal dan rujukan persetujuannya, misalnya tautan balasan di Issue #18. Berkas izin yang rusak menghentikan putaran, bukan membukanya.
 
-- **Hanya yang belum ada:** tanggal yang belum tersimpan atau belum lengkap, paling jauh 14 hari ke belakang, dalam rentang sampai tujuh hari per request. Seluruh riwayat tidak pernah ditarik ulang.
+- **Jendela tetap:** `rsvList` selalu membaca ulang tujuh tanggal booking terakhir, yaitu sebanyak yang muat dalam satu request. Booking yang diubah atau dibatalkan dalam sepekan dengan begitu ikut terbaca.
+- **Susulan:** di luar jendela itu hanya tanggal yang belum tersimpan atau belum lengkap, paling jauh 14 hari, dalam rentang sampai tujuh hari per request. Riwayat yang sudah lengkap tidak ditarik ulang.
+- **Yang belum tertangkap:** perubahan lebih dari sepekan setelah booking dibuat. Pada rekonsiliasi 2 Januari 2027, lima dari 56 hari-properti berubah di VHP sesudah ditarik, dan sebagian berumur lebih dari sepekan. Membaca ulang empat pekan sekali sepekan menambah tiga request per akun, jadi diputuskan bersama G2.
 - **Batas:** nilai G2, dan tidak pernah lebih dari 24 request per akun per hari. Sesudah batas, putaran berhenti dan angka terakhir tetap dipakai.
 - **Gangguan:** batas waktu per request, jeda yang berlipat, dan penghormatan `Retry-After`. Login yang ditolak tidak diulang.
 - **Rekonsiliasi:** setelah putaran aktif, tanggal yang juga ada di Supabase dibandingkan. Hasilnya dicatat, tidak dijumlahkan.
