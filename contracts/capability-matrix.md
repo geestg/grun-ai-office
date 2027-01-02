@@ -17,8 +17,8 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 | Modul | Dipakai dengan data nyata | Menunggu |
 | --- | --- | --- |
 | A. Sales Production | Pick Up, Channels, Property × Channel, Day by Day, Live Now, Strength of the Day, tahun lalu tujuh hari di Uluwatu | MoM, jam booking, kapasitas, revenue per malam inap |
-| B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil, selisih harga per malam inap | Standard pace, revenue, forecast, target |
-| C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
+| B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil setiap penjual, kalender selisih harga 90 malam | Kuota harga (P3), standard pace, revenue, forecast, target |
+| C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Akun tujuh brand Brief di Instagram, Facebook, TikTok, dan Pinterest (S1) |
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
 | E. Paid Media dan funnel | Belum ada | Google Ads, Meta Ads, funnel website, WhatsApp |
 | F. Operations dan B2B | Ketersediaan kamar, kamar in-house, out of order | Guest Happiness, Sales CRM |
@@ -38,13 +38,13 @@ Sumber resminya Supabase. Tanggal yang belum diizinkan di sana memakai VHP Direc
 | Property × Channel · Sales Production (4) | Revenue & Yield | Sama | ADR per kanal, V4, V8 | Heatmap | Nyata | Sebagian: A1, G3 | Sama dengan Channels | Putuskan dasar ADR (V4) |
 | Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 51 dari 56 hari-properti cocok. Tanggal tanpa data tampil sebagai celah, dan totalnya ditahan | Riwayat 92 hari lewat A2 |
 | MoM dan YoY · Sales Production (4) | Revenue & Yield | `ai_office_sales_daily_v3` | V9, dipotong pada tanggal yang sama | Batang berkelompok, selisih | YoY satu dan tujuh hari nyata di Uluwatu. MoM uji | Sebagian: A1, A2 | YoY tujuh hari sama persis dengan Supabase | Aktifkan view, lalu cocokkan satu bulan |
-| Room Production · Sales Production (4) | Revenue & Yield | `inhouseGuestList` VHP, nanti `ai_office_room_production_v1` | V11 | Garis | Nyata untuk jumlah kamar. Revenue belum | Sebagian: A2, V11 | In-house 24–30 Des cocok | Putuskan revenue nett atau termasuk pajak |
+| Room Production · permintaan manager | Revenue & Yield | `inhouseGuestList` VHP, nanti `ai_office_room_production_v1` | V11 | Garis | Nyata untuk jumlah kamar. Revenue belum | Sebagian: A2, V11 | In-house 24–30 Des cocok | Putuskan revenue nett atau termasuk pajak |
 | On the Books · Sales Production (4), Pick Up (15) | Revenue & Yield | Daily Forecast VHP yang dicatat manual | V10 | Garis | Nyata untuk kamar, 13 malam Uluwatu | Sebagian: A2, P1 | Out of order-nya cocok 11 dari 13 malam | View `ai_office_on_the_books_v1` |
 | Fill-up Target · Sales Production (4) | Revenue & Yield | Keputusan kapasitas | K1–K3 | Bullet | Uji | Menunggu B | Belum | Satu angka kamar jual per properti |
 | Live Now · Sales Production (4) | Revenue & Yield | `rsvList` VHP hari berjalan | L1 | Batang terurut | Nyata saat ditarik manual, tanpa pembanding jam | Sebagian: G2, E | Satu tarikan ulang menangkap booking baru | Tarikan berkala setelah biaya jelas (G2) |
 | Hour by Hour · Sales Production (4) | Revenue & Yield | Belum ada, [kontrak](booking-hours-v1.schema.json). VHP tidak mengirim jam booking | L1–L3 | Garis per jam, selisih | Uji | Menunggu E | Belum | Jawaban VHP tentang jam pembuatan |
 | Strength of the Day · Sales Production (4) | Revenue & Yield | VHP, hari penuh | L2 | Batang terurut | Nyata, dengan total hari | Sebagian: G3 | Dihitung dari Pick Up yang sudah cocok | Batas dan jumlah minimum (L2). Pencilan 30 Des menunggu E1 |
-| Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Setara bila selisih paling banyak 2% | Selisih | Nyata, diambil manual | Aktif | 46 dari 46 baris penjual sama dengan respons mentah | Ambil ulang harga (P3). Laporan menandai umurnya |
+| Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Y6, tingkat A | Selisih per penjual, dengan harga, selisih nominal, dan status | Nyata, diambil manual | Aktif | 46 dari 46 baris penjual sama dengan respons mentah | Kuota (P3). Laporan menandai umurnya |
 
 ## B. Pricing & Yielding
 
@@ -65,24 +65,24 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Revenue forecast · Pricing Cockpit | Paritas Tarif | Sama | Y5 | Bullet | Uji | Menunggu P2 | Belum | Metode dan asumsi yang disahkan |
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
-| Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | 57 dari 57 malam sama dengan hitungan ulang dari respons mentah. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
+| Selisih harga per malam · Brief AI Office | Paritas Tarif | Google Hotels | Y6, tingkat A | Kalender warna 90 malam, satu baris per properti. Memilih satu malam mengganti harga penjual di laporan yang sama | Nyata, diambil manual. Terisi sejauh malam yang sudah diambil | Aktif, umur datanya disebut | 57 dari 57 malam sama dengan hitungan ulang dari respons mentah | Kuota (P3). Penjadwalnya siap, belum dipasang |
 | Hotel pembanding · Yielding, Brief AI Office | Paritas Tarif | Belum ada, [kontrak](compset-prices-v1.schema.json) | Y11, Y12 | Garis, batang terurut | Uji | Menunggu P3 dan P5 | Belum | Daftar hotel yang disahkan Revenue |
-| Peringkat OTA · Brief AI Office | Rank OTA | Belum ada, [kontrak](ota-rank-v1.schema.json) | N1–N4 | Batang berdampingan, batang terurut | Uji | Menunggu P6 | Belum | Sumber peringkat yang diizinkan |
-| Paritas tarif yang setara · permintaan manager | Paritas Tarif | [Booking engine](booking-engine-rates.md) dan tarif OTA berpaket | Y6 | Selisih | Uji, lewat `/paritas` | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut. Booking.com sendiri menyebut tipe kamar, paket, syarat batal, dan pajaknya | Tarif resmi per tipe kamar dan pemetaan nama kamar |
+| Peringkat OTA · Brief AI Office | Rank OTA | Belum ada, [kontrak](ota-rank-v1.schema.json). Parameter pencariannya wajib sama dengan Brief | N1–N4 | Peta warna OTA × Jumat, batang berdampingan, batang terurut | Uji | Menunggu P6 | Belum | Metode yang diizinkan dan anggarannya |
+| Paritas terkonfirmasi · Brief AI Office | Paritas Tarif | [Booking engine](booking-engine-rates.md) sebagai pembanding resmi | Y6, tingkat B | Selisih | Uji, lewat `/paritas` | Menunggu P4. Tidak menahan harga tampil | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut. Konektor Booking.com menyebut nama kamar, pajak, dan batas pembatalan | Tarif resmi per tipe kamar dan pemetaan nama kamar |
 
 ## C. Social Media
 
-Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperiksa ulang 31 Desember 2026, hanya baca: yang tersambung hanya LinkedIn kedua brand dan satu akun Instagram yang bukan milik perusahaan. Akun Instagram itu tidak dipakai.
+Satu modul dengan filter platform, brand, metrik, dan periode. Cakupan Brief adalah tujuh brand: GRÜN Uluwatu, Canggu, Ubud, Retreat, Bukit Restaurant, Stilt Studios, dan Family Village. Aplikasi mengenal ketujuhnya, ditambah halaman GRÜN Resorts yang sudah tersambung. Brand tanpa akun menyebut alasannya dan tidak pernah memakai angka brand lain. Windsor.ai diperiksa ulang 31 Desember 2026, hanya baca: yang tersambung hanya LinkedIn kedua brand dan satu akun Instagram yang bukan milik perusahaan. Akun Instagram itu tidak dipakai.
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Engagement rate dihitung ulang dari deret hariannya: total dibagi total, kedua brand, 7 dan 30 hari. GRÜN Resorts sama dengan ekspor resmi LinkedIn pada 31 dari 31 hari. Stilt Studios baru tiga hari | Ekspor Stilt Studios dan per konten (S4) |
 | Skor dan format konten · Brief AI Office | Social Media | Sama | M5 | Selisih terhadap biasanya, batang terurut | Uji. Pada data nyata skornya ditahan: hanya empat konten dalam 90 hari, di bawah lima per format | Aktif | Interaksi sama dengan klik, suka, komentar, dan bagikan pada keempat konten itu | Terisi sendiri setelah kontennya cukup |
 | Pola isi konten: subjek, pembuka video, teks, caption, dan waktu · Brief AI Office | Social Media | Skor konten dan [tanda isi konten](content-tags-v1.schema.json) | M5, M6 | Selisih terhadap biasanya, heatmap per platform | Uji. Subjek iklan Meta memakai daftar yang sama | Menunggu S1 dan S3 | Belum | Pemberi tanda. Waktu tonton video belum dibaca |
-| Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
-| Facebook · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih halaman resmi |
-| Pinterest · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pilih akun resmi |
-| TikTok dan kanal lain · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Pastikan akunnya ada |
+| Instagram · Brief AI Office | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Daftar akun tujuh brand |
+| Facebook · Brief AI Office | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sama |
+| Pinterest · Brief AI Office | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sama |
+| TikTok · Brief AI Office | Social Media | Windsor.ai | M1–M3 | Sama. Persentase ditonton sampai habis belum dibaca | Uji | Menunggu S1 | Belum | Sama |
 
 ## D. Guest Analytics
 
@@ -149,7 +149,7 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Pemulihan layanan | Terpasang (O2, O4). Kedua preview hidup sendiri bersama WSL pada 2 Januari 2027 | Bukti setelah Windows dimulai ulang |
 | Pemeriksaan kesehatan dan kesegaran | Nyata. `scripts/operasi.py` | Pemberitahuan di luar aplikasi |
 | Cadangan dan uji pemulihan | Nyata, sekali sehari, di laptop yang sama. Salinan AES-256 sudah dibuat dan dibuka kembali | Tempat di luar laptop (O5) |
-| Biaya dan batas request | VHP dihitung per hari dan per bulan. Google Hotels hanya diambil manual | Tarif VHP (G2), kuota SerpApi (P3) |
+| Biaya dan batas request | VHP dihitung per hari dan per bulan. Google Hotels dicatat per pencarian, dan jadwalnya menolak berjalan tanpa kuota yang disetujui | Tarif VHP (G2), kuota SerpApi (P3) |
 | Jejak audit | Request VHP dan pemeriksaan harian. Pembukaan laporan tercatat beserta namanya setelah kode per orang dipakai | Nama orangnya dan lama simpan jejaknya (O6) |
 | Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja. Kode per orang dengan peran administrator, manager, dan pembaca sudah diuji, belum dipakai | O6. Login perusahaan sebelum dipakai di server |
 | Panduan | [Operasional, lingkungan, dan pindah mesin](../docs/operasional.md) | — |
@@ -163,10 +163,12 @@ Urutannya mengikuti jawaban yang paling banyak membuka angka.
 3. **G2, G3, dan V1–V8:** biaya VHP, penerimaan rekonsiliasi, dan pengesahan definisinya. Bersama-sama membuka delapan target untuk naik ke siap digunakan. Scheduler sudah terpasang dalam mode rencana. Setelah keduanya dicatat, penarikan berjalan bertahap dan Live Now diperbarui sendiri.
 4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
 5. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
-6. **P1, P2, P3, dan P4:** pace, revenue, forecast, target, kesegaran harga, dan paritas yang setara di Pricing & Yielding.
-7. **S4, C, D, S1, S2, dan R1:** ekspor pembanding LinkedIn, Sales CRM, kanal pemasaran, dan Guest Analytics.
-8. **O5 dan O6:** tempat cadangan dan nama orangnya. Keduanya tidak menunggu sumber data, jadi dapat diputuskan kapan saja.
-9. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
+6. **P3:** kuota harga Google Hotels. Membuka pemantauan harga harian dan uji lima hari berturut-turut dari Brief. Tidak menunggu booking engine maupun OTA.
+7. **P1 dan P2:** pace, revenue, forecast, dan target di Pricing & Yielding. Sekaligus memilih metode forecast (Y5).
+8. **P4 dan P6:** paritas terkonfirmasi lewat booking engine, dan metode membaca peringkat OTA. Keduanya terpisah dari P3.
+9. **S4, C, D, S1, S2, dan R1:** ekspor pembanding LinkedIn, Sales CRM, kanal pemasaran, dan Guest Analytics.
+10. **O5 dan O6:** tempat cadangan dan nama orangnya. Keduanya tidak menunggu sumber data, jadi dapat diputuskan kapan saja.
+11. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
 
 Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di tabel ini. Baris tidak naik ke **Nyata** hanya karena tampilannya sudah ada.
 
@@ -178,10 +180,11 @@ Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan de
 | Pricing Cockpit Grün | B | Rumus pace, gap, dan forecast |
 | Pick Up GRÜN Uluwatu 30 Desember 2026 (15) | A, F | Keluaran GRÜN AI Office sendiri dengan data contoh. Dipakai sebagai acuan susunan, bukan angka |
 | Tamu repeater Grün Uluwatu | D | Aturan pencocokan. Data tamunya tidak disalin |
-| Brief AI Office Grün (Revised) | Seluruh modul | Enam agen, metrik, dan loop rekomendasi |
+| Brief AI Office Grün (Revised) | Seluruh modul | Enam agen, metrik, jadwal, dan loop rekomendasi. Yang diganti keputusan pengembangan ada di [audit kesesuaian](traceability-matrix.md#audit-kesesuaian) |
 | Yielding & Sales | B | Pekan, kalender tindakan, dan penjualan per tanggal booking |
 | Guest Happiness Board | F | Memuat nama tamu. Hanya susunan metriknya yang dipakai |
 | Sales priorities | F | Memuat nama klien. Hanya aturan prioritasnya yang dipakai |
 | Grün Morning Board dan panduan Sales Production | Morning Board | Dari tahap sebelumnya |
 | VHP Integration API V1.0.1 dan koleksi Postman | A, F | [Ringkasan yang dipakai](vhp-api.md) |
-| Social media candidates | Tidak dipakai | Daftar pelamar kerja, bukan acuan metrik |
+| LinkedIn kedua brand | C | Halaman GRÜN Resorts dan Stilt Studios |
+| Social media candidates | Tidak dipakai | Daftar pelamar kerja, bukan acuan metrik. Tidak menjadi modul HR |

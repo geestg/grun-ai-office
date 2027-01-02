@@ -1,6 +1,6 @@
 # Definisi metrik yang menunggu persetujuan
 
-Status 1 Januari 2027: belum ada yang disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
+Status 2 Januari 2027: yang sudah diputuskan hanya dasar Y6, yaitu rumus, tiga kelas, dan dua tingkat validasinya. Sisanya belum disetujui. Kolom “Dipakai sekarang” adalah aturan di aplikasi atau di [rancangan view](sales-production-access.review.sql). Kolom “Saran” adalah usulan tim aplikasi, bukan keputusan.
 
 Pemilik data cukup membalas dengan kode, misalnya “V1 setuju saran” atau “V4 tanpa pajak”. Kode di sini terpisah dari kode [permintaan akses](data-access-request.md), jadi tulis “metrik G3” bila hurufnya sama. Sampai diputuskan, angka yang memakai definisi ini tetap berlabel belum terverifikasi atau tidak ditampilkan.
 
@@ -51,16 +51,16 @@ Pemberi keputusan: pemilik operasional properti.
 
 ## Pricing & Yielding
 
-Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit, dan Y7–Y9 mengikuti Brief AI Office. Semuanya belum tampil dengan data nyata. Y6 sudah tampil sebagai sinyal harga, bukan paritas tarif.
+Pemberi keputusan: Revenue. Aturan awal Y1–Y5 mengikuti Pricing Cockpit, dan Y7–Y9 mengikuti Brief AI Office. Semuanya belum tampil dengan data nyata. Y6 mengikuti Brief dan sudah tampil sebagai pemantauan harga publik.
 
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
 | Y1 | Okupansi on the books | Kamar terjual per malam inap dibagi kamar jual. Status sama dengan V10 | Apakah kamar rusak sementara dihitung tidak tersedia? Acuan tidak menghitungnya mulai H-30 | Ikuti K1 dan K2, satu aturan untuk semua rentang |
-| Y2 | Standard pace | Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari semua malam tahun 2025 | Apakah satu tahun acuan cukup, atau dipisah per musim dan hari? | Setuju untuk awal, lalu pisahkan musim ramai |
+| Y2 | Standard pace | Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari malam 2025 di bulan inap yang sama. Ini aturan Pricing Cockpit. Brief memakai pembanding lain, yaitu on the books tahun lalu pada jarak hari yang sama (STLY), dan itu belum dihitung | Cukup memakai standard pace, atau STLY ditampilkan juga? Di Ubud, satu bulan hanya tiga kamar | Standard pace untuk awal. STLY ditambahkan bersama P1 bila diminta |
 | Y3 | Delta dan gap | Delta = okupansi on the books − pace. Gap room nights = jumlah delta × kamar jual. Gap revenue = gap × ADR yang sudah terjual pada pekan yang sama | Apakah ADR pekan itu dasar yang tepat? | Setuju, dan sebut sebagai perkiraan |
-| Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat | Apakah 7 hari cukup? | Setuju |
-| Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace. Tidak tampil sampai metode, sumber, dan asumsinya disahkan. Target hanya yang berstatus disahkan | Metode resmi, target bulanan, dan pemiliknya | Sahkan target dulu, forecast menyusul |
-| Y6 | Selisih harga per malam inap | (Harga penjual termurah − Situs Resmi) ÷ Situs Resmi, dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, termasuk pajak dan biaya. Sampai 2% dibaca setara. Malam tanpa harga resmi yang sebanding dibiarkan kosong | Apakah tipe kamar dan syarat pembatalan wajib dicocokkan dulu, dan seberapa sering harganya diambil ulang? | Pakai sebagai sinyal untuk memeriksa booking engine. Paritas yang setara menunggu tarif resmi per tipe kamar (P4). Ambil ulang setiap hari setelah kuotanya disetujui |
+| Y4 | Pace change | Gap sekarang dikurangi gap 7 hari lalu. Booking yang batal dalam 7 hari itu tidak terlihat. Pricing Cockpit membandingkan dengan sesi pembaruan sebelumnya, yang jaraknya berubah-ubah | Apakah 7 hari tetap boleh menggantikan “sesi sebelumnya”? | Setuju, supaya jaraknya selalu sama |
+| Y5 | Forecast dan target | Forecast = revenue on the books dibagi pace, dari Pricing Cockpit. Brief memakai cara lain: on the books ditambah rata-rata pickup historis dari jarak hari yang sama (aditif). Keduanya persyaratan perusahaan dan hasilnya dapat berbeda jauh bila pace masih kecil. Tidak tampil sampai salah satunya disahkan. Target hanya yang berstatus disahkan | Metode mana yang resmi, target bulanan, dan pemiliknya | Sahkan target dulu. Untuk forecast, metode aditif Brief lebih tahan pada malam yang masih jauh |
+| Y6 | Selisih harga | Nominal = harga OTA − Situs Resmi. Persen = nominal ÷ Situs Resmi × 100. Undercut di bawah −2%, Parity −2% sampai +2%, Website unggul di atas +2%, dihitung sebelum pembulatan. Dari satu pengambilan Google Hotels untuk 1 kamar, 2 dewasa, 1 malam, IDR, pasar Indonesia, termasuk pajak dan biaya. Kalender memakai penjual termurah setiap malam. Malam tanpa harga resmi yang sebanding dibiarkan kosong | **Diputuskan Glen 2 Januari 2027** mengikuti Brief: harga tampil dipantau tanpa menunggu booking engine, dan hanya disebut paritas terkonfirmasi setelah [tingkat B](booking-engine-rates.md#dua-tingkat-validasi). Yang tersisa: kuota (P3) | — |
 | Y7 | RevPAR | Revenue on the books dibagi seluruh kamar jual, terisi atau tidak | Dasar revenue sama dengan V4, dan kamar jual sama dengan K1 dan K2? | Setuju |
 | Y8 | Pickup yang dibutuhkan | (Target − revenue on the books) ÷ ADR bulan itu ÷ hari tersisa, dibandingkan dengan rata-rata pickup 14 hari terakhir. Sampai 1,0 kali on track, sampai 1,3 kali berisiko | Apakah 14 hari mewakili laju normal, dan batasnya tepat? | Setuju, mengikuti Brief AI Office |
 | Y9 | Dorong, tahan, naikkan | Dorong bila okupansi 10 poin atau lebih di bawah standard pace, naikkan bila 10 poin atau lebih di atasnya, selain itu tahan. Untuk 30 malam terdekat | Berapa poin batasnya, dan apakah berbeda per properti? Di Ubud satu kamar sudah beberapa poin | Tetapkan per properti |
@@ -72,12 +72,12 @@ Pembanding tahun lalu memakai tanggal yang sama (V9). Rentang analisisnya 30, 90
 
 ## Peringkat OTA
 
-Pemberi keputusan: pengelola OTA. Aturannya dari Brief AI Office, dan berlaku setelah sumbernya disetujui (P6).
+Pemberi keputusan: pengelola OTA. Aturannya dari Brief AI Office, dan berlaku setelah sumbernya disetujui (P6). Peringkat adalah posisi kita di hasil pencarian satu OTA. Urutan penjual di Google Hotels tidak pernah dipakai sebagai peringkat.
 
 | Kode | Metrik | Dipakai sekarang | Yang perlu diputuskan | Saran |
 | --- | --- | --- | --- | --- |
-| N1 | Posisi | Median posisi dari pencarian yang menampilkan properti kita: dua dewasa, dua malam, check-in Jumat, tanpa login | Setuju? | Setuju |
-| N2 | Zona | 1–15 layar pertama, 16–60 lewat filter, 61 ke bawah | Apakah batasnya sama untuk keempat OTA? | Setuju untuk awal |
+| N1 | Posisi | Median posisi dari pencarian yang menampilkan properti kita: destinasi Uluwatu, Canggu, atau Ubud, dua dewasa, dua malam, check-in Jumat, IDR, pasar Indonesia, tanpa login, dengan urutan bawaan OTA yang dicatat. Pencarian dengan parameter lain ditolak. Dibaca untuk 12 Jumat setiap hari dan 52 Jumat setiap Senin; perubahan hanya dihitung dari Jumat yang ada di kedua pembacaan | Setuju? | Setuju |
+| N2 | Zona | 1–15 layar pertama, ditulis “x dari 48” untuk 12 Jumat di empat OTA. 16–60 lewat filter, 61 ke bawah | Apakah batasnya sama untuk keempat OTA? | Setuju untuk awal |
 | N3 | Tersembunyi | Dapat dibooking, tetapi tidak ada di 400 hasil teratas. Dihitung terpisah, tidak ikut median | Setuju? | Setuju |
 | N4 | Diskon dan posisi | Korelasi peringkat per OTA, sedikitnya delapan pencarian. Tidak disebut sebab-akibat | Setuju? | Setuju |
 
@@ -127,7 +127,7 @@ Pemberi keputusan: Marketing.
 | M3 | Periode | 7 atau 30 hari UTC yang sudah selesai, dibanding periode sepanjang itu tepat sebelumnya | Cukup? | Setuju |
 | M4 | Pertumbuhan followers | Followers baru organik, tanpa yang datang dari iklan. LinkedIn mengirimnya terlambat sekitar satu hari | Ditampilkan sampai hari terakhir yang tersedia? | Setuju, dengan tanggalnya |
 | M5 | Skor dan grade konten | Interaksi berbobot dibagi median 90 hari untuk akun dan format yang sama. LinkedIn: suka 1, komentar 2, bagikan 3, klik 2. Instagram, Facebook, dan TikTok: simpan 3 menggantikan klik. Pinterest: klik pin 1, simpan 3, klik ke situs 4. Strong mulai 2,0, Good 1,3, OK 1,0, Below 0,8. Dinilai setelah 7 hari, dan hanya format dengan sedikitnya 5 konten | Apakah bobot, batas umur, dan jumlah minimumnya tepat? | Setuju, mengikuti Brief AI Office |
-| M6 | Pola isi konten | Median skor M5 dari konten dengan tanda yang sama dalam 90 hari, sedikitnya lima konten. Menang bila 1,3 ke atas. Terbukti bila menang di lebih dari satu brand atau lebih dari satu bulan; selain itu dugaan. Konten kolaborasi tidak ikut. Tandanya dari [daftar tetap](content-tags-v1.schema.json) | Siapa yang memberi tanda: Marketing, atau model setelah pengiriman gambarnya disetujui? | Mulai dari Marketing untuk konten baru |
+| M6 | Pola isi konten | Median skor M5 dari konten dengan tanda yang sama dalam 90 hari, sedikitnya lima konten. Menang bila 1,3 ke atas. Terbukti bila menang di lebih dari satu dari tujuh brand atau lebih dari satu bulan; selain itu dugaan. Konten kolaborasi tidak ikut. Tandanya dari [daftar tetap](content-tags-v1.schema.json) | Siapa yang memberi tanda: Marketing, atau model setelah pengiriman gambarnya disetujui? | Mulai dari Marketing untuk konten baru |
 
 ## Google Analytics dan iklan
 
@@ -174,6 +174,15 @@ Pemberi keputusan: pemilik proses Operations, di Issue #10. Aturan lengkapnya ad
 | H10 | Kamar in-house | Kamar yang ditempati per malam menurut VHP, termasuk complimentary, hanya malam yang sudah selesai. Jumlah tamunya tidak dibaca | Apakah complimentary ikut dihitung? | Ya, karena kamarnya tetap perlu disiapkan |
 | H11 | Kamar siap jual | Kamar aktif dikurangi kamar terisi dan out of order, dari Daily Forecast VHP. Baru tersedia untuk Uluwatu | Setuju? | Setuju |
 | H12 | Malam yang perlu diperiksa | Kamar terisi dan out of order melebihi kamar aktif, atau jumlah out of order di dua laporan VHP berbeda | Setuju? | Setuju |
+
+### Ditemukan saat audit, belum dihitung
+
+Ada di Guest Happiness Board, belum ada di aplikasi. Keduanya memerlukan sumber yang belum disetujui.
+
+| Kode | Metrik | Menurut acuan | Yang perlu diputuskan | Saran |
+| --- | --- | --- | --- | --- |
+| H13 | Persentase ulasan | Ulasan Google dan Booking.com dibagi jumlah check-out pada periode yang sama, terhadap target | Apakah targetnya tetap, dan apakah platform lain ikut dihitung? | Ikuti acuan, dan sebut platformnya |
+| H14 | Belanja tamu | Belanja per tamu per hari dan per dewasa per malam, terhadap target | Apakah F&B, spa, dan aktivitas digabung, dan dari laporan mana? Dua laporan acuan menghitungnya berbeda | Pilih satu sumber sebelum ditampilkan |
 
 ## Prioritas B2B
 

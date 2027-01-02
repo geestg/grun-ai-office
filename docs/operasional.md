@@ -29,7 +29,7 @@ Satu baris per bagian: `baik` atau `CEK`. Perintah ini hanya membaca, dan tidak 
 | `briefing … ditolak` atau `sesi Supabase` | Supabase menolak sesi pembaca. Job berhenti dan tidak mencoba berulang | `python3 scripts/supabase-ro-login.py`, lalu `systemctl --user start grun-briefing-preview` |
 | `VHP … dry-run` | Bukan gangguan. Tidak ada request sampai G2 dan G3 dicatat | Lihat [menyalakan VHP](#menyalakan-penarikan-vhp) |
 | `VHP …` dengan request sama dengan batasnya | Batas harian tercapai | Tunggu hari berikutnya. Jangan menaikkan batas tanpa persetujuan penyedia |
-| `harga Google Hotels` | Harga lebih tua dari tujuh hari | Menunggu jadwal dan kuota (P3) |
+| `harga Google Hotels` | Harga lebih tua dari tujuh hari | [Izinkan kuotanya](#mengizinkan-harga-google-hotels) (P3) |
 | `WSL tetap hidup tanpa terminal` | `.wslconfig` belum berlaku | [Mulai ulang Windows](#memulai-ulang-windows) |
 | `ruang penyimpanan` | Kurang dari 5 GB kosong | Kosongkan `target/` lama di worktree yang sudah tidak dipakai |
 | `briefing … tidak berjalan` | Laptop atau WSL mati pada jam itu. Sebabnya tertulis di barisnya | Tidak ada. Jadwal terakhir pada hari yang sama menyusul setelah WSL hidup |
@@ -50,10 +50,25 @@ Jam Windows dapat diselaraskan dari Settings, Time & language, Date & time, lalu
 | 06:20 | `grun-vhp-pull` | Rencana penarikan VHP. Menarik data hanya setelah G2 dan G3 dicatat |
 | 08:05, 13:05, 19:05 | `grun-briefing-preview` | Briefing resmi |
 | 13:45 | `grun-operasi` | Pemeriksaan, dan cadangan sekali sehari |
+| 06:40, belum dipasang | `grun-google-hotels` | Harga Google Hotels. Hanya dapat dipasang setelah kuotanya disetujui (P3) |
 
 Lihat semuanya dengan `systemctl --user list-timers`. Jadwal yang terlewat karena laptop mati dijalankan setelah WSL hidup.
 
 `python3 scripts/briefing_job.py --status` juga menampilkan **asal versi**: dari jadwal mana sebuah versi dibuat, atau dari kantor yang dibuka di browser di luar jadwal.
+
+## Mengizinkan harga Google Hotels
+
+Pilihan kuota dan jumlah pencariannya ada di [permintaan P3](../contracts/data-access-request.md#p3-kuota-google-hotels). `--rencana` menampilkan kebutuhan bulan ini tanpa jaringan dan tanpa memakai kuota.
+
+```bash
+python3 scripts/google-hotels-capture.py --rencana
+python3 scripts/google-hotels-capture.py --izinkan TANGGAL "RUJUKAN" PENCARIAN_PER_BULAN
+python3 scripts/google-hotels-capture.py --pasang
+```
+
+- **Batasnya keras:** pencarian berhenti pada angka yang diizinkan, juga bila dijalankan dua kali sehari.
+- **Izin kecil:** dibagi rata per hari, mulai dari malam terdekat. Jatah harian yang habis bukan kegagalan.
+- **Mencabut:** `--cabut` mengembalikannya ke mode rencana. Harga yang sudah diambil tidak dihapus.
 
 ## Memulai ulang Windows
 

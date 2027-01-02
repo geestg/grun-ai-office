@@ -634,3 +634,19 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Tidak berubah:** `:3101`, `:43102`, Lenovo, dan database. Luna tetap mati.
 
 **Berikutnya:** semua keputusan yang tersisa ada di satu [daftar](contracts/data-access-request.md#daftar-permintaan). Setelah Windows dimulai ulang, jalankan `python3 scripts/operasi.py --setelah-mulai-ulang`.
+
+## Handoff: audit file acuan dan koreksi Pricing · 2 Januari 2027, malam
+
+Semua 68 target diperiksa ulang terhadap 12 file acuan. Hasil per berkas, jadwal, dan persyaratan yang diganti ada di [audit kesesuaian](contracts/traceability-matrix.md#audit-kesesuaian). Tingkat target tidak berubah, karena belum ada akses atau pengesahan baru.
+
+- **Harga tampil:** kini dipantau tanpa menunggu booking engine. Setiap penjual punya harga, selisih nominal, selisih persen, dan status Undercut, Parity, atau Website unggul. Syarat extranet OTA dicabut dari P4 dan P6.
+- **Kalender 90 malam:** satu baris per properti. Memilih satu malam mengganti harga penjual di laporan yang sama. Filter “Malam inap” ditambahkan di baris filter yang ada, tanpa halaman, panel, atau menu baru.
+- **Pengambilan harga:** penjadwal dengan batas kuota sudah ditulis dan diuji terhadap server tiruan. Belum dipasang, dan tidak ada pencarian SerpApi yang dijalankan. Menunggu P3: jadwal Brief memerlukan 3.510 pencarian pada Januari, sedangkan paket Free 250.
+- **Rank OTA:** parameter pencarian diperiksa per baris menurut Brief, perubahan dihitung dari Jumat yang sama, dan peta OTA × Jumat menjadi grafik utama. Datanya masih contoh, menunggu P6.
+- **Social Media:** mengenal tujuh brand Brief, ditambah halaman GRÜN Resorts. Yang punya akun tersambung baru GRÜN Resorts dan Stilt Studios.
+- **Standard pace:** rancangan view P1 merata-ratakan seluruh 2025, padahal Pricing Cockpit memakai bulan yang sama. Diperbaiki dan dicoba di Postgres sementara dengan data buatan. Belum dijalankan di database perusahaan.
+- **Forecast (Y5):** Brief dan Pricing Cockpit memakai rumus berbeda. Revenue perlu memilih salah satunya.
+- **Cacat lama yang diperbaiki:** dua penulisan briefing pada waktu ubah yang sama membuat versi lama terbaca dari memori, sehingga jeda coba-ulang salah dihitung. Ditemukan dari satu tes yang gagal sekali, lalu dimunculkan dengan pasti sebelum diperbaiki.
+- **Tidak berubah:** `:3101`, `:43102`, Lenovo, dan database. VHP tetap dry-run dan Luna tetap mati.
+
+**Berikutnya:** P3 membuka pemantauan harga harian dan uji lima hari berturut-turut. Setelah diisi, jalankan [dua perintahnya](docs/operasional.md#mengizinkan-harga-google-hotels).
