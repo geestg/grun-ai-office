@@ -37,7 +37,13 @@
           "brand": {
             "enum": [
               "grun-resorts",
-              "stilt-studios"
+              "grun-uluwatu",
+              "grun-canggu",
+              "grun-ubud",
+              "grun-retreat",
+              "bukit-restaurant",
+              "stilt-studios",
+              "family-village"
             ]
           },
           "content_id": {

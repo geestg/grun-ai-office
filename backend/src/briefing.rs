@@ -1239,6 +1239,10 @@ impl Briefings {
     fn save(&self, stored: &Stored) -> Result<()> {
         write_json(&self.directory, &format!("{}.json", stored.briefing.id), stored)?;
         let mut kept = self.kept.lock().expect("mutex briefing");
+        // Waktu ubah berkasnya bisa sama dengan penulisan sebelumnya, jadi simpanan lamanya dilepas di sini.
+        if let Some(version) = parse_id(&stored.briefing.id) {
+            kept.remove(&version);
+        }
         for (date, revision) in self.versions()? {
             if date + Days::new(KEEP_DAYS) < stored.briefing.date {
                 fs::remove_file(self.directory.join(format!("{date}.{revision}.json")))?;
@@ -1589,7 +1593,11 @@ pub(super) mod tests {
         assert!(first.headline.contains("Belum ada data") && first.text.contains("Gagal dibaca, akan dicoba lagi: Pick Up."));
         let soon = briefings.open(at("2026-12-30T00:01:00Z"), |_| panic!("belum waktunya")).unwrap();
         assert_eq!(soon.briefing.id, first.id);
+        let path = directory.path().join("briefings").join(format!("{}.json", first.id));
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(briefings.open(at("2026-12-30T00:02:00Z"), |_| broken()).unwrap().briefing.id, first.id);
+        // Dua penulisan dapat jatuh pada waktu ubah yang sama. Yang terbaca tetap yang terakhir.
+        OpenOptions::new().write(true).open(&path).unwrap().set_modified(written).unwrap();
         briefings.open(at("2026-12-30T00:03:00Z"), |_| panic!("jeda dihitung ulang")).unwrap();
         assert_eq!(briefings.open(at("2026-12-30T00:05:00Z"), |_| found("34")).unwrap().briefing.id, "2026-12-30.2");
     }

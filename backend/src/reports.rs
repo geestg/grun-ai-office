@@ -6,7 +6,7 @@ use crate::{
     b2b::{self, Reason},
     briefing::{Briefings, day},
     consent::Source,
-    google_hotels::{PRICE_NIGHTS, PriceCheck, PriceNights},
+    google_hotels::{PriceCheck, PriceNights},
     modules, parity, reporting,
     sales_blocks::{self, Blocks},
     sales_production::WITA,
@@ -38,6 +38,7 @@ pub(crate) use html::render as html;
 pub(crate) use pdf::render as pdf;
 pub(crate) use question::asks_here;
 pub(crate) use request::{Order, Request};
+pub(crate) use chart::hidden;
 pub(crate) use spec::{ChartSpec, outliers};
 
 pub(crate) const COMPLETE: &str = "lengkap";
@@ -194,6 +195,12 @@ pub(crate) struct Section {
 impl Section {
     pub(crate) fn new(title: &str, table: Table) -> Self {
         Self { title: title.into(), note: None, chart: None, table }
+    }
+
+    /// Baris yang ditulis di PDF dan HTML. Tanggal kosong sudah terlihat di kalendernya, jadi tidak ditulis lagi.
+    fn written(&self) -> impl Iterator<Item = (usize, &Vec<Value>)> {
+        let dated = self.chart.as_ref().is_some_and(ChartSpec::dated);
+        self.table.rows.iter().enumerate().filter(move |(_, row)| !dated || row.iter().skip(1).any(|value| !value.is_null() && value != "—"))
     }
 
     pub(crate) fn charted(&self) -> bool {
@@ -622,8 +629,9 @@ pub(crate) fn gather(sources: &Sources, briefings: &Briefings, order: &Order, no
             let Some(mut draft) = check.and_then(|check| check.document(order.property, today)) else {
                 return gone(format!("Belum ada harga tampil tersimpan untuk inap {}.", day(order.range.start)));
             };
-            if let Some(nights) = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, order.range.start, PRICE_NIGHTS)) {
-                nights.extend(&mut draft, order.property, today);
+            if let Some(nights) = sources.hotels.as_deref().and_then(|directory| PriceNights::read(directory, today)) {
+                let end = draft.sections.len();
+                nights.extend(&mut draft, end, order.property, today);
             }
             draft
         }

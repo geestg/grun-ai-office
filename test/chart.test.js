@@ -13,7 +13,9 @@ test('Garis grafik terputus pada tanggal tanpa data, dan nol tetap sebuah titik'
 test('Keterangan grafik menyebut satuan, keadaan data, dan titik acuannya', () => {
   const prices = charts.prices;
   const [lowest] = prices.measures[0].order;
-  assert.deepEqual(reading(prices, 0, lowest), { name: 'Penjual A', values: [{ label: 'Selisih', shown: '−12%', zero: false }], states: [] });
+  assert.deepEqual(reading(prices, 0, lowest), { name: 'Penjual A', states: [], values: [
+    { label: 'Selisih', shown: '−12%', zero: false }, { label: 'Harga tampil', shown: 'Rp880.000' }, { label: 'Selisih nominal', shown: '−Rp120.000' }, { label: 'Status harga tampil', shown: 'Undercut' },
+  ] });
   const revenue = charts.channels.measures.findIndex(({ unit }) => unit === 'idr');
   assert.match(reading(charts.channels, revenue, 0).values[0].shown, /^Rp2\.160\.000$/);
 
@@ -22,6 +24,20 @@ test('Keterangan grafik menyebut satuan, keadaan data, dan titik acuannya', () =
   assert.deepEqual(reading(days, 0, 0).states, ['Nol tercatat di sumber.']);
   assert.deepEqual(reading(days, 0, 1), { name: '2 Desember 2026', values: [{ label: 'Room nights', shown: 'belum tersedia', zero: false }], states: [] });
   assert.deepEqual(reading(days, 0, 2).states, ['Masih parsial, nilainya bisa berubah.']);
+});
+
+test('Kotak kalender menyebut seri, tanggal, rincian, dan kelasnya', () => {
+  const legend = ['Undercut 10% atau lebih', 'Undercut', 'Parity', 'Website unggul', 'Website unggul 10% atau lebih'];
+  const prices = { form: 'calendar', labels: ['2027-01-05', '2027-01-06'], baseline: { label: 'Situs Resmi' }, calendar: { legend, levels: [[1, null], [2, 3]] },
+    details: [{ label: 'Termurah Uluwatu', shown: ['Agoda', '—'] }, { label: 'Termurah Canggu', shown: ['Trip.com', 'Agoda'] }],
+    measures: [{ outliers: [], series: [{ label: 'Uluwatu', values: [-4, null], shown: ['−4%', null] }, { label: 'Canggu', values: [1, 5], shown: ['+1%', '+5%'] }] }] };
+  assert.deepEqual(reading(prices, 0, 0, 0), { name: 'Uluwatu, 5 Januari 2027', values: [{ label: 'Agoda', shown: '−4%' }], states: ['Undercut'] });
+  assert.deepEqual(reading(prices, 0, 1, 1), { name: 'Canggu, 6 Januari 2027', values: [{ label: 'Agoda', shown: '+5%' }], states: ['Website unggul'] });
+  // Check-in yang tersembunyi tidak punya posisi, tetapi tetap terbaca.
+  const ranks = { ...prices, baseline: null, calendar: { legend: ['Tersembunyi', '', 'Posisi 61 ke bawah', 'Posisi 16–60', 'Posisi 1–15'], levels: [[4, 0]] }, details: undefined,
+    measures: [{ outliers: [], series: [{ label: 'Traveloka', values: [7, null], shown: ['7', null] }] }] };
+  assert.deepEqual(reading(ranks, 0, 0, 0).states, ['Posisi 1–15']);
+  assert.deepEqual(reading(ranks, 0, 1, 0), { name: 'Traveloka, 6 Januari 2027', values: [{ label: 'Posisi', shown: 'Tersembunyi' }], states: [] });
 });
 
 test('Sel heatmap menyebut kanal dan propertinya', () => {

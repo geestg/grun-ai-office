@@ -64,6 +64,7 @@ impl Document {
     fn small(&self, section: &Section, series: usize) -> Option<Section> {
         let mut spec = section.chart.clone()?;
         spec.first_measure(if spec.form == Form::Grouped { series.max(2) } else { series });
+        spec.details.clear();
         Some(Section::new(&section.title, section.table.clone()).chart(spec))
     }
 
@@ -78,15 +79,17 @@ impl Document {
 
     /// Selisih harga terendah setiap properti terhadap situs resminya.
     fn lowest_prices(&self) -> Option<(Section, (String, String, Option<String>))> {
-        let nightly = |section: &&Section| section.table.columns.last().is_some_and(|column| column.label == "Status");
+        // Laporan yang tersimpan sebelum 2 Januari 2027 menamai kolom penjualnya "Platform".
+        let nightly = |section: &&Section| matches!(section.table.columns[0].label.as_str(), "Penjual" | "Platform");
         let rows: Vec<_> = self.sections.iter().filter(nightly).filter_map(|section| {
-            let gap = section.table.rows.iter().filter(|row| row[3] != "acuan").filter_map(|row| Some((row[2].as_f64()?, row[0].clone()))).min_by(|a, b| a.0.total_cmp(&b.0))?;
+            let at = section.table.columns.iter().position(|column| column.unit == Unit::Change)?;
+            let gap = section.table.rows.iter().filter(|row| row[0] != "Situs Resmi").filter_map(|row| Some((row[at].as_f64()?, row[0].clone()))).min_by(|a, b| a.0.total_cmp(&b.0))?;
             Some((section.title.clone(), gap))
         }).collect();
         let (place, (gap, _)) = rows.iter().min_by(|a, b| a.1.0.total_cmp(&b.1.0))?;
         let kpi = (format!("Selisih terendah, {place}"), shown(&json!(gap), Unit::Change)?, None);
         if rows.len() < 2 {
-            return Some((self.small(self.sections.iter().find(|section| section.charted())?, 1)?, kpi));
+            return Some((self.small(self.sections.iter().filter(nightly).find(|section| section.charted())?, 1)?, kpi));
         }
         let table = Table::new(&[("Properti", Unit::Text), ("Selisih terendah", Unit::Change), ("Penjual", Unit::Text)],
             rows.iter().map(|(place, (gap, seller))| vec![json!(place), json!(gap), seller.clone()]).collect());

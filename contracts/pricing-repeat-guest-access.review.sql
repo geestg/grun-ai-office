@@ -59,19 +59,20 @@ malam AS (
         AND t.arrival_date <= b.hari_ini + 119
 ),
 jarak AS (
-    -- Kamar yang dibooking tepat sekian hari sebelum menginap, untuk seluruh malam tahun acuan.
-    SELECT kode, greatest(stay_date - creation_date, 0) AS hari, sum(kamar) AS kamar
+    -- Kamar yang dibooking tepat sekian hari sebelum menginap, per bulan inap di tahun acuan.
+    SELECT kode, extract(month FROM stay_date)::integer AS bulan, greatest(stay_date - creation_date, 0) AS hari, sum(kamar) AS kamar
     FROM malam
     WHERE stay_date BETWEEN DATE '2025-01-01' AND DATE '2025-12-31'
-    GROUP BY kode, greatest(stay_date - creation_date, 0)
+    GROUP BY 1, 2, 3
 ),
 pace AS (
-    -- Rata-rata kamar yang sudah terjual pada H-0 sampai H-126.
-    SELECT k.kode, h.hari, coalesce(sum(j.kamar), 0) / 365.0 AS kamar
+    -- Rata-rata kamar yang sudah terjual pada H-0 sampai H-126, per bulan inap seperti di Pricing Cockpit.
+    SELECT k.kode, b.bulan, h.hari, coalesce(sum(j.kamar), 0) / extract(day FROM make_date(2025, b.bulan, 1) + interval '1 month - 1 day')::numeric AS kamar
     FROM kapasitas k
+    CROSS JOIN generate_series(1, 12) AS b (bulan)
     CROSS JOIN generate_series(0, 126) AS h (hari)
-    LEFT JOIN jarak j ON j.kode = k.kode AND j.hari >= h.hari
-    GROUP BY k.kode, h.hari
+    LEFT JOIN jarak j ON j.kode = k.kode AND j.bulan = b.bulan AND j.hari >= h.hari
+    GROUP BY k.kode, b.bulan, h.hari
 ),
 terjual AS (
     SELECT
@@ -106,8 +107,8 @@ FROM batas b
 CROSS JOIN kapasitas k
 JOIN pemuatan l ON l.kode = k.kode
 CROSS JOIN LATERAL generate_series(b.hari_ini, b.hari_ini + 119, interval '1 day') AS n (hari)
-JOIN pace p ON p.kode = k.kode AND p.hari = n.hari::date - b.hari_ini
-JOIN pace p7 ON p7.kode = k.kode AND p7.hari = n.hari::date - b.hari_ini + 7
+JOIN pace p ON p.kode = k.kode AND p.bulan = extract(month FROM n.hari) AND p.hari = n.hari::date - b.hari_ini
+JOIN pace p7 ON p7.kode = k.kode AND p7.bulan = extract(month FROM n.hari) AND p7.hari = n.hari::date - b.hari_ini + 7
 LEFT JOIN terjual kini ON kini.kode = k.kode AND kini.stay_date = n.hari::date
 LEFT JOIN terjual lalu ON lalu.kode = k.kode AND lalu.stay_date = (n.hari - interval '1 year')::date;
 

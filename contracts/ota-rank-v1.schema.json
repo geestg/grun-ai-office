@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ota_rank_v1",
-  "description": "Posisi satu properti di hasil pencarian OTA untuk dua dewasa dan dua malam, tanpa login, dalam rupiah. Sumbernya harus disetujui pengelola OTA (P6).",
+  "description": "Posisi satu properti di hasil pencarian satu OTA. Ini bukan urutan harga penjual di Google Hotels. Pencariannya tetap menurut Brief: 12 Jumat setiap hari dan 52 Jumat setiap Senin, tanpa login, dari Indonesia, dalam rupiah. Sumber atau cara bacanya harus diizinkan OTA-nya (P6).",
   "type": "array",
   "items": {
     "type": "object",
@@ -10,11 +10,16 @@
       "read_on",
       "ota",
       "property",
+      "search",
       "check_in",
       "sort",
       "status",
       "position",
-      "discount_percent"
+      "page",
+      "price_idr",
+      "strike_price_idr",
+      "discount_percent",
+      "badges"
     ],
     "properties": {
       "read_on": {
@@ -38,13 +43,52 @@
           "GRÜN Ubud"
         ]
       },
+      "search": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "destination",
+          "nights",
+          "adults",
+          "currency",
+          "market",
+          "signed_in"
+        ],
+        "description": "Pencarian yang benar-benar dipakai. Nilai lain menghasilkan urutan lain, jadi ditolak",
+        "properties": {
+          "destination": {
+            "enum": [
+              "Uluwatu",
+              "Canggu",
+              "Ubud"
+            ],
+            "description": "Sama dengan nama propertinya"
+          },
+          "nights": {
+            "const": 2
+          },
+          "adults": {
+            "const": 2
+          },
+          "currency": {
+            "const": "IDR"
+          },
+          "market": {
+            "const": "ID"
+          },
+          "signed_in": {
+            "const": false
+          }
+        }
+      },
       "check_in": {
         "type": "string",
-        "format": "date"
+        "format": "date",
+        "description": "Selalu Jumat"
       },
       "sort": {
         "type": "string",
-        "description": "Nama urutan yang dipakai OTA saat dibaca"
+        "description": "Nama urutan bawaan OTA saat dibaca: Booking.com \"Our top picks\", Traveloka \"Popularity\", Trip.com dan Expedia \"Recommended\""
       },
       "status": {
         "type": "string",
@@ -61,12 +105,45 @@
           "null"
         ],
         "minimum": 1,
-        "maximum": 400
+        "maximum": 400,
+        "description": "Urutan di hasil pencarian, sampai 400. Kosong bila hidden atau sold-out"
+      },
+      "page": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1
+      },
+      "price_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "description": "Harga tampil"
+      },
+      "strike_price_idr": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "description": "Harga coret"
       },
       "discount_percent": {
         "type": "number",
         "minimum": 0,
-        "maximum": 100
+        "maximum": 100,
+        "description": "Cocok dengan harga tampil dan harga coret bila keduanya ada"
+      },
+      "badges": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "Misalnya Genius, Preferred, atau Deal"
       }
     }
   }

@@ -79,7 +79,7 @@
             ],
             "minimum": 0,
             "maximum": 100,
-            "description": "Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari malam tahun 2025"
+            "description": "Rata-rata okupansi pada jarak hari yang sama sebelum menginap, dari malam tahun 2025 di bulan yang sama"
           },
           "standard_pace_pct_7d_ago": {
             "type": [

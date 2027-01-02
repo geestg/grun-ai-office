@@ -20,11 +20,11 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | P1 | View pace dan on the books 120 malam | Pemilik VHP bersama Revenue, lalu administrator database | Persetujuan tertulis dan nama view yang aktif |
 | ☐ | P2 | Metode forecast dan target revenue bulanan | Revenue | Metode, sumber, asumsi, dan target per properti yang disahkan |
 | ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T7 dan nama view yang aktif |
-| ☐ | S1 | Akun Instagram, Facebook, Pinterest, dan TikTok resmi di Windsor.ai | Marketing | Akun GRÜN Resorts dan Stilt Studios tersambung dengan akses baca |
+| ☐ | S1 | Akun sosial resmi tujuh brand: GRÜN Uluwatu, Canggu, Ubud, Retreat, Bukit Restaurant, Stilt Studios, Family Village | Marketing | Daftar akun per brand dan platform, lalu akun yang ada tersambung di Windsor.ai dengan akses baca |
 | ☐ | S2 | Akun Google Ads di Windsor.ai, bila view Google Ads tidak dibuat | Marketing | Akun yang ditunjuk tersambung dengan akses baca |
 | ☐ | S3 | Tanda isi konten dan iklan | Marketing | Siapa yang mengisi [daftar tandanya](content-tags-v1.schema.json). Bila memakai model, perlu persetujuan mengirim gambar konten ke penyedianya |
-| ☐ | P3 | Jadwal dan kuota pengambilan harga Google Hotels | Manager | Seberapa sering harga diambil, dan kuota SerpApi yang boleh dipakai |
-| ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md) |
+| ☐ | P3 | Kuota pengambilan harga Google Hotels | Manager | Satu dari [tiga pilihan](#p3-kuota-google-hotels). Jadwal Brief memerlukan 3.510 pencarian pada Januari 2027; paket Free 250 |
+| ☐ | P4 | Tarif resmi booking engine, untuk paritas terkonfirmasi. Pemantauan harga tampil tidak menunggunya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md). Extranet OTA tidak diperlukan |
 | ☑ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Disetujui dan terpasang 2 Januari 2027 dari `cef968b`. Unit lama dicadangkan |
 | ☑ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Disetujui dan terpasang 2 Januari 2027. Terbukti setelah WSL berikutnya hidup |
 | ◐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Disetujui dan berlaku. Bukti terakhirnya: kantor tetap terbuka setelah semua terminal ditutup. [Langkahnya](../docs/operasional.md#memulai-ulang-windows) |
@@ -35,7 +35,7 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | DM | Pengesahan definisi metrik | Pemilik tiap sumber | “Setuju saran” atau koreksi per kode di [definisi metrik](metric-definitions.md). Yang membuka paling banyak target: V1–V8, V11, M1–M4, J1–J5 |
 | ☐ | S4 | Ekspor resmi LinkedIn | Marketing | Dua ekspor dari LinkedIn Page Analytics: Konten Stilt Studios 30 hari, dan daftar postingan kedua brand 90 hari |
 | ☐ | P5 | Daftar hotel pembanding per properti | Revenue | Nama hotel yang disahkan, dan kuota P3 yang mencakupnya |
-| ☐ | P6 | Sumber peringkat OTA | Pengelola OTA | Laporan extranet atau sumber lain yang diizinkan. Halaman OTA tidak dibaca otomatis |
+| ☐ | P6 | Sumber peringkat OTA | Manager, bersama pengelola OTA | Metode yang diizinkan untuk pencarian publik tanpa login di Booking.com, Traveloka, Trip.com, dan Expedia, beserta anggarannya. [Pilihannya](#p6-pengelola-ota-untuk-peringkat) |
 | ☐ | C3 | Akses baca kotak masuk GRÜN Mail | Pemilik kotak masuk | Kotak masuk yang ditunjuk, cakupan labelnya, dan persetujuan tertulis |
 | ☐ | E1 | Kepastian dua booking Event besar yang dibuat 30 Desember 2026 | Sales/Event | Jawaban: pasti, tentatif, atau salah input |
 
@@ -46,14 +46,15 @@ Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md)
 | Pemilik | Yang diputuskan | Yang terbuka setelahnya |
 | --- | --- | --- |
 | Glen | O5, O6, dan waktu memulai ulang Windows | Cadangan di luar laptop dan keputusan yang bernama |
-| Manager | U1, P3, J1–J5 | Lima target diterima resmi, harga tampil diperbarui sendiri, dan loop rekomendasi dimulai |
+| Manager | U1, P3, P6, J1–J5 | Lima target diterima resmi, harga tampil diperbarui sendiri, peringkat OTA terbaca, dan loop rekomendasi dimulai |
 | Penyedia VHP | G2, E | Penarikan terjadwal, Live Now, dan Hour by Hour |
 | Pemilik data VHP dan Revenue | G3, A1 (VHP), P1, P2, P5, V1–V11, Y1–Y12 | Sales Production penuh, pace, forecast, target, dan kalender tindakan |
 | Pemilik operasional properti | B, K1–K3 | Okupansi, RevPAR, dan Fill-up Target |
 | Sales/Event | E1 | Pick Up 30 Desember tidak lagi dibaca sebagai pencilan |
 | Administrator database | A2, setelah persetujuan sumbernya | View yang sudah disetujui dapat dibaca |
 | Marketing | D, S1, S2, S3, S4, M1–M4, dan A1 untuk Google Analytics serta WhatsApp | LinkedIn naik ke siap digunakan, kanal sosial lain, iklan, dan funnel |
-| Pengelola booking engine dan OTA | P4, P6, N1–N4 | Paritas yang setara dan peringkat OTA |
+| Pengelola booking engine | P4 | Paritas terkonfirmasi. Harga tampil tidak menunggunya |
+| Pengelola OTA | N1–N4 | Definisi peringkat OTA |
 | Pemilik CRM dan kotak masuk | C, C3, C7 | Prioritas B2B, pipeline, dan tindak lanjut |
 | Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T7, H1–H9 | Repeat Guest dan Guest Happiness |
 | Pemilik tiap sumber | F | Ringkasan GPT-6 Luna |
@@ -78,8 +79,8 @@ Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesann
 | 4 | Jumlah kamar jual per properti | B | Pemilik operasional properti | Pembanding dari VHP ditambahkan di pesan B |
 | 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
 | 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
-| 7 | Pengambilan harga Google Hotels | P3 | Manager | Pengambilan terakhir 22 Desember 2026. Satu putaran 30 malam untuk tiga properti memakai 90 pencarian |
-| 8 | Tarif booking engine | P4 | Pengelola booking engine | Google Hotels tidak memuat tipe kamar maupun syarat pembatalan untuk Situs Resmi, jadi paritas yang setara tidak dapat dihitung darinya. Paket OTA juga tidak disebut, jadi sisi OTA perlu sumber lain |
+| 7 | Kuota harga Google Hotels | P3 | Manager | Pengambilan terakhir 22 Desember 2026. Penjadwalnya sudah ditulis dan diuji, belum dipasang. Cukup satu perintah setelah kuotanya dijawab |
+| 8 | Tarif booking engine | P4 | Pengelola booking engine | Hanya untuk paritas terkonfirmasi. Selisih harga tampil, klasifikasi, dan kalender 90 malam sudah berjalan tanpa jawaban ini |
 | 9 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
 
 P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persentasenya memerlukan jumlah kamar jual. A1 dan A2 tetap diperlukan: VHP Direct API tidak mengirim jam booking maupun nama OTA, dan On the Books tidak dapat dihitung darinya tanpa menarik seluruh riwayat. A2 menyusul setelah A1 dijawab. View boleh disetujui sebagian. Catat jawaban di Issue #18, dan khusus Guest Happiness di Issue #10.
@@ -173,13 +174,32 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 >
 > Mohon kirim juga target revenue bulanan per properti yang sudah disahkan, beserta metode dan asumsi forecast bila angkanya ingin ditampilkan. Tanpa itu, target dan forecast tidak kami tampilkan.
 
+### P3. Kuota Google Hotels
+
+Satu pencarian memuat semua penjual untuk satu properti dan satu malam. Akun SerpApi sekarang paket Free: 250 pencarian sebulan, tanpa biaya.
+
+| Pilihan | Yang diambil | Pencarian sebulan | Biaya |
+| --- | --- | --- | --- |
+| 1. Paket Free | Sekitar tiga malam terdekat untuk tiga properti, setiap hari | 250 | Tidak ada |
+| 2. Harian tanpa Senin penuh | 30 malam setiap hari. Hari ke-31 sampai 90 tetap kosong | 2.790 pada Januari 2027 | Paket berbayar |
+| 3. Jadwal Brief | 30 malam setiap hari, 90 malam setiap Senin | 3.510 pada Januari 2027 | Paket berbayar |
+
+Harga paketnya diperiksa di situs SerpApi sebelum dipilih. Setelah dijawab, catat di Asus lalu pasang jadwalnya:
+
+```bash
+python3 scripts/google-hotels-capture.py --izinkan 2027-01-05 "Issue #18" 250
+python3 scripts/google-hotels-capture.py --pasang
+```
+
+Angka terakhir adalah batas pencarian sebulan, dan tidak pernah dilewati. Batas yang lebih kecil dari jadwal Brief dibagi rata per hari, mulai dari malam terdekat.
+
 ### P4. Pengelola booking engine, bersama Revenue
 
-> Kami ingin membandingkan tarif situs resmi dengan OTA secara setara. Mohon beri akses baca, atau ekspor terjadwal, untuk tarif publik ketiga properti GRÜN: 1 kamar, 2 dewasa, 1 malam, mulai dari 30 malam ke depan.
+> Kami ingin memastikan tarif situs resmi dan OTA setara, untuk malam yang di Google Hotels tampak lebih murah di OTA. Mohon beri akses baca, atau ekspor terjadwal, untuk tarif publik ketiga properti GRÜN: 1 kamar, 2 dewasa, 1 malam, mulai dari 30 malam ke depan.
 >
 > Yang diperlukan per tarif: tipe kamar, paket, syarat pembatalan, serta total sesudah pajak, service, dan biaya wajib. Mohon sebutkan juga batas request per hari dan biayanya. Data tamu dan reservasi tidak diperlukan.
 >
-> Untuk Revenue: mohon kirim nama kamar di Booking.com, Agoda, dan Trip.com untuk setiap tipe kamar resmi, dan dari mana paket serta syarat tarif OTA dapat dibaca.
+> Untuk Revenue: mohon kirim nama kamar di Booking.com, Agoda, dan Trip.com untuk setiap tipe kamar resmi. Akses extranet tidak diperlukan.
 
 ### P5. Revenue, untuk hotel pembanding
 
@@ -189,9 +209,18 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 
 ### P6. Pengelola OTA, untuk peringkat
 
-> Kami ingin memantau posisi ketiga properti di Booking.com, Traveloka, Trip.com, dan Expedia. Halaman OTA tidak kami baca otomatis. Mohon beri tahu sumber yang boleh dipakai, misalnya laporan visibilitas di extranet, beserta cara dan frekuensi ekspornya.
+Peringkat OTA adalah posisi kita di hasil pencarian setiap OTA. Urutan penjual di Google Hotels bukan peringkat OTA dan tidak dipakai untuk itu.
+
+| Pilihan | Keadaan |
+| --- | --- |
+| Sumber resmi atau konektor OTA yang mengembalikan urutan pencarian | Belum ada yang terbukti memuat urutan lengkap sampai hasil ke-400 untuk keempat OTA |
+| Penyedia data yang berizin, misalnya Apify yang disebut Brief sebagai cadangan | Berbayar per baris. Perlu anggaran, dan pemeriksaan ketentuan setiap OTA |
+| Browser sendiri dengan proxy Indonesia, jalur utama di Brief | Biaya Brief USD 15–50 sebulan. Perlu persetujuan tertulis, karena ketentuan OTA umumnya membatasi pembacaan otomatis |
+| Pencatatan manual dari browser bersih | Tanpa biaya. 36 pencarian per OTA untuk 12 Jumat di tiga properti |
+
+> Kami ingin memantau posisi ketiga properti di Booking.com, Traveloka, Trip.com, dan Expedia dari pencarian publik tanpa login: destinasi Uluwatu, Canggu, dan Ubud, dua dewasa, dua malam, check-in Jumat, IDR, lokasi Indonesia, dan urutan bawaan OTA-nya.
 >
-> Yang diperlukan per pencarian: tanggal check-in, posisi, status tampil, dan diskon. Mohon jawab juga definisi N1 sampai N4.
+> Mohon pilih metode yang boleh dipakai dan anggarannya. Yang dicatat per pencarian: posisi sampai hasil ke-400, halaman, harga tampil, harga coret, badge, dan status tampil, tersembunyi, atau habis terjual. Mohon jawab juga definisi N1 sampai N4.
 
 ### R. Pemilik data tamu, untuk Repeat Guest
 
@@ -203,7 +232,9 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 
 ### S. Marketing, untuk Social Media
 
-> Mohon sambungkan akun resmi GRÜN Resorts dan Stilt Studios untuk Instagram, Facebook, Pinterest, dan TikTok di Windsor.ai, dengan akses baca. Mohon kirim juga nama dan ID setiap akun, supaya akun lain tidak ikut terbaca. Akun Instagram yang tersambung sekarang bukan akun kedua brand, jadi tidak kami pakai.
+> Brief meminta laporan untuk tujuh brand: GRÜN Uluwatu, Canggu, Ubud, Retreat, Bukit Restaurant, Stilt Studios, dan Family Village. Mohon isi akun resmi setiap brand di Instagram, Facebook, TikTok, Pinterest, dan LinkedIn, beserta ID-nya. Tulis “tidak ada” bila brand itu tidak punya akun di platform tersebut.
+>
+> Mohon sambungkan akun yang ada di Windsor.ai dengan akses baca. Yang sudah tersambung baru LinkedIn GRÜN Resorts dan Stilt Studios. Akun Instagram yang tersambung sekarang bukan milik ketujuh brand, jadi tidak kami pakai.
 >
 > Untuk mengetahui isi konten yang menang (S3), setiap konten perlu tanda: subjek utama, detik pertama video, teks atau harga di gambar, dan jenis caption. Mohon tentukan apakah Marketing yang mengisinya. Model juga bisa mengisinya, tetapi gambarnya harus dikirim ke penyedia model, jadi perlu persetujuan tertulis.
 
@@ -299,7 +330,7 @@ SQL lengkapnya ada di [rancangan untuk ditinjau](sales-production-access.review.
 
 ### P dan R. Pricing dan Repeat Guest
 
-SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql). Tabel, kolom, dan tipenya sudah diperiksa dengan `EXPLAIN` pada 31 Desember 2026, tanpa menjalankan kuerinya dan tanpa membaca data tamu. Pada 2 Januari 2027 rancangannya diperbaiki: email dan telepon kini diambil dari `all_reservation_list`, karena kolomnya di `guest_activities` kosong dan hasilnya akan nol. Versi baru dijalankan di Postgres lokal dengan data buatan, belum terhadap database perusahaan. View Guest Happiness punya [rancangan sendiri](guest-happiness-access.review.sql) dan menunggu Issue #10.
+SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql). Tabel, kolom, dan tipenya sudah diperiksa dengan `EXPLAIN` pada 31 Desember 2026, tanpa menjalankan kuerinya dan tanpa membaca data tamu. Pada 2 Januari 2027 rancangannya diperbaiki: email dan telepon kini diambil dari `all_reservation_list`, karena kolomnya di `guest_activities` kosong dan hasilnya akan nol. Standard pace-nya juga disesuaikan menjadi per bulan inap, mengikuti Pricing Cockpit; rancangan sebelumnya merata-ratakan seluruh tahun 2025. Versi baru dijalankan di Postgres lokal dengan data buatan, belum terhadap database perusahaan. View Guest Happiness punya [rancangan sendiri](guest-happiness-access.review.sql) dan menunggu Issue #10.
 
 | View | Tabel resmi | Hasil | Bentuk |
 | --- | --- | --- | --- |
@@ -315,7 +346,7 @@ SQL-nya ada di [rancangan untuk ditinjau](pricing-repeat-guest-access.review.sql
 
 ### S. Kanal organik dan iklan
 
-Keadaan Windsor.ai pada 31 Desember 2026, diperiksa dua kali dan hanya baca: LinkedIn Organic kedua brand tersambung. Instagram tersambung ke akun yang bukan milik perusahaan dan tidak dipakai. Facebook, Pinterest, TikTok, YouTube, Google Ads, Meta Ads, dan Google Analytics belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
+Keadaan Windsor.ai pada 31 Desember 2026, diperiksa dua kali dan hanya baca: LinkedIn Organic GRÜN Resorts dan Stilt Studios tersambung. Lima brand Brief lainnya belum punya akun yang tersambung di platform mana pun. Instagram tersambung ke akun yang bukan milik perusahaan dan tidak dipakai. Facebook, Pinterest, TikTok, YouTube, Google Ads, Meta Ads, dan Google Analytics belum dikonfigurasi. Analitik organik dan iklan tetap terpisah walaupun lewat penyedia yang sama.
 
 Kolom yang akan dipakai, menurut daftar kolom resmi Windsor.ai per 2 Januari 2027. Belum satu pun dibaca dari akun nyata.
 
@@ -340,7 +371,7 @@ Setiap akun dicocokkan dengan ID dan nama brand pada setiap pembacaan, seperti L
 | Acuan | Yang masih kurang | Permintaan |
 | --- | --- | --- |
 | Sales Production (4) | Jam booking, WhatsApp, Google Analytics, iklan, kapasitas | A1, B, D, E, S2 |
-| Pricing Cockpit | Riwayat pace, revenue per malam inap, kapasitas, target, metode forecast | B, P1, P2 |
+| Pricing Cockpit | Riwayat pace per bulan, revenue per malam inap, kapasitas, target, metode forecast | B, P1, P2 |
 | Pick Up (15) | Tanggal selain pilot dari sumber resmi, B2B, on the books | A1, C, G3, P1 |
 | Tamu repeater | Persetujuan pencocokan identitas dan view agregat | R1 |
 

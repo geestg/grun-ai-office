@@ -440,14 +440,38 @@ pub(super) fn pickup(direct: &Direct, property: Property, today: NaiveDate) -> O
     Some((section, Origin { name: "VHP Direct API".into(), agent: "Revenue & Yield".into(), time: Some(format!("booking sampai {}", day(today - Days::new(1)))), status: COMPLETE.into(), scope: format!("Booking baru {} menurut bulan inap", property.label()) }))
 }
 
+/// Harga tampil sesudah grafik utama: kalender 90 malam, lalu harga setiap penjual pada malam yang dipilih.
+pub(super) fn shown_prices(out: &mut Document, priced: Option<Document>, nights: Option<&PriceNights>, only: Option<Property>, today: NaiveDate) {
+    let place = out.sections.len().min(1);
+    if priced.is_some() || nights.is_some() {
+        crate::consent::add(&mut out.sources, &[Source::GoogleHotels]);
+    }
+    if priced.is_none() && (nights.is_some() || !out.synthetic) {
+        out.missing.push(Missing { title: "Harga tampil".into(), reason: format!("Belum ada harga Google Hotels tersimpan untuk {} pada malam yang dipilih.", only.map_or("ketiga properti", |property| short(property.label()))) });
+    }
+    if let Some(priced) = priced {
+        out.kpis.extend(priced.kpis);
+        out.findings.extend(priced.findings);
+        out.recommendations.extend(priced.recommendations);
+        let sections = priced.sections.into_iter().map(|section| { let title = format!("Harga tampil {}", section.title); section.titled(&title) });
+        out.sections.splice(place..place, sections);
+        out.missing.extend(priced.missing);
+        out.origins.extend(priced.origins);
+    }
+    if let Some(nights) = nights {
+        nights.extend(out, place, only, today);
+    }
+}
+
 /// Yang dapat dijawab sumber produksi hari ini: kamar per malam, booking baru per bulan inap, dan harga tampil.
 pub(super) fn current(record: Option<&Forecast>, prices: Option<&PriceCheck>, nights: Option<&PriceNights>, pickup: Option<(Section, Origin)>, property: Property, today: NaiveDate, days: usize) -> Result<Document, String> {
     let rooms = record.and_then(|record| forecast(record, property, today, days));
     let priced = prices.and_then(|check| check.document(Some(property), today));
-    if rooms.is_none() && priced.is_none() && pickup.is_none() {
+    if rooms.is_none() && priced.is_none() && pickup.is_none() && nights.is_none() {
         return Err(format!("Belum ada catatan kamar per malam inap atau harga tampil untuk {}. {}", property.label(), NEEDS[0].1));
     }
-    let range = rooms.as_ref().map_or(DateRange::day(today), |(_, _, range)| *range);
+    let shown = nights.map_or(DateRange::day(today), |nights| nights.range());
+    let range = rooms.as_ref().map_or(shown, |(_, _, range)| *range);
     let mut out = Document::new(Kind::Pricing, property.label(), "tanggal inap", range.start, range.end);
     out.synthetic = crate::hermes::fixture_enabled();
     if let Some((section, origin, range)) = rooms {
@@ -479,21 +503,7 @@ pub(super) fn current(record: Option<&Forecast>, prices: Option<&PriceCheck>, ni
         }
         None => out.missing.push(Missing { title: "Booking baru per bulan inap".into(), reason: "Simpanan VHP untuk 14 hari terakhir belum lengkap atau belum memuat bulan inapnya. Terisi setelah penarikan VHP terjadwal diizinkan.".into() }),
     }
-    match priced {
-        Some(priced) => {
-            out.kpis.extend(priced.kpis);
-            out.findings.extend(priced.findings);
-            out.recommendations.extend(priced.recommendations);
-            out.sections.extend(priced.sections.into_iter().map(|section| section.titled(&format!("Harga tampil {}", short(property.label())))));
-            out.missing.extend(priced.missing);
-            out.origins.extend(priced.origins);
-            out.sources.push(Source::GoogleHotels);
-        }
-        None => out.missing.push(Missing { title: "Harga tampil".into(), reason: "Belum ada harga Google Hotels tersimpan untuk malam ini.".into() }),
-    }
-    if let Some(nights) = nights.filter(|_| out.sources.contains(&Source::GoogleHotels)) {
-        nights.extend(&mut out, Some(property), today);
-    }
+    shown_prices(&mut out, priced, nights, Some(property), today);
     if out.recommendations.is_empty() {
         out.recommendations.push("Catat ulang Daily Forecast VHP sebelum mengubah harga.".into());
     }

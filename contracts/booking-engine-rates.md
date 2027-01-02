@@ -2,7 +2,24 @@
 
 Status 2 Januari 2027: kontrak dan pembandingnya selesai, sumbernya menunggu P4. Belum ada tarif booking engine yang dibaca.
 
-Kontrak ini menjawab satu pertanyaan: apakah tamu yang memilih kamar, tanggal, dan syarat yang sama membayar lebih murah di OTA daripada di situs resmi? Google Hotels sendiri tidak dapat menjawabnya.
+## Dua tingkat validasi
+
+| Tingkat | Pertanyaan | Sumber | Keadaan |
+| --- | --- | --- | --- |
+| **A. Harga tampil** | Penjual mana yang tampil lebih murah daripada Situs Resmi, dan pada malam apa? | Google Hotels lewat SerpApi, satu jalur untuk semua penjual. Situs Resmi di respons yang sama menjadi acuannya | Berjalan. Tidak memerlukan akses lain |
+| **B. Paritas terkonfirmasi** | Apakah kamar, paket, dan syarat yang sama memang lebih murah di OTA? | Booking engine sebagai pembanding resmi, lalu tarif OTA yang sudah dipastikan setara | Menunggu P4 |
+
+Tingkat A tidak menunggu tingkat B. Login atau extranet masing-masing OTA **tidak diperlukan** untuk keduanya. Selama kamar, paket, atau syarat batal satu penawaran belum diketahui, selisihnya tetap tampil sebagai harga publik dan tidak disebut pelanggaran paritas.
+
+| Status harga tampil | Selisih terhadap Situs Resmi |
+| --- | --- |
+| Undercut | Kurang dari −2% |
+| Parity | −2% sampai +2%, kedua batas termasuk |
+| Website unggul | Lebih dari +2% |
+
+Selisih nominal = harga OTA − harga website. Selisih persen = selisih nominal ÷ harga website × 100. Status memakai nilai sebelum pembulatan.
+
+Bagian berikut mengatur tingkat B.
 
 ## Yang harus sama
 
@@ -18,12 +35,16 @@ Kontrak ini menjawab satu pertanyaan: apakah tamu yang memilih kamar, tanggal, d
 
 Angka Google Hotels di atas berasal dari 90 pengambilan tanggal 22 Desember 2026.
 
-**Akibatnya:** P4 saja belum cukup. Karena Google Hotels tidak menyebut paket OTA, sisi OTA perlu dibaca dari extranet atau channel manager, atau diperiksa manager pada halaman OTA untuk malam yang dicurigai. Sampai itu ada, selisih Google Hotels tetap dibaca sebagai sinyal untuk memeriksa, bukan pelanggaran.
+**Memastikan sisi OTA:** cukup untuk penawaran yang tampil Undercut, bukan semua tarif. Salah satu dari ini memadai:
+
+- Manager membuka halaman publik OTA untuk malam itu, lalu mencatat kamar, paket, dan syarat batalnya.
+- Konektor resmi OTA. Konektor Booking.com dicoba sekali pada 2 Januari 2027 dari sesi Claude, untuk satu malam di Uluwatu: setiap tarif menyebut nama kamar, total termasuk pajak, dan batas pembatalannya. Sarapan tidak tampak di contoh itu. Aplikasi belum memakainya, dan pembacaan terjadwal belum disetujui.
+- Laporan channel manager atau extranet, bila memang sudah tersedia. Ini pilihan, bukan syarat.
 
 ## Aturan
 
 1. Tarif yang satu pembandingnya berbeda atau belum diketahui tidak menghasilkan persentase. Jawabannya menyebut apa yang belum sama.
-2. Selisih = (total OTA − total resmi) ÷ total resmi. Sampai 2% ke dua arah disebut setara (Y6).
+2. Selisih = (total OTA − total resmi) ÷ total resmi. Kelasnya sama dengan tingkat A (Y6).
 3. Nama kamar OTA hanya dipasangkan lewat `sellerNames` yang disahkan Revenue. Nama yang mirip tidak dipasangkan otomatis.
 4. Bila beberapa tarif resmi memenuhi semua pembanding, yang dipakai total terendah, karena itu yang dilihat tamu.
 5. Kedua sisi dibaca paling lama satu jam terpisah. Lebih dari itu, hasilnya tidak dihitung.
@@ -49,6 +70,6 @@ Yang diminta dari Revenue: daftar nama kamar OTA untuk setiap tipe kamar resmi. 
 2. Sahkan pemetaan nama kamar untuk properti itu.
 3. Bandingkan satu tarif OTA yang paketnya sudah dipastikan.
 4. Perluas ke 30 malam, kemudian ke dua properti lain.
-5. Tambahkan hasilnya ke grafik selisih harga yang sudah ada di Pricing & Yielding. Tidak ada halaman baru.
+5. Tambahkan hasilnya ke harga penjual yang sudah ada di Pricing & Yielding, dengan status terkonfirmasi yang terpisah dari status harga tampil. Tidak ada halaman baru.
 
 Pembandingnya dapat dicoba sekarang dengan data contoh: kirim `/paritas` ke agen Paritas Tarif dengan `ota` dan `official` seperti pada [fixture](../backend/fixtures/booking-engine-rates.json).

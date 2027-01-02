@@ -147,17 +147,26 @@ Untuk cakupan pilot, kirim `Tampilkan Sales Production v3 Uluwatu pada 22 Desemb
 
 Untuk Pick Up Report VHP harian, kirim `Tampilkan Pick Up Report per kanal GRÜN Uluwatu pada 22 Desember 2026 WITA`. Setelah [DDL view pilot](contracts/sales-production-uluwatu-pick-up.review.sql) ditinjau dan view dibuat, profil terkelola dapat memakai `GRUN_SUPABASE_RO_V3_VIEW=ai_office_sales_uluwatu_pickup_pilot`. Grup v3 memakai pemetaan yang sama, label tampil dari `source_of_business`, dan kanal yang belum dikenali tetap berstatus “Belum terpetakan”. Koordinator hanya menampilkan booking, room nights, dan revenue IDR per kanal jika jumlah dan waktu pemuatan cocok dengan agregat harian.
 
-### Price check Google Hotels di Koordinator
+### Harga Google Hotels
 
-Jalankan pengambilan manual dengan biner Rust dan direktori snapshot privat di luar Git.
+Satu pencarian SerpApi memuat semua penjual untuk satu properti dan satu malam: 1 kamar, 2 dewasa, 1 malam, IDR, pasar Indonesia, tanpa login ke OTA mana pun. Harga Situs Resmi di respons yang sama menjadi acuannya.
+
+**Yang tampil di Pricing & Yielding dan laporan Harga tampil:**
+
+- Kalender 90 malam, satu baris per properti. Warnanya selisih penjual termurah terhadap Situs Resmi. Malam yang belum diambil tetap pucat, dan umur pengambilannya disebut.
+- Memilih satu malam, di kalender atau lewat filter **Malam inap**, mengganti harga penjual di laporan yang sama: harga, selisih nominal, selisih persen, dan status harga tampil.
+- Status: **Undercut** di bawah −2%, **Parity** −2% sampai +2%, **Website unggul** di atas +2%.
+
+Ini pemantauan harga publik. Sebuah selisih baru disebut paritas terkonfirmasi setelah kamar, paket, dan syarat batalnya dicocokkan dengan booking engine. Keduanya dijelaskan di [kontrak tarif](contracts/booking-engine-rates.md#dua-tingkat-validasi). Peringkat OTA adalah laporan lain: posisi kita di hasil pencarian setiap OTA, bukan urutan penjual di Google Hotels.
 
 ```sh
+python3 scripts/google-hotels-capture.py --rencana   # cakupan dan jumlah pencariannya, tanpa jaringan
 python3 scripts/google-hotels-capture.py --backend /path/ke/grun-ai-office --directory /path/privat/google-hotels
 ```
 
-Pengambilan memeriksa kuota melalui SerpApi, memakai kembali snapshot properti dan tanggal yang sudah diambil hari itu, dan mengikuti rencana Rust untuk Uluwatu, Canggu, dan Ubud. Untuk uji satu tanggal, tambahkan `--property Uluwatu --check-in YYYY-MM-DD`. Kunci dibaca dari `SERPAPI_API_KEY` di lingkungan proses atau file privat `~/.config/grun-ai-office/serpapi.env`. Setelan permintaan adalah 1 kamar, 2 dewasa, 1 malam, IDR, pasar Indonesia dan filter bawaan.
+Perintah pertama aman kapan saja. Perintah kedua memakai kuota: 90 pencarian pada hari biasa dan 270 pada Senin. Untuk uji satu tanggal, tambahkan `--property Uluwatu --check-in YYYY-MM-DD`. Snapshot yang sudah diambil hari itu dipakai kembali, ID properti dicari sekali lalu disimpan, dan setiap pencarian tercatat. Pengambilan terjadwal tidak berjalan sebelum [kuotanya disetujui](contracts/data-access-request.md#p3-kuota-google-hotels). Kunci dibaca dari `SERPAPI_API_KEY` di lingkungan proses atau berkas privat `~/.config/grun-ai-office/serpapi.env`.
 
-Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend uji. Sales Production dan Pricing & Yielding menampilkan perbandingan ketiga properti untuk inap malam ini. Bila sedikitnya dua malam tersimpan, Pricing & Yielding dan laporan Harga tampil juga menggambar selisih harga terendah per malam inap, sampai 30 malam ke depan. Malam tanpa harga yang sebanding memutus garisnya dan disebut jumlahnya; umur pengambilan tertua ikut disebut. Di Koordinator, kirim `Tampilkan price check Google Hotels` untuk perbandingan yang sama, `/harga-tampil Uluwatu YYYY-MM-DD` untuk melihat harga penjual dari satu snapshot, dan `/harga-tampil cakupan` untuk melihat jumlah tanggal dengan harga dari hari WITA itu. Perbandingan memakai harga tampil Situs Resmi dari snapshot yang sama. Untuk pasar Indonesia, `display_price` sudah termasuk pajak dan biaya menurut [dokumentasi SerpApi](https://serpapi.com/blog/serpapi-weekly-changelog-october-19-25-2026/). Rincian pajak eksplisit, jika tersedia, dipakai untuk memeriksa basis tiap penawaran. Status kosong saat acuan atau basis sebanding belum tersedia.
+Atur `GRUN_GOOGLE_HOTELS_SNAPSHOTS` ke direktori yang sama pada backend. Di Koordinator, kirim `Tampilkan price check Google Hotels` untuk ketiga properti, `/harga-tampil Uluwatu YYYY-MM-DD` untuk satu snapshot, atau `/harga-tampil cakupan` untuk jumlah tanggal yang sudah diambil hari itu. `display_price` untuk pasar Indonesia sudah termasuk pajak dan biaya menurut [dokumentasi SerpApi](https://serpapi.com/blog/serpapi-weekly-changelog-october-19-25-2026/). Statusnya kosong selama acuan atau basis yang sebanding belum tersedia.
 
 ### Kontrak SSE chat ruang
 
@@ -194,8 +203,8 @@ Ini ketentuan arsitektur, bukan pilihan tampilan. Perubahan berikutnya tidak bol
 | Fungsi | Isi | Agen |
 | --- | --- | --- |
 | Sales & Pick Up | Sales Production, Pick Up, Channels, Room Production, dan Hour by Hour | Revenue & Yield |
-| Pricing & Yielding | On the books, standard pace, delta, target, harga tampil, hotel pembanding, dan peringkat OTA | Paritas Tarif, Rank OTA |
-| Social Media | Kanal organik: LinkedIn, Instagram, Facebook, Pinterest | Social Media |
+| Pricing & Yielding | On the books, standard pace, delta, target, kalender harga 90 malam, harga setiap penjual, hotel pembanding, dan peringkat OTA | Paritas Tarif, Rank OTA |
+| Social Media | Kanal organik tujuh brand: LinkedIn, Instagram, Facebook, TikTok, Pinterest | Social Media |
 | Paid Media | Google Ads beserta search term dan headline, Meta Ads beserta materi iklan, website dan funnel, WhatsApp enquiries | Google Ads, Meta Ads |
 | Guest Analytics | Agregat tamu berulang, tanpa data pribadi | Belum ada |
 | Operations | Ketersediaan kamar, kamar in-house, dan out of order dari VHP. Guest Happiness dan kesiapan tim menunggu izin | Operations |

@@ -161,31 +161,33 @@ WantedBy=timers.target
 """}
 
 
-def install():
+def install(job=JOB, home=STATE / "vhp-job", script="vhp.py", units=units, beside=()):
+    """Satu jadwal dari HEAD: skrip, skrip yang ikut dipakainya, dan biner yang dibangun dari commit yang sama."""
     root = HERE.parent
     git = lambda *args: subprocess.check_output(["git", "-C", str(root), *args])
     if git("status", "--porcelain", "--untracked-files=no").strip():
         sys.exit("Ada perubahan yang belum di-commit. Jadwal hanya disiapkan dari commit.")
     sha = git("rev-parse", "--short=7", "HEAD").decode().strip()
     subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path", str(root / "backend/Cargo.toml")], check=True)
-    folder = STATE / "vhp-job" / sha
-    write(folder / "vhp.py", git("show", "HEAD:scripts/vhp.py"))
+    folder = home / sha
+    for name in (script, *beside):
+        write(folder / name, git("show", f"HEAD:scripts/{name}"))
     write(folder / "grun-ai-office", (root / "backend/target/release/grun-ai-office").read_bytes(), 0o700)
-    wanted = units(folder / "vhp.py")
+    wanted = units(folder / script)
     # `verify` mengganti soket kontrol systemd di runtime dir-nya, jadi selalu memakai direktori sementara.
     with tempfile.TemporaryDirectory() as away:
         for name, text in wanted.items():
             Path(away, name).write_text(text)
         check = subprocess.run(["systemd-analyze", "--user", "verify", *(f"{away}/{name}" for name in wanted)],
                                env={"PATH": "/usr/bin:/bin", "HOME": away, "XDG_RUNTIME_DIR": away}, text=True, capture_output=True)
-    if check.returncode or JOB in check.stderr:
+    if check.returncode or job in check.stderr:
         sys.exit("Unit tidak lolos pemeriksaan. Tidak ada yang dipasang.\n" + check.stderr)
     for name, text in wanted.items():
         write(UNITS / name, text.encode(), 0o644)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", f"{JOB}.timer"], check=True)
-    print(f"Jadwal {sha} aktif dari {folder}. Membatalkan: systemctl --user disable --now {JOB}.timer")
-    sys.exit(subprocess.run([sys.executable, str(folder / "vhp.py"), "--rencana"]).returncode)
+    subprocess.run(["systemctl", "--user", "enable", "--now", f"{job}.timer"], check=True)
+    print(f"Jadwal {sha} aktif dari {folder}. Membatalkan: systemctl --user disable --now {job}.timer")
+    sys.exit(subprocess.run([sys.executable, str(folder / script), "--rencana"]).returncode)
 
 
 def main():

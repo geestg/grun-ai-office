@@ -106,7 +106,7 @@ fn content(row: Sample, end: NaiveDate) -> Result<Content> {
     let date = end - Days::new(row.days_ago);
     Ok(Content {
         platform: social::PLATFORMS.iter().find(|known| known.0 == row.platform).context("Platform tanda konten tidak dikenal.")?.0,
-        brand: ["grun-resorts", "stilt-studios"].into_iter().find(|slug| *slug == row.brand).context("Brand tanda konten tidak dikenal.")?,
+        brand: social::BRANDS.iter().find(|known| known.0 == row.brand).context("Brand tanda konten tidak dikenal.")?.0,
         date, score: row.score, collab: row.collab,
         tags: [vec![row.subject], hook, row.text, row.caption, vec![WEEKDAYS[date.weekday().num_days_from_monday() as usize].into()], vec![HOURS[row.hour / 6].into()]],
     })

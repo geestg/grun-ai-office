@@ -1,6 +1,6 @@
 //! Geometri grafik, dipakai bersama oleh HTML dan PDF. Angka, urutan, dan acuannya dari ChartSpec.
 
-use super::{Section, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot, hour, month}};
+use super::{Section, Table, Unit, pdf::text_width, shown, spec::{Baseline, ChartSpec, Form, Plot, hour, month}};
 use crate::{briefing::short_day, sales_scope::MONTHS};
 use chrono::{Datelike, NaiveDate};
 use serde_json::json;
@@ -14,6 +14,21 @@ const BELOW: &str = "#cc7a29";
 const EQUAL: &str = "#8d9992";
 /// Lima tingkat satu warna, terang ke gelap. Dua yang tergelap memakai teks putih.
 const LEVELS: [&str; 5] = ["#e7efe8", "#c5d9ca", "#9dc0aa", "#3f7d61", "#1f5c42"];
+
+/// Kelas kotak kalender harga, dari yang paling jauh di bawah acuan sampai yang paling jauh di atasnya. Diuji untuk buta
+/// warna; yang di bawah acuan juga bergaris gelap, jadi warnanya bukan satu-satunya penanda.
+pub(super) const CLASSES: [(&str, &str); 5] = [
+    ("Undercut 10% atau lebih", "#9c4a10"), ("Undercut", "#d98f4b"), ("Parity", "#d3d9d4"), ("Website unggul", "#7fb89a"), ("Website unggul 10% atau lebih", "#1f6b4a"),
+];
+/// Cara tabel peringkat menyebut OTA yang dapat dibooking tetapi tidak menampilkan kita.
+pub(crate) fn hidden(ota: &str) -> String {
+    format!("{ota} tersembunyi")
+}
+/// Zona posisi di hasil pencarian OTA menurut Brief, memakai warna yang sama.
+const ZONES: [&str; 5] = ["Tersembunyi", "", "Posisi 61 ke bawah", "Posisi 16–60", "Posisi 1–15"];
+/// Kelas sampai nomor ini berada di bawah acuannya.
+const UNDER: usize = 1;
+const EDGE: &str = "#1f352d";
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Anchor {
@@ -93,6 +108,30 @@ pub(super) fn levels(plot: &Plot) -> Vec<Option<usize>> {
     plot.series[0].values.iter().map(|value| value.map(|value| level(value - low, high - low))).collect()
 }
 
+/// Kelas setiap kotak kalender, per seri.
+pub(super) fn classes(table: &Table, spec: &ChartSpec, plot: &Plot) -> Vec<Vec<Option<usize>>> {
+    let gap = |value: f64| match value.abs() {
+        size if size <= spec.neutral => 2,
+        size if value < 0.0 => usize::from(size < 10.0),
+        size => 3 + usize::from(size >= 10.0),
+    };
+    let zone = |position: f64| if position <= 15.0 { 4 } else if position <= 60.0 { 3 } else { 2 };
+    plot.series.iter().map(|series| series.values.iter().enumerate().map(|(row, value)| match value {
+        Some(value) => Some(if spec.zones { zone(*value) } else { gap(*value) }),
+        // Tersembunyi tidak punya posisi, tetapi itulah temuan terpentingnya.
+        None => (spec.zones && table.rows[row][spec.details[0]].as_str().is_some_and(|text| text.split(", ").any(|known| known == hidden(&series.label)))).then_some(0),
+    }).collect()).collect()
+}
+
+/// Nama setiap kelas warna kalender dan cara membacanya. Nama kosong berarti kelas itu tidak dipakai.
+pub(super) fn reading(spec: &ChartSpec) -> ([&'static str; 5], &'static str) {
+    if spec.zones {
+        (ZONES, "Garis gelap menandai check-in yang dapat dibooking tetapi tidak ada di 400 hasil teratas. Kotak pucat: habis terjual atau belum dibaca.")
+    } else {
+        (CLASSES.map(|class| class.0), "Garis gelap menandai Undercut. Kotak pucat: harganya belum diambil, atau tidak ada harga resmi yang sebanding.")
+    }
+}
+
 /// Satu ukuran dari grafik sebuah bagian. PDF memakai ukuran pertama.
 pub(super) fn draw(section: &Section, measure: usize, width: f64) -> Option<Drawing> {
     let spec = section.chart.as_ref()?;
@@ -100,6 +139,7 @@ pub(super) fn draw(section: &Section, measure: usize, width: f64) -> Option<Draw
     Some(match spec.form {
         Form::Line => line(section, spec, &plot, width),
         Form::Heatmap => heatmap(section, spec, &plot, width),
+        Form::Calendar => calendar(section, spec, &plot, width),
         _ => bars(section, spec, &plot, width),
     })
 }
@@ -120,7 +160,9 @@ fn bars(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     let drawn = if bullet { 1 } else { plot.series.len() };
     let (thick, gap) = if drawn > 1 { (8.0, 1.5) } else { (12.0, 0.0) };
     let row = drawn as f64 * (thick + gap) + 8.0;
-    let order = &plot.order[..plot.order.len().min(LISTED)];
+    // Batang yang membawa rincian memuat seluruh barisnya, misalnya setiap penjual pada satu malam.
+    let listed = if spec.details.is_empty() { LISTED } else { usize::MAX };
+    let order = &plot.order[..plot.order.len().min(listed)];
     let widest = |texts: &mut dyn Iterator<Item = String>| texts.map(|text| text_width(&text, SIZE, false)).fold(0.0, f64::max);
     let all = || order.iter().flat_map(|at| plot.series.iter().map(|series| series.values[*at]));
     let names = widest(&mut order.iter().map(|at| spec.name(table, *at).to_owned())).min(width * 0.36) + 8.0;
@@ -173,7 +215,7 @@ fn bars(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing
     if bullet {
         shapes.push(text(width, 9.0, format!("Garis putus-putus: {}", plot.series[1].label.to_lowercase()), Anchor::End, Ink::Muted));
     }
-    let note = (plot.order.len() > LISTED).then(|| format!("Grafik memuat {LISTED} dari {} baris. Seluruhnya ada di tabel.", plot.order.len()));
+    let note = (plot.order.len() > listed).then(|| format!("Grafik memuat {LISTED} dari {} baris. Seluruhnya ada di tabel.", plot.order.len()));
     Drawing { width, height, shapes, legend: if bullet { Vec::new() } else { legend(plot) }, note }
 }
 
@@ -347,9 +389,70 @@ fn heatmap(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Draw
     Drawing { width, height: TOP + grid.rows.len() as f64 * ROW, shapes, legend: Vec::new(), note: Some(note) }
 }
 
+/// Selisih per tanggal. Di halaman selebar ini, tanggalnya dibagi per 30 malam dengan baris yang sama di setiap potongannya.
+fn calendar(section: &Section, spec: &ChartSpec, plot: &Plot, width: f64) -> Drawing {
+    const BAND: usize = 30;
+    const ROW: f64 = 18.0;
+    const TOP: f64 = 14.0;
+    const GAP: f64 = 8.0;
+    let table = &section.table;
+    let count = table.rows.len();
+    let classes = classes(table, spec, plot);
+    let (legend, note) = reading(spec);
+    let last = count.checked_sub(1).and_then(|at| spec.name(table, at).parse::<NaiveDate>().ok());
+    let day = |at: usize| spec.name(table, at).parse::<NaiveDate>().ok().zip(last).map_or_else(String::new, |(date, last)| short_day(date, last));
+    let names = plot.series.iter().map(|series| text_width(&series.label, SIZE, false)).fold(0.0, f64::max).min(width * 0.25) + 8.0;
+    let wide = (width - names) / BAND as f64;
+    let tall = TOP + plot.series.len() as f64 * ROW + GAP;
+    let mut shapes = Vec::new();
+    for from in (0..count).step_by(BAND) {
+        let top = (from / BAND) as f64 * tall;
+        let band = from..(from + BAND).min(count);
+        for at in band.clone().filter(|at| (at - from).is_multiple_of(5)) {
+            shapes.push(text(names + wide * (at - from) as f64, top + 9.0, day(at), Anchor::Start, Ink::Muted));
+        }
+        for (index, series) in plot.series.iter().enumerate() {
+            let y = top + TOP + index as f64 * ROW;
+            shapes.push(text(0.0, y + ROW / 2.0 + SIZE * 0.35 - 1.0, fit(&series.label, names - 8.0), Anchor::Start, Ink::Strong));
+            for at in band.clone() {
+                let (x, w, h) = (names + wide * (at - from) as f64, wide - 1.5, ROW - 2.0);
+                // Kotak tanpa isi tidak punya baris di tabel, jadi juga tidak menautkan ke sana.
+                let Some(class) = classes[index][at] else {
+                    shapes.push(Shape::Absent { x, y, w, h });
+                    continue;
+                };
+                shapes.push(Shape::Cell { x, y, w, h, color: CLASSES[class].1 });
+                if class <= UNDER {
+                    shapes.push(Shape::Cell { x, y: y + h - 2.5, w, h: 2.5, color: EDGE });
+                }
+                let detail = if spec.zones { legend[class] } else { spec.details.get(index).and_then(|column| table.rows[at][*column].as_str()).unwrap_or_default() };
+                let value = series.values[at].map_or_else(String::new, |value| format!("{}, ", label(Some(value), plot.unit)));
+                shapes.push(Shape::Hit { x, y, w, h, row: at, hint: format!("{}, {}: {value}{detail}", series.label, day(at)) });
+            }
+        }
+    }
+    let used: Vec<_> = (0..CLASSES.len()).filter(|class| classes.iter().flatten().flatten().any(|found| found == class)).collect();
+    Drawing { width, height: count.div_ceil(BAND) as f64 * tall - GAP, shapes, legend: used.into_iter().map(|class| (CLASSES[class].1, legend[class].to_owned())).collect(), note: Some(note.to_owned()) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calendar_reads_two_percent_as_parity_on_both_sides() {
+        let read = |values: Vec<Option<f64>>, spec: &ChartSpec, states: &[&str]| {
+            let table = Table::new(&[("Tanggal", Unit::Text), ("A", Unit::Decimal), ("Status", Unit::Text)], values.iter().enumerate().map(|(row, value)| vec![json!("2027-01-01"), json!(value), json!(states.get(row).copied().unwrap_or("—"))]).collect());
+            classes(&table, spec, &spec.plots(&table)[0]).remove(0)
+        };
+        let gaps = ChartSpec::calendar("Selisih", "Malam mana?", &[1], "Acuan").neutral(2.0);
+        assert_eq!(read([-12.0, -10.0, -9.9, -2.01, -2.0, 0.0, 2.0, 2.01, 9.9, 10.0].into_iter().map(Some).chain([None]).collect(), &gaps, &[]),
+            [Some(0), Some(0), Some(1), Some(1), Some(2), Some(2), Some(2), Some(3), Some(3), Some(4), None]);
+        // Posisi memakai zona Brief, dan hanya yang tersembunyi yang mendapat warna tanpa angka.
+        let zones = ChartSpec::zones("Posisi", "Jumat mana?", &[1], 2);
+        assert_eq!(read([Some(1.0), Some(15.0), Some(16.0), Some(60.0), Some(61.0), Some(400.0), None, None].into(), &zones, &["", "", "", "", "", "", "B tersembunyi, A tersembunyi", "A habis terjual"]),
+            [Some(4), Some(4), Some(3), Some(3), Some(2), Some(2), Some(0), None]);
+    }
 
     #[test]
     fn a_missing_day_breaks_the_line() {

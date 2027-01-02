@@ -119,7 +119,7 @@ fn table(section: &Section, at: usize) -> String {
         out.push_str("</tr>");
     };
     out.push_str("<tbody>");
-    table.rows.iter().enumerate().for_each(|(index, cells)| row(&mut out, format!(" id=\"s{at}r{index}\""), cells));
+    section.written().for_each(|(index, cells)| row(&mut out, format!(" id=\"s{at}r{index}\""), cells));
     out.push_str("</tbody>");
     if let Some(total) = &table.total {
         out.push_str("<tfoot>");

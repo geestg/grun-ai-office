@@ -33,11 +33,12 @@ export function points({ insights, actions, decided = [], accuracy }) {
 // Semua grafik tampil langsung: yang utama selebar kolom bacanya, selebihnya berdampingan di bawahnya. `kept` berisi grafik
 // yang sudah tampil menurut judul bagiannya. Grafik dengan bentuk yang sama dipakai lagi, jadi batang dan garisnya
 // bergerak dari nilai lama saat filternya diganti.
-export function reportBody(document, { kept } = {}) {
+// `onPick` diterima kalender: satu kotak memilih properti dan malamnya.
+export function reportBody(document, { kept, onPick } = {}) {
   const [lead, ...others] = viewsOf(document.sections);
   const drawn = (section) => {
     const old = kept?.get(section.title);
-    const figure = old?.renew(section.chart) ? old : chart(section.chart);
+    const figure = old?.renew(section.chart) ? old : chart(section.chart, { full: true, ...(section.chart.calendar && { onPick }) });
     figure.dataset.section = section.title;
     return figure;
   };
@@ -52,8 +53,11 @@ export function reportBody(document, { kept } = {}) {
     return node;
   };
   const summary = points(summaryOf(document));
+  // Kalender harga dan harga setiap penjualnya memakai seluruh lebar, selebihnya berbagi baris.
+  const wide = ({ sections: [{ chart: { calendar, details } }] }) => Boolean(calendar || details);
+  const rows = [others.filter(wide), others.filter((item) => !wide(item))].filter((items) => items.length);
   return el('div', { className: `report-body${lead ? '' : ' plain'}` }, lead && view(lead, 'primary-view'), summary.childElementCount > 0 && summary,
-    others.length > 0 && el('div', { className: 'charts' }, ...others.map((item) => view(item, 'view'))));
+    ...rows.map((items) => el('div', { className: `charts${wide(items[0]) ? ' wide' : ''}` }, ...items.map((item) => view(item, 'view')))));
 }
 export const reportKpis = (document, from) => figures({ kpis: document.kpis.slice(0, KPIS) }, from);
 

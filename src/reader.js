@@ -135,6 +135,8 @@ export function createReader({ onChange, onSubject }) {
       head(drawn);
       onSubject(stack.at(-1).view.subject || null);
     },
+    // Satu bagian isi digulir ke tepi atas panelnya.
+    glide(node) { scroller.glide(Math.max(scroll.scrollTop + node.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12, 0)); },
     renew(key) {
       if (api.key !== key) return;
       const top = scroll.scrollTop;

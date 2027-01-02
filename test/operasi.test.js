@@ -31,6 +31,21 @@ async function setup(t) {
   return { home, service, put, run, backups: () => readdir(join(service, 'cadangan')) };
 }
 
+test('umur harga dihitung dari waktu yang dicatat sumbernya', async (t) => {
+  const { put, run, service } = await setup(t);
+  await rm(join(service, 'preview'), { recursive: true }); // briefing contoh di sini sengaja tidak lengkap
+  const price = (hours) => ({ response: { search_metadata: { processed_at: new Date(Date.now() - hours * 3600e3).toISOString() } } });
+  await put('google-hotels-2026-12-22/Ubud-2027-01-02.json', price(900));
+  await put('google-hotels-2026-12-22/Ubud-2027-01-03.json', price(5));
+  const code = `import sys; sys.argv = ['operasi']; sys.path.insert(0, ${JSON.stringify(dirname(script))})
+import operasi
+from datetime import datetime
+print(next((row[2], row[3]) for row in operasi.sources(datetime.now(operasi.job.WITA)) if row[1] == 'harga Google Hotels'))`;
+  assert.match((await run([], code)).out, /\(True, 'diambil [\d-]+, [45] jam lalu\. Pengambilan terjadwal menunggu P3'\)/);
+  await put('google-hotels/rencana.json', { menunggu: [], terpakai_bulan_ini: 90, batas_bulanan: 3600 });
+  assert.match((await run([], code)).out, /Pencarian bulan ini 90\/3600/);
+});
+
 test('cadangan diuji sebelum disimpan, tanpa rahasia, dan pulih hanya ke folder baru', async (t) => {
   const { home, service, run, backups } = await setup(t);
   const made = await run(['--cadangkan']);
