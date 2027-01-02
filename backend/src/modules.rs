@@ -170,11 +170,11 @@ fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -
         let result = if synthetic() { hours::Hours::fixture(today)?.document(site, today) } else { Err(crate::sales_blocks::HOURS.needs.into()) };
         return Ok(Module { result, filters: vec![kind, place], version: None });
     }
-    // Hari berjalan belum bisa dibandingkan, jadi bawaannya tanggal penuh terakhir yang punya data.
-    let latest = sources.sales.as_deref().map(|sales| sales.direct().and_then(|direct| direct.newest()).unwrap_or(crate::supabase_sales::PILOT_DATE)).unwrap_or(today).min(today - Days::new(1));
+    let site = property(&place.value).expect("pilihan properti tetap");
+    // Hari yang dibaca sebelum selesai belum bisa dibandingkan, jadi bawaannya tanggal penuh terakhir yang punya data.
+    let latest = sources.sales.as_deref().map(|sales| sales.direct().and_then(|direct| direct.newest_complete(site)).unwrap_or(crate::supabase_sales::PILOT_DATE)).unwrap_or(today).min(today - Days::new(1));
     let known = format!("Terakhir tersedia, {}", crate::briefing::short_day(latest, today));
     let period = choose(query, "periode", "Periode", &[("terakhir", &known), ("hari-ini", "Hari ini"), ("7-hari", "7 hari"), ("minggu-lalu", "Minggu lalu"), ("30-hari", "30 hari"), ("bulan-lalu", "Bulan lalu")], "terakhir");
-    let site = property(&place.value).expect("pilihan properti tetap");
     let range = if period.value == "terakhir" { DateRange::day(latest) } else {
         crate::sales_blocks::panel_selection(&place.value, &period.value).ok().and_then(|selection| selection.range(now)).unwrap_or(DateRange::day(latest))
     };

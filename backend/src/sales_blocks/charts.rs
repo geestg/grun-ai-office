@@ -34,7 +34,7 @@ pub(crate) fn comparisons(sales: &Value) -> Option<Section> {
     let section = (!found.is_empty()).then(|| Section::new("Pembanding", Table::new(
         &[("Pembanding", Unit::Text), ("Tanggal booking", Unit::Text), ("Room nights", Unit::Count), ("Revenue booked", Unit::Idr), ("Perubahan room nights", Unit::Change), ("Perubahan revenue", Unit::Change), ("Perubahan ADR", Unit::Change)],
         found.iter().map(|row| vec![
-            row["label"].clone(), json!(format!("{} sampai {}", text(&row["start"]), text(&row["end"]))), row["totals"]["room_nights"].clone(),
+            row["label"].clone(), json!(dates(&row["start"], &row["end"])), row["totals"]["room_nights"].clone(),
             row["totals"]["revenue_idr"].clone(), row["room_nights"].clone(), row["revenue"].clone(), row["adr"].clone(),
         ]).collect(),
     )).note("Perubahan membandingkan periode laporan terhadap baris ini. Tahun lalu berarti hari yang sama 52 minggu sebelumnya."))?;
@@ -43,6 +43,14 @@ pub(crate) fn comparisons(sales: &Value) -> Option<Section> {
     Some(if measures.is_empty() { section } else {
         section.chart(ChartSpec::diverging("Perubahan terhadap periode pembanding", "Apakah periode ini naik atau turun?", &measures, "Periode pembanding"))
     })
+}
+
+/// Rentang tanggal seperti di judul laporan, bukan bentuk ISO dari datanya.
+fn dates(start: &Value, end: &Value) -> String {
+    match (text(start).parse(), text(end).parse()) {
+        (Ok(start), Ok(end)) => crate::reports::span(start, end),
+        _ => format!("{} sampai {}", text(start), text(end)),
+    }
 }
 
 fn text(value: &Value) -> &str {
@@ -103,7 +111,7 @@ pub(crate) fn by_channel(sales: &Value) -> Vec<Section> {
     if found.is_empty() {
         return Vec::new();
     }
-    let period = |at: usize| format!("{} sampai {}", text(&report["periods"][at][0]), text(&report["periods"][at][1]));
+    let period = |at: usize| dates(&report["periods"][at][0], &report["periods"][at][1]);
     let note = format!("Tanggal booking {}, dibanding {} (MoM) dan {} (YoY).", period(2), period(1), period(0));
     let mut out = vec![Section::new("Sales by Channels", Table::new(
         &[("Kanal", Unit::Text), ("Bulan berjalan", Unit::Idr), ("Bulan lalu", Unit::Idr), ("Tahun lalu", Unit::Idr)],

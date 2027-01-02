@@ -834,7 +834,7 @@ impl Library {
             return Ok(None);
         }
         match File::open(self.directory.join(format!("{id}.json"))) {
-            Ok(file) => Ok(Some(serde_json::from_reader(file).context("Laporan tersimpan tidak valid.")?)),
+            Ok(file) => Ok(Some(serde_json::from_reader(std::io::BufReader::new(file)).context("Laporan tersimpan tidak valid.")?)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }

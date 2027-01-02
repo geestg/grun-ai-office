@@ -25,7 +25,7 @@ impl SalesReport {
             }
             return Err(match (self.status, &self.coverage) {
                 ("gagal dibaca", _) => "VHP di Supabase gagal dibaca. Coba lagi sebentar.".into(),
-                (_, Some(coverage)) => format!("Produksi {} untuk periode itu belum boleh dibaca. {coverage}", self.property),
+                (_, Some(coverage)) => format!("Produksi {} untuk periode itu belum tersedia. {coverage}", self.property),
                 _ => format!("Produksi {} belum lengkap untuk seluruh periode itu, jadi totalnya tidak dihitung. Tanpa data: {}.", self.property, self.absent()),
             });
         };

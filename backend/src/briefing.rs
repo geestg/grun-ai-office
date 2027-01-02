@@ -1208,7 +1208,7 @@ impl Briefings {
         if let Some((_, stored)) = kept.get(&version).filter(|(at, _)| *at == changed) {
             return Ok(stored.clone());
         }
-        let stored: Stored = serde_json::from_reader(file).context("Briefing tersimpan tidak valid.")?;
+        let stored: Stored = serde_json::from_reader(std::io::BufReader::new(file)).context("Briefing tersimpan tidak valid.")?;
         kept.insert(version, (changed, stored.clone()));
         Ok(stored)
     }

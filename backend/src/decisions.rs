@@ -461,7 +461,7 @@ impl Ledger {
         for file in files {
             let path = file?.path();
             if path.extension().is_some_and(|kind| kind == "json") {
-                found.push(serde_json::from_reader(File::open(&path)?).with_context(|| format!("Keputusan tersimpan tidak valid: {}", path.display()))?);
+                found.push(serde_json::from_reader(std::io::BufReader::new(File::open(&path)?)).with_context(|| format!("Keputusan tersimpan tidak valid: {}", path.display()))?);
             }
         }
         found.sort_by(|a, b| b.last().at.cmp(&a.last().at).then_with(|| b.code.cmp(&a.code)));
