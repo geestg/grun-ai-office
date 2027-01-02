@@ -7,7 +7,7 @@ yang gagal tidak mengubah penyimpanan itu. Run yang terputus dilanjutkan saat WS
 yang ditolak tidak dicoba berulang: jadwalnya menunggu login baru.
 
     python3 scripts/briefing_job.py --jalankan  dipanggil oleh systemd
-    python3 scripts/briefing_job.py --status    catatan jadwal terakhir
+    python3 scripts/briefing_job.py --status    jadwal terakhir, yang terlewat beserta sebabnya, dan asal setiap versi
     python3 scripts/briefing_job.py --pasang    pasang HEAD sebagai unit systemd tanpa menghentikan apa pun
 """
 
@@ -371,14 +371,48 @@ def run():
             return 1
 
 
+def alive():
+    """Rentang waktu WSL hidup menurut jurnal. Kosong bila jurnalnya tidak dapat dibaca."""
+    out = subprocess.run(["journalctl", "--list-boots", "--no-pager"], text=True, capture_output=True, env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    spans = [re.findall(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line) for line in out.splitlines()]
+    return [tuple(datetime.fromisoformat(text).astimezone(WITA) for text in span) for span in spans if len(span) == 2]
+
+
+def absence(slot, spans=None):
+    """Sebab satu jadwal tidak punya catatan: laptop mati bukan kegagalan job."""
+    spans = alive() if spans is None else spans
+    if not spans or any(start <= slot <= end for start, end in spans):
+        return "belum tercatat"
+    ended = max((end for _, end in spans if end < slot), default=None)
+    began = min((start for start, _ in spans if start > slot), default=None)
+    return "terlewat, WSL mati" + (f" sejak {ended:%d-%m %H:%M}" if ended else "") + (f" sampai {began:%d-%m %H:%M} WITA" if began else "")
+
+
 def status():
     path = WORK / "catatan.json"
     slots = json.loads(path.read_text())["jadwal"] if path.exists() else {}
-    for key, entry in sorted(slots.items())[-6:]:
-        last = entry["riwayat"][-1]
-        print(f"{key}  {entry['status']}  versi {entry.get('versi', '-')}  {last['waktu']}  {last.get('detail', '')}")
     if not slots:
         print("Belum ada jadwal yang tercatat.")
+        return
+    at, spans = now(), alive()
+    due = [datetime.fromisoformat(f"{at.date() - timedelta(days=back)}T{text}:00+08:00") for back in (1, 0) for text in SCHEDULE]
+    keys = {slot.isoformat(timespec="minutes") for slot in due if slot <= at and slot.isoformat(timespec="minutes") > min(slots)}
+    for key in sorted(keys | set(sorted(slots)[-6:])):
+        entry = slots.get(key)
+        if entry is None:
+            print(f"{key}  {absence(datetime.fromisoformat(key), spans)}")
+            continue
+        last = entry["riwayat"][-1]
+        print(f"{key}  {entry['status']}  versi {entry.get('versi', '-')}  {last['waktu']}  {last.get('detail', '')}")
+    # Versi milik jadwal yang mencatat "versi baru" tepat setelah versi itu dibuat, termasuk bila percobaannya gagal sebagian.
+    made = [(datetime.fromisoformat(event["waktu"]), key) for key, entry in slots.items() for event in entry["riwayat"] if "versi baru" in event.get("detail", "")]
+    print("\nAsal versi:")
+    for version in [version for version in versions(TASKS) if version[0] >= str(at.date() - timedelta(days=1))]:
+        text = load(TASKS, version)["briefing"]["created_at"]
+        created = datetime.fromisoformat(text[:19] + text[-6:]).astimezone(WITA)
+        slot = next((key for done, key in made if timedelta(0) <= done - created < timedelta(minutes=2)), None)
+        origin = f"jadwal {slot[11:16]}" if slot else "di luar jadwal, dari kantor yang dibuka"
+        print(f"{version[0]}.{version[1]}  dibuat {clock(created)}  {origin}")
 
 
 def units(script):
