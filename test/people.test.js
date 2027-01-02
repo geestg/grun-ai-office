@@ -23,10 +23,11 @@ test('Kode per orang: manager memutuskan dengan namanya, pembaca dan PIN bersama
   assert.match((await people()).stdout, /Kantor memakai PIN bersama/);
   const manager = await added('Contoh Manager', 'manager');
   const reader = await added('Contoh Pembaca', 'pembaca');
+  const chief = await added('Contoh Admin', 'administrator');
   assert.notEqual(manager, reader);
   assert.equal((await stat(file)).mode & 0o777, 0o600);
   const listed = (await people()).stdout;
-  assert.equal(listed, 'Contoh Manager · manager\nContoh Pembaca · pembaca\n');
+  assert.equal(listed, 'Contoh Manager · manager\nContoh Pembaca · pembaca\nContoh Admin · administrator\n');
   await assert.rejects(people('--tambah', 'contoh manager', 'pembaca'), /sudah terdaftar/);
   await assert.rejects(people('--tambah', 'Contoh Lain', 'admin'), /Peran harus/);
 
@@ -69,6 +70,13 @@ test('Kode per orang: manager memutuskan dengan namanya, pembaca dan PIN bersama
   assert.ok(has(null, 'masuk', '', 401), 'kode yang salah ikut tercatat');
   for (const secret of [app.pin, manager, reader, '00000000', 'rahasia', 'notifications', 'feed']) assert.ok(!rows.some((row) => JSON.stringify({ ...row, waktu: '', sasaran: row.sasaran.replace(id, '') }).includes(secret)), secret);
 
+  for (const code of [app.pin, manager, reader]) assert.match(await say(code, 'Jejak akses'), /hanya dapat dibaca administrator/);
+  const trail = await say(chief, 'Siapa yang membuka laporan?');
+  assert.ok(trail.includes(`| Contoh Pembaca | mengunduh laporan | ${id}/laporan.pdf |`) && trail.includes('| kode ditolak | masuk | — |'), trail);
+  for (const secret of [app.pin, manager, reader, chief, 'rahasia']) assert.ok(!trail.includes(secret));
+  assert.match(await say(chief, 'Tolak rekomendasi 1 karena stok habis'), /Ditolak .+ WITA, Contoh Admin/);
+
+  await people('--hapus', 'Contoh Admin');
   await people('--hapus', 'Contoh Manager');
   assert.match((await people('--hapus', 'Contoh Pembaca')).stdout, /kembali memakai PIN bersama/);
   assert.ok(!existsSync(file));

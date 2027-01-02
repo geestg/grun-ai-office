@@ -196,7 +196,9 @@ Pemberi keputusan: manager Sales & Marketing. Aturannya dari Brief AI Office.
 | --- | --- | --- | --- | --- |
 | J1 | Kode rekomendasi | `R-tahun-minggu-urutan` menurut minggu ISO, dibuat saat pertama kali diputuskan. Rekomendasi yang sama di versi berikutnya memakai kode yang sama | Setuju? | Setuju |
 | J2 | Hasil | Berhasil atau gagal, dicatat manager. Hanya untuk rekomendasi yang disetujui | Siapa yang mencatat hasil? | Orang yang menyetujuinya |
-| J3 | Keyakinan per fungsi | Naik setelah 3 hasil berhasil berturut-turut, turun setelah 2 gagal berturut-turut, selain itu tetap | Apakah keyakinan dihitung per fungsi atau per jenis rekomendasi? | Per fungsi untuk awal |
+| J3 | Keyakinan per fungsi | Dugaan, mungkin, lalu terbukti. Naik satu tingkat setiap 3 hasil berhasil berturut-turut, turun setelah 2 gagal berturut-turut | Apakah keyakinan dihitung per fungsi atau per jenis rekomendasi? | Per fungsi untuk awal |
+| J4 | Prediksi tepat | Angka dan tenggatnya ditetapkan manager saat menyetujui. Tepat bila angka aktualnya mencapai target, atau tidak melebihinya bila targetnya “maksimal”, “di bawah”, atau “turun”. Persentasenya dihitung per bulan. Prediksi tidak dapat diubah setelah hasilnya dicatat | Cukup mencapai ambang, atau perlu rentang selisih? | Mencapai ambang untuk awal |
+| J5 | Porsi 70/20/10 | Manager menandai setiap rekomendasi sebagai pola terbukti, variasi, atau ide baru. Porsi bulan itu ditampilkan di samping acuannya, tanpa menolak apa pun | Dihitung menurut jumlah rekomendasi atau menurut anggaran? | Jumlah rekomendasi |
 
 ## Setelah diputuskan
 

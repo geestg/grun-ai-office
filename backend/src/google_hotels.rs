@@ -433,7 +433,7 @@ fn display_report(
 
 pub(crate) fn captured(directory: &Path, property: &str, check_in: NaiveDate) -> Result<Value> {
     let path = directory.join(format!("{property}-{check_in}.json"));
-    let snapshot: Snapshot = serde_json::from_reader(fs::File::open(path)?)?;
+    let snapshot: Snapshot = serde_json::from_slice(&fs::read(path)?)?;
     ensure!(
         snapshot.property == property && snapshot.check_in == check_in,
         "Cakupan snapshot berbeda"

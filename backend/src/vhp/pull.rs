@@ -13,8 +13,9 @@ use std::{collections::BTreeMap, fmt::Write, fs::{self, File, OpenOptions}, path
 
 /// API tidak punya filter waktu perubahan, jadi penarikan memakai rentang pendek yang diulang.
 pub(super) const CHUNK_DAYS: i64 = 7;
-/// Booking yang diubah atau dibatalkan sesudah hari pembuatannya baru terlihat pada tarikan ulang.
-const CREATED_BACK: u64 = 2;
+/// Booking yang diubah atau dibatalkan sesudah hari pembuatannya baru terlihat pada tarikan ulang, jadi jendelanya selalu
+/// sepanjang yang muat dalam satu request. Perubahan yang lebih lama dari ini tidak tertangkap oleh jadwal harian.
+const CREATED_BACK: u64 = CHUNK_DAYS as u64 - 1;
 const NIGHTS_AHEAD: u64 = 6;
 /// Tanggal yang baru diperiksa tidak diminta lagi, jadi job yang terputus melanjutkan sisanya saja.
 const FRESH_HOURS: i64 = 4;

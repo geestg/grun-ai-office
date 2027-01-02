@@ -3,25 +3,32 @@
 
     python3 scripts/operasi.py                         periksa layanan, jadwal, kesegaran sumber, dan cadangan
     python3 scripts/operasi.py --siap-mulai-ulang      boleh tidaknya Windows dimulai ulang sekarang
+    python3 scripts/operasi.py --setelah-mulai-ulang   bukti O1–O4 setelah Windows dimulai ulang
     python3 scripts/operasi.py --cadangkan             cadangkan penyimpanan, lalu uji hasilnya
     python3 scripts/operasi.py --uji [CADANGAN]        buka cadangan di folder sementara dan cocokkan isinya
     python3 scripts/operasi.py --pulihkan CADANGAN FOLDER_BARU
+    python3 scripts/operasi.py --sandikan              salinan tersandi dari cadangan terakhir, siap dipindahkan (O5)
     python3 scripts/operasi.py --rutin                 dipanggil systemd: periksa, catat, cadangkan sekali sehari
     python3 scripts/operasi.py --pasang                pasang --rutin dari HEAD sebagai unit systemd
 
 Tidak ada perintah di sini yang menghentikan layanan, menimpa penyimpanan, atau membuka halaman :43102.
-Kredensial, sesi, dan PIN tidak ikut dicadangkan: setelah pindah mesin semuanya diisi ulang.
+Kredensial, sesi, dan PIN tidak ikut dicadangkan: setelah pindah mesin semuanya diisi ulang. Tidak ada perintah yang
+mengirim cadangan keluar dari laptop ini.
 """
 
 import hashlib
 import json
 import os
+import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -33,6 +40,8 @@ import preview  # noqa: E402
 UNIT = "grun-operasi"
 SERVICE = preview.SERVICE
 BACKUPS = SERVICE / "cadangan"
+SEALED = BACKUPS / "tersandi"
+KEY = Path(os.environ.get("GRUN_KUNCI_CADANGAN") or preview.CONFIG / "cadangan.kunci")
 CHECKS = SERVICE / "pemeriksaan"
 INSTALLED = SERVICE / "operasi"
 SCRIPTS = ("operasi.py", "briefing_job.py", "pemulihan.py", "preview.py")
@@ -41,10 +50,13 @@ TIMERS = (f"{job.JOB}.timer", "grun-vhp-pull.timer", f"{UNIT}.timer")
 # Yang tidak dapat dibuat ulang dari GitHub atau dari sumbernya.
 STORED = ("preview/tasks", "preview/jadwal", "preview/running.json", "preview-workspace/tasks", "preview-workspace/running.json",
           "fixture-runtime-4eb331b/tasks", "vhp", "vhp-forecast.json", "google-hotels-2026-12-22")
-KEEP_BACKUPS, KEEP_CHECKS = 14, 60
+KEEP_BACKUPS, KEEP_CHECKS, KEEP_SEALED = 14, 60, 3
 BACKUP_AGE = timedelta(hours=20)
 FREE_BYTES = 5 * 1024**3
 HOTEL_DAYS = 7
+LOGIN_TASK = "GRUN WSL otomatis"
+POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+FRESH_BOOT, SETTLE = 600, 180  # detik sejak WSL hidup, dan batas menunggu layanannya siap
 
 
 def answers(port):
@@ -54,6 +66,18 @@ def answers(port):
             return response.status == 200
     except OSError:
         return False
+
+
+def uptime():
+    return float(Path("/proc/uptime").read_text().split()[0])
+
+
+def settle():
+    """Setelah WSL hidup, putaran susulan dapat mulai di detik yang sama dengan layanannya. Ditunggu, supaya layanan yang
+    masih menyala tidak tercatat mati."""
+    deadline = time.monotonic() + SETTLE
+    while uptime() < FRESH_BOOT and time.monotonic() < deadline and not all(answers(port) for port, _ in SERVICES):
+        time.sleep(3)
 
 
 def control(*args):
@@ -83,7 +107,7 @@ def schedules(at):
     slots = json.loads(path.read_text())["jadwal"] if path.exists() else {}
     due = job.latest_slot(at - timedelta(minutes=45))  # waktu untuk tiga percobaan
     entry = slots.get(due.isoformat(timespec="minutes"))
-    state = entry["status"] if entry else "belum tercatat"
+    state = entry["status"] if entry else job.absence(due)
     yield ("jadwal", f"briefing {due:%d-%m %H:%M} WITA", state == "selesai", state)
 
 
@@ -120,7 +144,7 @@ def windows_config():
     for path in sorted(Path("/mnt/c/Users").glob("*/.wslconfig")):
         text = path.read_text(errors="replace")
         if "instanceIdleTimeout=-1" in text.replace(" ", "") and "vmIdleTimeout=-1" in text.replace(" ", ""):
-            return path.stat().st_mtime < datetime.now().timestamp() - float(Path("/proc/uptime").read_text().split()[0])
+            return path.stat().st_mtime < datetime.now().timestamp() - uptime()
     return None
 
 
@@ -181,6 +205,36 @@ def ready(at):
     return not reasons
 
 
+def login_task():
+    """(waktu, hasil) tugas login Windows, atau None bila belum terpasang atau Windows tidak dapat ditanya."""
+    ask = f"$i = Get-ScheduledTaskInfo -TaskName '{LOGIN_TASK}' -ErrorAction Stop; '{{0:yyyy-MM-ddTHH:mm:sszzz}}|{{1}}' -f $i.LastRunTime, $i.LastTaskResult"
+    try:
+        out = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", ask], text=True, capture_output=True, timeout=60, cwd="/mnt/c").stdout
+        when, result = out.strip().split("|")
+        return datetime.fromisoformat(when).astimezone(job.WITA), int(result)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def restarted(at):
+    """Bukti O1–O4 setelah Windows dimulai ulang. Hanya membaca."""
+    settle()
+    boot = at - timedelta(seconds=uptime())
+    rows = check(at)
+    for port, name in SERVICES:
+        owners = set(re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], text=True, capture_output=True).stdout))
+        rows.append({"bagian": "mulai ulang", "nama": f"proses tunggal :{port}", "baik": len(owners) == 1, "keterangan": f"{len(owners)} proses"})
+    task = login_task()
+    started = task is not None and task[1] == 0 and abs(task[0] - boot) < timedelta(minutes=3)
+    detail = ("belum terpasang atau tidak terbaca" if task is None
+              else f"berjalan {task[0]:%d-%m %H:%M} WITA, hasil {task[1]}" + ("" if started else "; WSL sudah hidup lebih dulu, jadi belum membuktikan O4"))
+    rows.append({"bagian": "mulai ulang", "nama": "WSL dinyalakan tugas login (O4)", "baik": started, "keterangan": detail})
+    good = show(rows)
+    print(f"WSL hidup sejak {boot:%d-%m-%Y %H:%M} WITA.\n"
+          "Langkah terakhir untuk O3: tutup semua terminal WSL, tunggu dua menit, lalu buka http://localhost:43112.")
+    return good
+
+
 def backup_time(path):
     return datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S").replace(tzinfo=job.WITA)
 
@@ -239,6 +293,52 @@ def unpack(archive, folder):
     return listed
 
 
+def gpg(*args):
+    """Direktori kunci sementara: hanya kalimat sandi di KEY yang dipakai, tanpa kunci pribadi pengguna."""
+    with tempfile.TemporaryDirectory() as home:
+        done = subprocess.run(["gpg", "--homedir", home, "--batch", "--yes", "--quiet", "--no-symkey-cache", "--pinentry-mode", "loopback",
+                               "--passphrase-file", str(KEY), *map(str, args)], text=True, capture_output=True)
+        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True)
+    if done.returncode:
+        raise ValueError("Cadangan tersandi tidak dapat dibuat atau dibuka. Periksa kuncinya.")
+
+
+@contextmanager
+def opened(archive):
+    """Cadangan biasa apa adanya, atau isi cadangan tersandi di folder sementara."""
+    if archive.suffix != ".gpg":
+        yield archive
+        return
+    with tempfile.TemporaryDirectory(dir=BACKUPS if BACKUPS.is_dir() else None, prefix=".buka-") as folder:
+        plain = Path(folder, archive.stem)
+        gpg("--output", plain, "--decrypt", archive)
+        yield plain
+
+
+def seal():
+    """AES-256 dengan pemeriksaan keutuhan. Salinannya langsung dibuka lagi: yang tidak dapat dipulihkan tidak disimpan."""
+    archive = latest_backup()
+    if archive is None:
+        sys.exit("Belum ada cadangan. Jalankan --cadangkan dulu.")
+    fresh = not KEY.exists()
+    if fresh:
+        job.write(KEY, secrets.token_urlsafe(32).encode())
+    SEALED.mkdir(parents=True, exist_ok=True, mode=0o700)
+    target, partial = SEALED / f"{archive.name}.gpg", SEALED / f".baru-{archive.name}.gpg"
+    try:
+        gpg("--cipher-algo", "AES256", "--output", partial, "--symmetric", archive)
+        with opened(partial) as plain:
+            count = verify(plain)
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+    for old in sorted(SEALED.glob("[0-9]*.gpg"))[:-KEEP_SEALED]:
+        old.unlink()
+    print(f"{target}: {count} berkas, sudah dibuka kembali dan cocok. Belum dikirim ke mana pun.")
+    if fresh:
+        print(f"Kunci baru dibuat di {KEY}. Simpan salinannya di pengelola sandi: tanpa kunci itu cadangan ini tidak dapat dibuka.")
+
+
 def verify(archive):
     """Cadangan yang belum pernah dibuka belum terbukti dapat dipulihkan."""
     with tempfile.TemporaryDirectory() as folder:
@@ -266,6 +366,7 @@ def restore(archive, folder):
 
 
 def routine(at):
+    settle()
     rows = check(at)
     last = latest_backup()
     failed = None
@@ -292,7 +393,7 @@ Type=oneshot
 ExecStart=/usr/bin/python3 {script} --rutin
 UMask=0077
 Nice=10
-TimeoutStartSec=5min
+TimeoutStartSec=10min
 """, f"{UNIT}.timer": """[Unit]
 Description=Jadwal pemeriksaan dan cadangan GRÜN AI Office
 
@@ -338,15 +439,21 @@ def main():
             sys.exit(0 if show(check(at)) else 1)
         case ["--siap-mulai-ulang"]:
             sys.exit(0 if ready(at) else 1)
+        case ["--setelah-mulai-ulang"]:
+            sys.exit(0 if restarted(at) else 1)
         case ["--cadangkan"]:
             backup(at)
         case ["--uji", *rest] if len(rest) < 2:
             archive = Path(rest[0]) if rest else latest_backup()
             if archive is None:
                 sys.exit("Belum ada cadangan.")
-            print(f"{archive.name}: {verify(archive)} berkas terbuka dan cocok dengan daftarnya.")
+            with opened(archive) as plain:
+                print(f"{archive.name}: {verify(plain)} berkas terbuka dan cocok dengan daftarnya.")
+        case ["--sandikan"]:
+            seal()
         case ["--pulihkan", archive, folder]:
-            restore(Path(archive), Path(folder))
+            with opened(Path(archive)) as plain:
+                restore(plain, Path(folder))
         case ["--rutin"]:
             sys.exit(0 if routine(at) else 1)
         case ["--pasang"]:

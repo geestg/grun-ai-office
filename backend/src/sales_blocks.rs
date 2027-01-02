@@ -320,7 +320,7 @@ const COMPARISONS: Gap = Gap {
 /// Alasan yang sama untuk simpanan VHP langsung, yang cakupannya tanggal yang pernah ditarik.
 const DIRECT_COMPARISONS: Gap = Gap {
     block: COMPARISONS.block,
-    needs: "Tanggal pembandingnya belum ditarik dari VHP, atau periode ini memuat hari yang masih berjalan.",
+    needs: "Tanggal pembandingnya belum ditarik dari VHP, atau salah satu harinya dibaca sebelum hari itu selesai.",
 };
 const DIRECT_BY_CHANNEL: Gap = Gap {
     block: BY_CHANNEL.block,
@@ -475,6 +475,10 @@ pub(crate) fn read(
             None
         })
     };
+    // Hari yang ditarik siang hari tetap setengah hari, juga setelah tanggalnya lewat. Membandingkannya dengan hari yang utuh
+    // akan terbaca sebagai penurunan yang tidak terjadi.
+    let whole = |days: &Read| direct.is_none() || days.values().all(|day| day.complete);
+    let finished = days.as_ref().is_some_and(|days| direct.is_none() || range.dates().all(|date| days.get(&date).is_some_and(|day| day.complete)));
     let mut context = Context::default();
     if days.is_some() {
         context.others = PROPERTIES
@@ -482,19 +486,19 @@ pub(crate) fn read(
             .filter(|item| *item != property)
             .filter_map(|item| Some((item, extra(item, range)?)))
             .collect();
-        let over = range.end < now.with_timezone(&WITA).date_naive();
+        let over = range.end < now.with_timezone(&WITA).date_naive() && finished;
         if over || direct.is_none() {
-            context.previous = extra(property, shifted(range, length(range)));
+            context.previous = extra(property, shifted(range, length(range))).filter(whole);
         }
         // Hari yang masih berjalan tidak dibandingkan dengan satu hari penuh tahun lalu.
         if over {
-            context.last_year = extra(property, shifted(range, LAST_YEAR));
+            context.last_year = extra(property, shifted(range, LAST_YEAR)).filter(whole);
         }
     }
     if blocks.by_channel {
         let periods = month_to_date(now.with_timezone(&WITA).date_naive());
         let [last_year, last_month, month] =
-            periods.map(|range| extra(property, range).and_then(|days| merged(range, &days)));
+            periods.map(|range| extra(property, range).filter(whole).and_then(|days| merged(range, &days)));
         context.by_channel = last_year
             .zip(last_month)
             .zip(month)
@@ -511,6 +515,10 @@ pub(crate) fn read(
                 *gap = reason;
             }
         }
+    }
+    // Di luar view dan simpanan, yang dibutuhkan pembaca adalah tanggal terakhir yang dapat dibuka.
+    if let (Some(coverage), Some(last)) = (report.coverage.as_mut(), stored.and_then(|direct| direct.newest_complete(property))) {
+        *coverage = format!("Hari lengkap terakhir yang tersimpan: {}. Penarikan harian dari VHP belum diaktifkan.", crate::briefing::day(last));
     }
     report.nights = stored.map(|direct| direct.nights(property, range)).unwrap_or_default().into_iter()
         .map(|night| StayNight { date: night.date, rooms: night.rooms, complimentary: night.complimentary, checked_at: night.checked_at }).collect();
@@ -1288,6 +1296,17 @@ mod tests {
         let running = read("2026-12-31");
         assert!(running.totals.is_some() && running.comparisons.is_empty(), "hari berjalan tidak dibandingkan dengan hari yang utuh");
         assert!(running.gaps.iter().any(|gap| gap.needs == DIRECT_COMPARISONS.needs));
+        // Besoknya tarikan siang itu tetap setengah hari: tidak dibandingkan, dan tidak menjadi dasar pembanding.
+        store(folder.path(), "uluwatu", "2027-01-01", &[("GRÜN Uluwatu", [4, 8, 9_000_000])], true, serde_json::json!({}));
+        let later = DateTime::parse_from_rfc3339("2027-01-02T12:45:00+08:00").unwrap();
+        let after = |date: &str| super::read(Some(&source), Property::Uluwatu, DateRange::day(day(date)), later, Blocks::ALL);
+        assert!(after("2026-12-31").totals.is_some() && after("2026-12-31").comparisons.is_empty());
+        assert!(after("2027-01-01").comparisons.is_empty(), "setengah hari bukan pembanding");
+        let stored = source.direct().unwrap();
+        assert_eq!((stored.newest_complete(Property::Uluwatu), stored.newest_complete(Property::Canggu)), (Some(day("2027-01-01")), Some(day("2026-12-30"))));
+        let refused = after("2027-01-02").document(crate::reports::Kind::PickUp).err().unwrap();
+        assert!(refused.contains("belum tersedia. Hari lengkap terakhir yang tersimpan: 1 Januari 2027"), "{refused}");
+        std::fs::remove_file(folder.path().join("uluwatu/rsvList/2027-01-01.json")).unwrap();
         let pilot = read("2026-12-22");
         assert!(!pilot.direct && pilot.totals.is_none());
         let absent = read("2026-12-28");

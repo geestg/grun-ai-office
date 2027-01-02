@@ -159,9 +159,12 @@ test('Keputusan atas rekomendasi tercatat lewat Koordinator, tampil di laporanny
   assert.ok(approved.text.includes(document.recommendations[1]) && approved.text.includes('target dua balasan pekan ini') && approved.text.includes('tidak diubah'), approved.text);
   assert.deepEqual([approved.last, approved.events.some((event) => event.decided)], [{ done: true }, true]);
   assert.ok(!approved.text.includes('Luna'), 'keputusan tidak memerlukan ringkasan');
-  assert.match((await module('')).document.decisions[1], new RegExp(`^Disetujui .+ · ${code}$`));
+  assert.match((await module('')).document.decisions[1], new RegExp(`^Disetujui .+ · ${code} · target dua balasan pekan ini$`));
 
-  assert.match((await app.ask(`${code} berhasil, dua klien membalas`)).text, /Berhasil[^]*Keyakinan B2B: tetap, 1 berhasil berturut-turut dari 1 hasil/);
+  assert.equal((await module('')).document.accuracy, null, 'belum ada hasil yang dapat dibandingkan');
+  assert.match((await app.ask(`Apakah ${code} berhasil?`)).text, /Riwayat/, 'bertanya tidak mencatat hasil');
+  assert.match((await app.ask(`${code} berhasil, dua klien membalas`)).text, /Berhasil[^]*Prediksi dua balasan pekan ini: tercapai[^]*Keyakinan B2B: dugaan, 1 berhasil berturut-turut dari 1 hasil/);
+  assert.match((await module('')).document.accuracy, /^Tingkat tepat prediksi .+: 1 dari 1 \(100%\)\.$/);
   const list = (await app.ask('Rekomendasi apa yang sudah disetujui?', { context })).text;
   assert.ok(list.includes(`| ${code} | B2B |`) && list.includes('dua klien membalas'), list);
   // Pertanyaan biasa tentang rekomendasi tetap dijawab dari laporannya.

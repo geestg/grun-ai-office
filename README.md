@@ -241,13 +241,14 @@ Unduhan PDF dan HTML dibuat dari dokumen yang sama dengan yang tampil, termasuk 
 
 Rekomendasi di laporan yang terbuka dapat diputuskan di percakapan yang sama:
 
-- `Setujui rekomendasi 1, target 20 room nights` atau `Tolak rekomendasi 2 karena stok habis`. Jawabannya memuat kode, misalnya `R-2027-01-01`, dan statusnya tampil di bawah rekomendasi itu.
-- `R-2027-01-01 berhasil` atau `R-2027-01-01 gagal` mencatat hasilnya.
-- `Keputusan rekomendasi` menampilkan daftarnya dan keyakinan per fungsi.
+- `Susun rekomendasi mingguan` mengumpulkan paling banyak lima tindakan dari laporan para agen. Setiap tindakan mendapat kode, misalnya `R-2027-01-01`, dan menunggu keputusan.
+- `Setujui R-2027-01-01 target 20 room nights sampai 16 Januari 2027, porsi variasi` atau `Tolak R-2027-01-01 karena stok habis`. Hipotesis dan nama eksperimen dapat ditambahkan dengan kata `hipotesis` dan `eksperimen`. Di laporan yang terbuka, `Setujui rekomendasi 1` juga berlaku.
+- `R-2027-01-01 hasilnya 24 room nights` membandingkan angkanya dengan prediksi. `R-2027-01-01 berhasil` atau `gagal` mencatat hasil tanpa angka.
+- `Keputusan rekomendasi` menampilkan daftar, tingkat tepat prediksi, porsi 70/20/10, dan keyakinan per fungsi.
 
 Keputusan hanya dicatat di `keputusan/` dalam folder tugas. Tarif, booking, email, dan CRM tidak diubah.
 
-Dua topik dalam satu pesan, misalnya Pick Up dan LinkedIn, dikerjakan dua agen pada saat yang sama.
+Dua topik dalam satu pesan, misalnya Pick Up dan LinkedIn, dikerjakan dua agen pada saat yang sama. Pertanyaan yang menyilang fungsi, misalnya `Kenapa booking turun?` atau `Analisis harga terhadap pickup Uluwatu`, dibagi ke semua agen terkait. Koordinator menyusun laporan mereka berdampingan, menyebut dasarnya, dan tidak menyimpulkan sebab yang tidak tercatat di sumber mana pun. Jawabannya disusun Rust, tanpa Luna.
 
 Di kantor, nama agen tampil saat karakternya diarahkan kursor atau mendapat fokus keyboard, dan selalu ada di menu Tim. Selama agen mengerjakan tugas, pekerjaannya tampil di bubble dan di menu Tim. Hanya klik pada Koordinator yang membuka halaman kerja.
 
@@ -312,7 +313,7 @@ Setelah Windows atau WSL mati, `:3101` dan timer briefing kembali sendiri. Previ
 - Bila port sudah terpakai, unit selesai tanpa berbuat apa-apa. Preview yang diganti lewat `scripts/preview.py` tidak dinyalakan lagi oleh unitnya.
 - `python3 scripts/pemulihan.py --pasang` memasangnya untuk awal WSL berikutnya. Di Asus sudah terpasang sejak 2 Januari 2027.
 
-WSL juga mematikan distro yang tidak dipakai sekitar 15 detik setelah terminal terakhir ditutup, walaupun layanan systemd masih berjalan. Supaya jadwal tidak bergantung pada terminal yang terbuka, `%UserProfile%\.wslconfig` memuat baris di bawah. Di Asus sudah ditulis, dan berlaku setelah Windows dimulai ulang.
+WSL juga mematikan distro yang tidak dipakai sekitar 15 detik setelah terminal terakhir ditutup, walaupun layanan systemd masih berjalan. Supaya jadwal tidak bergantung pada terminal yang terbuka, `%UserProfile%\.wslconfig` memuat baris di bawah. Di Asus sudah berlaku.
 
 ```ini
 [general]
@@ -322,7 +323,7 @@ instanceIdleTimeout=-1
 vmIdleTimeout=-1
 ```
 
-Laptop yang dimatikan tetap melewatkan jadwal. Setelah dinyalakan, WSL baru hidup saat terminalnya dibuka; `scripts/wsl-otomatis.ps1` menyiapkan tugas Windows untuk itu dan belum dipasang.
+Laptop yang dimatikan tetap melewatkan jadwal. Setelah dinyalakan, tugas Windows `GRUN WSL otomatis` menghidupkan WSL saat pengguna masuk. Tugas itu dipasang dengan `scripts/wsl-otomatis.ps1`, dan di Asus sudah terpasang sejak 2 Januari 2027.
 
 Pemeriksaan harian, cadangan, uji pemulihan, jendela mulai ulang Windows, dan langkah pindah ke server ada di [panduan operasional](docs/operasional.md). `python3 scripts/operasi.py` memeriksa semuanya tanpa mengubah apa pun.
 

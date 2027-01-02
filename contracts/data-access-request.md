@@ -16,7 +16,7 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | F | Pengiriman ringkasan ke GPT-6 Luna | Pemilik tiap sumber | Persetujuan tertulis per sumber |
 | ☑ | G1 | Kredensial VHP Direct API | Manager, langsung di terminal Asus | `python3 scripts/vhp.py --cek` berhasil untuk kedua akun |
 | ☐ | G3 | Penerimaan rekonsiliasi VHP Direct API | Pemilik data VHP bersama Revenue | Balasan tertulis atas [hasil rekonsiliasi](vhp-api.md#hasil-rekonsiliasi) |
-| ☐ | G2 | Tarif, batas request, dan arti kolom VHP Direct API | Penyedia VHP | Jawaban tertulis untuk pesan G |
+| ☐ | G2 | Tarif, batas request, dan arti kolom VHP Direct API | Penyedia VHP | Jawaban tertulis untuk pesan G. Putuskan sekaligus apakah empat pekan terakhir dibaca ulang sekali sepekan, tambahan tiga request per akun |
 | ☐ | P1 | View pace dan on the books 120 malam | Pemilik VHP bersama Revenue, lalu administrator database | Persetujuan tertulis dan nama view yang aktif |
 | ☐ | P2 | Metode forecast dan target revenue bulanan | Revenue | Metode, sumber, asumsi, dan target per properti yang disahkan |
 | ☐ | R1 | View agregat tamu berulang | Pemilik data tamu, lalu administrator database | Persetujuan tertulis atas definisi T1–T7 dan nama view yang aktif |
@@ -27,10 +27,13 @@ Status 2 Januari 2027. Satu daftar untuk manager: apa yang diminta, kepada siapa
 | ☐ | P4 | Tarif resmi per tipe kamar beserta syarat pembatalannya | Pengelola booking engine, bersama Revenue | Cara baca yang disetujui, atau ekspor tarif per tanggal inap. Syaratnya di [kontrak tarif](booking-engine-rates.md) |
 | ☑ | O1 | Memasang `scripts/briefing_job.py` versi baru ke jadwal resmi | Glen | Disetujui dan terpasang 2 Januari 2027 dari `cef968b`. Unit lama dicadangkan |
 | ☑ | O2 | Menyalakan `:43102` dan `:43112` otomatis saat WSL hidup | Glen | Disetujui dan terpasang 2 Januari 2027. Terbukti setelah WSL berikutnya hidup |
-| ◐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Disetujui. `.wslconfig` sudah ditulis dan berlaku setelah Windows dimulai ulang. [Langkahnya](../docs/operasional.md#memulai-ulang-windows) |
-| ☐ | O4 | Menyalakan WSL sendiri saat masuk ke Windows | Glen | Persetujuan memasang satu tugas Windows, `scripts/wsl-otomatis.ps1`. Tanpa itu, setelah laptop dinyalakan jadwal menunggu terminal WSL dibuka |
-| ☐ | O5 | Tempat cadangan di luar laptop | Glen | Lokasi yang boleh menyimpan data perusahaan. Sekarang cadangan hanya ada di Asus |
-| ☐ | O6 | Kode masuk per orang dan jejak akses | Glen | Nama dan peran orangnya (manager atau pembaca), serta berapa lama jejak akses disimpan. Saran: 12 bulan. [Caranya](../docs/operasional.md#kode-per-orang) |
+| ◐ | O3 | Mencegah WSL berhenti saat terminal ditutup | Glen | Disetujui dan berlaku. Bukti terakhirnya: kantor tetap terbuka setelah semua terminal ditutup. [Langkahnya](../docs/operasional.md#memulai-ulang-windows) |
+| ☑ | O4 | Menyalakan WSL sendiri saat masuk ke Windows | Glen | Disetujui dan terpasang 2 Januari 2027. Terbukti pada login Windows berikutnya lewat `python3 scripts/operasi.py --setelah-mulai-ulang` |
+| ☐ | O5 | Tempat cadangan di luar laptop | Glen | Satu dari [tiga pilihan](../docs/operasional.md#cadangan-di-luar-laptop). Salinan tersandinya sudah siap dan teruji, belum dikirim ke mana pun |
+| ☐ | O6 | Kode masuk per orang dan jejak akses | Glen | Nama dan peran orangnya (administrator, manager, atau pembaca), serta berapa lama jejak akses disimpan. Saran: 12 bulan. [Caranya](../docs/operasional.md#kode-per-orang) |
+| ☐ | U1 | Tanda terima lima target yang siap digunakan | Manager | Setelah mencoba `:43112`: susunan laporan, PDF dan HTML, arsip, notifikasi, dan log. Balas “diterima” atau sebutkan yang perlu diubah |
+| ☐ | DM | Pengesahan definisi metrik | Pemilik tiap sumber | “Setuju saran” atau koreksi per kode di [definisi metrik](metric-definitions.md). Yang membuka paling banyak target: V1–V8, V11, M1–M4, J1–J5 |
+| ☐ | S4 | Ekspor resmi LinkedIn | Marketing | Dua ekspor dari LinkedIn Page Analytics: Konten Stilt Studios 30 hari, dan daftar postingan kedua brand 90 hari |
 | ☐ | P5 | Daftar hotel pembanding per properti | Revenue | Nama hotel yang disahkan, dan kuota P3 yang mencakupnya |
 | ☐ | P6 | Sumber peringkat OTA | Pengelola OTA | Laporan extranet atau sumber lain yang diizinkan. Halaman OTA tidak dibaca otomatis |
 | ☐ | C3 | Akses baca kotak masuk GRÜN Mail | Pemilik kotak masuk | Kotak masuk yang ditunjuk, cakupan labelnya, dan persetujuan tertulis |
@@ -42,14 +45,14 @@ Dampak setiap jawaban per modul ada di [capability matrix](capability-matrix.md)
 
 | Pemilik | Yang diputuskan | Yang terbuka setelahnya |
 | --- | --- | --- |
-| Glen | O4, O5, O6, dan waktu memulai ulang Windows | Jadwal tanpa campur tangan, cadangan di luar laptop, dan keputusan yang bernama |
-| Manager | P3 | Harga tampil dan selisihnya diperbarui sendiri |
+| Glen | O5, O6, dan waktu memulai ulang Windows | Cadangan di luar laptop dan keputusan yang bernama |
+| Manager | U1, P3, J1–J5 | Lima target diterima resmi, harga tampil diperbarui sendiri, dan loop rekomendasi dimulai |
 | Penyedia VHP | G2, E | Penarikan terjadwal, Live Now, dan Hour by Hour |
 | Pemilik data VHP dan Revenue | G3, A1 (VHP), P1, P2, P5, V1–V11, Y1–Y12 | Sales Production penuh, pace, forecast, target, dan kalender tindakan |
 | Pemilik operasional properti | B, K1–K3 | Okupansi, RevPAR, dan Fill-up Target |
 | Sales/Event | E1 | Pick Up 30 Desember tidak lagi dibaca sebagai pencilan |
 | Administrator database | A2, setelah persetujuan sumbernya | View yang sudah disetujui dapat dibaca |
-| Marketing | D, S1, S2, S3, dan A1 untuk Google Analytics serta WhatsApp | Kanal sosial selain LinkedIn, iklan, dan funnel |
+| Marketing | D, S1, S2, S3, S4, M1–M4, dan A1 untuk Google Analytics serta WhatsApp | LinkedIn naik ke siap digunakan, kanal sosial lain, iklan, dan funnel |
 | Pengelola booking engine dan OTA | P4, P6, N1–N4 | Paritas yang setara dan peringkat OTA |
 | Pemilik CRM dan kotak masuk | C, C3, C7 | Prioritas B2B, pipeline, dan tindak lanjut |
 | Pemilik data tamu dan Guest Happiness | R1, Issue #10, T1–T7, H1–H9 | Repeat Guest dan Guest Happiness |
@@ -61,7 +64,7 @@ Target bisnis di balik setiap kode ada di [traceability matrix](traceability-mat
 
 **A3 selesai** pada 1 Januari 2027 pukul 23.50 WITA. Login memulihkan sesi, bukan memperluas izin: yang dapat dibaca tetap dua view pilot untuk 22 Desember 2026. Tabel mentah ditolak database, dan view usulan A1, A2, P1, dan R1 belum ada.
 
-**O1 dan O2 terpasang, O3 menunggu Windows dimulai ulang** pada jendela di [panduan operasional](../docs/operasional.md#memulai-ulang-windows).
+**O1 sampai O4 terpasang.** Kedua preview sudah terbukti hidup sendiri bersama WSL. Yang tersisa adalah bukti pada login Windows berikutnya, dengan langkah di [panduan operasional](../docs/operasional.md#memulai-ulang-windows).
 
 **Otomatisasi VHP disetujui secara operasional** pada 2 Januari 2027. Scheduler-nya berjalan dalam mode rencana, tanpa request, sampai jawaban G2 dan G3 dicatat di Asus.
 
@@ -157,7 +160,8 @@ P2 dan R1 dapat berjalan bersamaan dengan nomor 5. P1 menunggu B, karena persent
 > Kami membandingkan VHP Direct API dengan data VHP di Supabase, hanya berupa jumlah:
 >
 > - Uluwatu 22 Desember 2026: booking, room nights, revenue, dan kedua kanal sama.
-> - Pick Up 17–30 Desember 2026 di empat properti: 55 dari 56 hari-properti sama. Selisih di Uluwatu 28 Desember berasal dari reservasi yang berubah sesudah pemuatan Supabase.
+> - Pick Up 17–30 Desember 2026 di empat properti, dibandingkan ulang 2 Januari: 51 dari 56 hari-properti sama. Lima sisanya berubah di VHP sesudah kami tarik, yaitu empat hari dengan pembatalan atau revisi di Uluwatu dan satu di Canggu. Penarikan berikutnya membaca ulang tujuh hari terakhir.
+> - Pick Up 25–31 Desember 2025: semua hari sama untuk Uluwatu, dan untuk Collective secara total tanpa pemisahan properti.
 > - Kamar in-house 24–30 Desember 2026: sama untuk kedua akun.
 > - Kamar out of order Uluwatu: 11 dari 13 malam sama dengan Daily Forecast yang dibaca sehari sebelumnya. Dua malam berselisih satu kamar.
 >

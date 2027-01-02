@@ -147,7 +147,7 @@ fn in_house(out: &mut Document, direct: &Direct, properties: &[Property], today:
         .chain(found.iter().map(|(_, nights)| json!(nights.iter().find(|night| night.date == date).map(|night| night.rooms)))).collect()).collect();
     for (name, nights) in &found {
         let last = nights.last().expect("sudah ada malam");
-        let label = if found.len() > 1 { format!("In-house {name}") } else { "Kamar in-house malam terakhir".into() };
+        let label = if found.len() > 1 { format!("In-house {name}") } else { "In-house malam terakhir".into() };
         out.kpis.push(Kpi { label, unit: Unit::Count, value: json!(last.rooms) });
     }
     let measures: Vec<_> = (1..=found.len()).collect();
@@ -208,7 +208,7 @@ pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluw
     kinds.sort_by_key(|(name, rooms)| (std::cmp::Reverse(*rooms), *name));
     for (label, value) in [
         ("Out of order malam pertama", first.rooms), ("Tertinggi per malam", peak.rooms),
-        ("Room nights tidak dapat dijual", nights.iter().map(|night| night.rooms).sum()), ("Tipe kamar terdampak", kinds.len() as i64),
+        ("Room nights out of order", nights.iter().map(|night| night.rooms).sum()), ("Tipe kamar terdampak", kinds.len() as i64),
     ] {
         out.kpis.push(Kpi { label: label.into(), unit: Unit::Count, value: json!(value) });
     }
@@ -255,7 +255,7 @@ pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluw
     if let Some((name, rooms)) = kinds.first() {
         out.findings.push(format!("Tipe {name} paling banyak terdampak, {rooms} room nights."));
     }
-    out.recommendations.push("Cocokkan jumlah ini dengan daftar perbaikan Engineering. VHP tidak mencatat kapan perbaikannya selesai.".into());
+    out.recommendations.push("Cocokkan kamar out of order dengan daftar perbaikan Engineering. VHP tidak mencatat kapan perbaikannya selesai.".into());
     out.missing.push(Missing { title: "Guest Happiness".into(), reason: OPERATIONS_UNAVAILABLE.into() });
     out.missing.push(Missing { title: "Kesiapan tim".into(), reason: "Jadwal petugas belum punya sumber yang disetujui.".into() });
     if !uluwatu {
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(odd.as_array().unwrap().len(), 2, "{odd}");
         assert!(odd[0][1].as_str().unwrap().contains("selisih 3") && odd[1][1].as_str().unwrap().contains("6 di daftar VHP, 7 di Daily Forecast"), "{odd}");
         assert!(found.findings[0].contains("Kamar tidak cukup"), "{:?}", found.findings);
-        assert_eq!(found.kpis[..2].iter().map(|kpi| (kpi.label.as_str(), kpi.value.clone())).collect::<Vec<_>>(), [("Kamar siap jual malam ini", json!(4)), ("Kamar in-house malam terakhir", json!(38))]);
+        assert_eq!(found.kpis[..2].iter().map(|kpi| (kpi.label.as_str(), kpi.value.clone())).collect::<Vec<_>>(), [("Kamar siap jual malam ini", json!(4)), ("In-house malam terakhir", json!(38))]);
         // Daily Forecast hanya mencatat Uluwatu, jadi akun lain tidak memakainya.
         closed(folder.path(), "collective", "2026-12-31", 1);
         let other = current(Some(&direct(folder.path())), Some(&record), false, today).unwrap();

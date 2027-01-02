@@ -2,11 +2,12 @@
 """Kelola kode masuk per orang untuk GRÜN AI Office. Dijalankan pemilik sistem di mesin yang menjalankan server.
 
 Tanpa daftar ini kantor memakai satu PIN bersama. Setelah ada, PIN bersama hanya dapat membaca, keputusan
-rekomendasi memerlukan kode manager, dan setiap pembukaan laporan dicatat beserta nama pembukanya.
+rekomendasi memerlukan kode manager atau administrator, dan setiap pembukaan laporan dicatat beserta nama pembukanya.
 
     python3 scripts/orang.py                            daftar nama dan perannya, tanpa kode
     python3 scripts/orang.py --tambah "Nama" manager    buat kode baru dan tampilkan satu kali
     python3 scripts/orang.py --tambah "Nama" pembaca
+    python3 scripts/orang.py --tambah "Nama" administrator    hak manager, ditambah membaca jejak akses
     python3 scripts/orang.py --hapus "Nama"
 
 Perubahan berlaku setelah server dijalankan ulang: python3 scripts/preview_workspace.py --restart
@@ -20,7 +21,7 @@ import stat
 import sys
 from pathlib import Path
 
-ROLES = ("manager", "pembaca")
+ROLES = ("administrator", "manager", "pembaca")
 PEOPLE = Path(os.environ.get("GRUN_PEOPLE") or Path.home() / ".config/grun-ai-office/orang.json")
 
 

@@ -619,3 +619,18 @@ Jaringan dan backend tidak bermasalah. Kode penolakan sesi lama tidak pernah ter
 - **Skor Pinterest:** kini memakai bobotnya sendiri: klik pin 1, simpan 3, klik ke situs 4. Sebelumnya konten Pinterest tidak dapat dinilai.
 - **Status:** fixture sintetis. Menunggu S1 dan S3, yaitu siapa yang memberi tanda. Gambar tidak dikirim ke model mana pun.
 - **Tes tata letak:** langkah “Satu layar” pernah gagal sekali di tengah beban. Kolom laporan bergeser saat percakapan dibuka, dan tes mengukurnya setelah jeda tetap 500 ms. Pada 12 percobaan di bawah beban posisi akhirnya selalu benar, tetapi gerakannya bisa berlangsung sampai 1,2 detik. Tes kini menunggu gerakannya selesai. Pemeriksaannya tidak diubah.
+
+## Handoff: validasi data nyata dan kesiapan produksi · 2 Januari 2027, malam
+
+**Status target:** lima naik ke siap digunakan manager (susunan laporan, PDF dan HTML, arsip, notifikasi, log). LinkedIn naik ke tervalidasi. Tiga baris lain kini tampil dengan data nyata: YoY, kajian lintas agen, dan jadwal. Rincian dan bukti rekonsiliasinya di [traceability matrix](contracts/traceability-matrix.md#acceptance-testing).
+
+- **O4:** tugas Windows terpasang dan dipicu sekali tanpa proses ganda. Belum terbukti pada login Windows berikutnya.
+- **Briefing 08:05 dan 13:05 WITA 2 Januari tidak berjalan**, karena WSL mati dari 03:54 sampai 19:29 WITA. Run 19:05 selesai dari timer dan menerbitkan `2027-01-02.2`. Versi `2027-01-02.1` dibuat pukul 00:11 dari kantor yang dibuka di browser. `briefing_job.py --status` kini menyebut asal setiap versi dan sebab jadwal yang terlewat.
+- **Sales & Pick Up:** hari yang ditarik sebelum selesai tidak lagi dibandingkan, dan halaman dibuka pada hari lengkap terakhir. Pilihan periode **7 hari sampai …** tampil selama kemarin belum ditarik.
+- **VHP:** setiap penarikan membaca ulang tujuh hari terakhir dengan jumlah request yang sama. Tetap dry-run: belum ada jawaban G2 dan G3.
+- **Koordinator:** enam kajian lintas agen dan loop rekomendasi lengkap dengan prediksi, eksperimen, tingkat tepat, dan keyakinan. Belum ada keputusan nyata dari manager.
+- **Cadangan:** salinan AES-256 dibuat dan dibuka kembali. Kuncinya perlu disalin Glen ke pengelola sandi. Tidak ada yang dikirim ke luar laptop.
+- **Peran:** administrator, manager, dan pembaca diuji terpisah. Belum dipakai.
+- **Tidak berubah:** `:3101`, `:43102`, Lenovo, dan database. Luna tetap mati.
+
+**Berikutnya:** semua keputusan yang tersisa ada di satu [daftar](contracts/data-access-request.md#daftar-permintaan). Setelah Windows dimulai ulang, jalankan `python3 scripts/operasi.py --setelah-mulai-ulang`.

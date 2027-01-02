@@ -265,7 +265,7 @@ impl Store {
     }
 
     fn read(path: &Path) -> Result<Task> {
-        let task: Task = serde_json::from_reader(File::open(path)?)
+        let task: Task = serde_json::from_reader(std::io::BufReader::new(File::open(path)?))
             .with_context(|| format!("Rekaman tugas tidak valid: {}", path.display()))?;
         ensure!(
             path.file_stem().is_some_and(|id| id == task.id.as_str()),

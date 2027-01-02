@@ -61,6 +61,43 @@ operasi.verify(pathlib.Path(${JSON.stringify(archive)}))`);
   assert.match(changed.out, /berbeda dari daftarnya/);
 });
 
+test('cadangan tersandi hanya terbuka dengan kuncinya, dan pulih di tempat lain', async (t) => {
+  const { home, service, run } = await setup(t);
+  assert.match((await run(['--sandikan'])).out, /Belum ada cadangan/);
+  await run(['--cadangkan']);
+  const sealed = await run(['--sandikan']);
+  assert.equal(sealed.code, 0, sealed.out);
+  assert.match(sealed.out, /2 berkas, sudah dibuka kembali dan cocok. Belum dikirim ke mana pun[^]*Kunci baru dibuat/);
+  const folder = join(service, 'cadangan/tersandi');
+  const [name, ...rest] = await readdir(folder);
+  assert.deepEqual(rest, []);
+  const archive = join(folder, name);
+  const key = join(home, '.config/grun-ai-office/cadangan.kunci');
+  assert.deepEqual([(await stat(archive)).mode & 0o777, (await stat(key)).mode & 0o777], [0o600, 0o600]);
+  const secret = await readFile(key, 'utf8');
+  assert.ok(!sealed.out.includes(secret), 'kuncinya tidak dicetak');
+  assert.ok(!(await readFile(archive)).includes('daftar.json'));
+
+  assert.match((await run(['--uji', archive])).out, /2 berkas terbuka dan cocok/);
+  const target = join(home, 'pulih');
+  assert.equal((await run(['--pulihkan', archive, target])).code, 0);
+  assert.equal(await readFile(join(target, 'vhp/uluwatu/rsvList/2027-01-01.json'), 'utf8'), '{"version":3}');
+  assert.ok(!(await run(['--sandikan'])).out.includes('Kunci baru'), 'kunci yang sama dipakai lagi');
+
+  await writeFile(key, 'kunci lain');
+  const refused = await run(['--uji', archive]);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.out, /Periksa kuncinya/);
+});
+
+test('jadwal tanpa catatan dibedakan antara laptop mati dan job yang tidak berjalan', async (t) => {
+  const { run } = await setup(t);
+  const told = await run([], `import sys; sys.path.insert(0, ${JSON.stringify(dirname(script))}); import briefing_job as job; from datetime import datetime
+at = lambda text: datetime.fromisoformat(f"2027-01-02T{text}:00+08:00"); spans = [(at("00:00"), at("03:54")), (at("19:29"), at("23:00"))]
+print(job.absence(at("08:05"), spans)); print(job.absence(at("20:00"), spans)); print(job.absence(at("08:05"), []))`);
+  assert.equal(told.out, 'terlewat, WSL mati sejak 02-01 03:54 sampai 02-01 19:29 WITA\nbelum tercatat\nbelum tercatat\n');
+});
+
 test('putaran rutin mencadangkan sekali sehari, menyimpan jumlah terbatas, dan mencatat temuannya', async (t) => {
   const { service, run, backups } = await setup(t);
   for (let day = 1; day <= 15; day += 1) {

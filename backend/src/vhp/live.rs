@@ -121,6 +121,14 @@ impl Direct {
         Account::ALL.into_iter().flat_map(|account| self.dates(account, Endpoint::Reservations)).max()
     }
 
+    /// Tanggal booking terakhir satu properti yang ditarik setelah harinya selesai.
+    pub(crate) fn newest_complete(&self, property: Property) -> Option<NaiveDate> {
+        let mut dates: Vec<_> = Account::ALL.into_iter().flat_map(|account| self.dates(account, Endpoint::Reservations)).collect();
+        dates.sort_unstable_by(|a, b| b.cmp(a));
+        dates.dedup();
+        dates.into_iter().find(|date| self.pick_up(property, *date).is_some_and(|day| day.complete))
+    }
+
     /// Perubahan angka di antara dua pembacaan nyata. Pembacaan pertama bukan perubahan.
     pub(crate) fn notices(&self) -> Vec<Notice> {
         let mut found = Vec::new();
