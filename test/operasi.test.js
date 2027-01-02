@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { wita } from './support/office.js';
 
 const script = fileURLToPath(new URL('../scripts/operasi.py', import.meta.url));
 
@@ -31,16 +32,20 @@ async function setup(t) {
   return { home, service, put, run, backups: () => readdir(join(service, 'cadangan')) };
 }
 
-test('umur harga dihitung dari waktu yang dicatat sumbernya', async (t) => {
+test('umur harga dihitung dari waktu yang dicatat sumbernya, untuk malam yang belum lewat', async (t) => {
   const { put, run, service } = await setup(t);
   await rm(join(service, 'preview'), { recursive: true }); // briefing contoh di sini sengaja tidak lengkap
   const price = (hours) => ({ response: { search_metadata: { processed_at: new Date(Date.now() - hours * 3600e3).toISOString() } } });
-  await put('google-hotels-2026-12-22/Ubud-2027-01-02.json', price(900));
-  await put('google-hotels-2026-12-22/Ubud-2027-01-03.json', price(5));
+  // Harga yang lebih baru untuk malam yang sudah lewat tidak membuat harga malam berikutnya tampak segar.
+  await put(`google-hotels-2026-12-22/Ubud-${wita(-1)}.json`, price(5));
   const code = `import sys; sys.argv = ['operasi']; sys.path.insert(0, ${JSON.stringify(dirname(script))})
 import operasi
 from datetime import datetime
 print(next((row[2], row[3]) for row in operasi.sources(datetime.now(operasi.job.WITA)) if row[1] == 'harga Google Hotels'))`;
+  assert.match((await run([], code)).out, /\(False, 'tidak ada harga untuk malam ini dan seterusnya'\)/);
+  await put(`google-hotels-2026-12-22/Ubud-${wita(1)}.json`, price(900));
+  assert.match((await run([], code)).out, /\(False, 'diambil [\d-]+, 37 hari lalu\. Pengambilan terjadwal menunggu P3'\)/);
+  await put(`google-hotels-2026-12-22/Ubud-${wita(2)}.json`, price(5));
   assert.match((await run([], code)).out, /\(True, 'diambil [\d-]+, [45] jam lalu\. Pengambilan terjadwal menunggu P3'\)/);
   await put('google-hotels/rencana.json', { menunggu: [], terpakai_bulan_ini: 90, batas_bulanan: 3600 });
   assert.match((await run([], code)).out, /Pencarian bulan ini 90\/3600/);
