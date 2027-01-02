@@ -79,7 +79,7 @@ Per 2 Januari 2027 belum ada jawaban yang tercatat untuk permintaan lain. Pesann
 | 4 | Jumlah kamar jual per properti | B | Pemilik operasional properti | Pembanding dari VHP ditambahkan di pesan B |
 | 5 | Persetujuan sumber data | A1, lalu A2 dan P1 | Pemilik tiap sumber | Rancangan view siap ditinjau, belum dijalankan |
 | 6 | Sales CRM dan kanal marketing | C, D, S1, S2 | Pemilik CRM dan Marketing | Pembaca CRM dan filter kanal sudah diuji dengan data contoh |
-| 7 | Kuota harga Google Hotels | P3 | Manager | Pengambilan terakhir 22 Desember 2026. Penjadwalnya sudah ditulis dan diuji, belum dipasang. Cukup satu perintah setelah kuotanya dijawab |
+| 7 | Kuota harga Google Hotels | P3 | Manager | Harga untuk malam ini dan seterusnya terakhir diambil 22 Desember 2026. Penjadwalnya sudah ditulis dan diuji, belum dipasang. Cukup satu perintah setelah kuotanya dijawab |
 | 8 | Tarif booking engine | P4 | Pengelola booking engine | Hanya untuk paritas terkonfirmasi. Selisih harga tampil, klasifikasi, dan kalender 90 malam sudah berjalan tanpa jawaban ini |
 | 9 | GPT-6 Luna | F | Pemilik tiap sumber | Dikonfigurasi terakhir, setelah persetujuan per sumber |
 

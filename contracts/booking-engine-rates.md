@@ -33,7 +33,7 @@ Bagian berikut mengatur tingkat B.
 | Pajak, service, dan biaya wajib | Wajib, sudah termasuk dalam total | Hanya “termasuk pajak dan biaya” untuk pasar Indonesia |
 | Tarif publik, tanpa kode atau keanggotaan | Wajib | Tidak disebut |
 
-Angka Google Hotels di atas berasal dari 90 pengambilan tanggal 22 Desember 2026.
+Angka Google Hotels di atas berasal dari 90 pengambilan: 87 pada 22 Desember 2026, dan tiga pada 30 Desember untuk malam itu saja.
 
 **Memastikan sisi OTA:** cukup untuk penawaran yang tampil Undercut, bukan semua tarif. Salah satu dari ini memadai:
 
