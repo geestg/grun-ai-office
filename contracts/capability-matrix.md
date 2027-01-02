@@ -16,14 +16,14 @@ Sebuah kebutuhan selesai hanya bila ketiganya terpenuhi: **Nyata**, **Aktif**, d
 
 | Modul | Dipakai dengan data nyata | Menunggu |
 | --- | --- | --- |
-| A. Sales Production | Pick Up, Channels, Property × Channel, Day by Day, Live Now, Strength of the Day | MoM dan YoY, jam booking, kapasitas, revenue per malam inap |
+| A. Sales Production | Pick Up, Channels, Property × Channel, Day by Day, Live Now, Strength of the Day, tahun lalu tujuh hari di Uluwatu | MoM, jam booking, kapasitas, revenue per malam inap |
 | B. Pricing & Yielding | Kamar terisi dan tersedia 13 malam di Uluwatu, harga tampil, selisih harga per malam inap | Standard pace, revenue, forecast, target |
 | C. Social Media | LinkedIn GRÜN Resorts dan Stilt Studios | Instagram, Facebook, Pinterest, TikTok |
 | D. Guest Analytics | Belum ada | Persetujuan pemilik data tamu |
 | E. Paid Media dan funnel | Belum ada | Google Ads, Meta Ads, funnel website, WhatsApp |
 | F. Operations dan B2B | Ketersediaan kamar, kamar in-house, out of order | Guest Happiness, Sales CRM |
-| G. Koordinator dan A2A | Delegasi, riwayat, tanya jawab, dan revisi laporan | Persetujuan Luna per sumber |
-| H. Kesiapan produksi | Jadwal, pemeriksaan, cadangan, dan pemulihan di Asus | Windows dimulai ulang, login perusahaan, dan server |
+| G. Koordinator dan A2A | Delegasi, riwayat, tanya jawab, revisi laporan, dan enam kajian lintas agen | Persetujuan Luna per sumber |
+| H. Kesiapan produksi | Jadwal, pemeriksaan, cadangan tersandi, dan pemulihan di Asus | Bukti login Windows berikutnya, tempat cadangan, login perusahaan, dan server |
 
 Belum ada modul yang selesai seluruhnya. Sesi pembaca Supabase pulih sejak 1 Januari 2027 pukul 23.50 WITA (A3). Cakupannya tetap satu tanggal, 22 Desember 2026: role itu hanya dapat membaca dua view pilot.
 
@@ -33,18 +33,18 @@ Sumber resminya Supabase. Tanggal yang belum diizinkan di sana memakai VHP Direc
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pick Up · Sales Production (4), Pick Up (15) | Revenue & Yield | Supabase 22 Des 2026, VHP untuk tanggal lain | V1–V7 | Batang terurut, garis harian | Nyata | Sebagian: A1, G3 | 22 Des cocok sampai kanal. 55 dari 56 hari-properti cocok | Penerimaan rekonsiliasi (G3) |
+| Pick Up · Sales Production (4), Pick Up (15) | Revenue & Yield | Supabase 22 Des 2026, VHP untuk tanggal lain | V1–V7 | Batang terurut, garis harian | Nyata | Sebagian: A1, G3 | 22 Des cocok sampai kanal. 51 dari 56 hari-properti cocok; lima sisanya berubah di VHP sesudah ditarik | Penerimaan rekonsiliasi (G3) |
 | Channels · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V8 | Batang terurut | Nyata | Sebagian: A1, G3 | Jumlah kanal sama dengan total harian | Putuskan pengelompokan kanal (V8) |
 | Property × Channel · Sales Production (4) | Revenue & Yield | Sama | ADR per kanal, V4, V8 | Heatmap | Nyata | Sebagian: A1, G3 | Sama dengan Channels | Putuskan dasar ADR (V4) |
-| Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 55 dari 56 hari-properti cocok. Tanggal tanpa data tampil sebagai celah, dan totalnya ditahan | Riwayat 92 hari lewat A2 |
-| MoM dan YoY · Sales Production (4) | Revenue & Yield | `ai_office_sales_daily_v3` | V9, dipotong pada tanggal yang sama | Batang berkelompok, selisih | Uji | Menunggu A1, A2 | Belum | Aktifkan view, lalu cocokkan satu bulan |
+| Day by Day · Sales Production (4), Pick Up (15) | Revenue & Yield | Sama | V3, V7 | Garis | Nyata | Sebagian: A1, G3 | 51 dari 56 hari-properti cocok. Tanggal tanpa data tampil sebagai celah, dan totalnya ditahan | Riwayat 92 hari lewat A2 |
+| MoM dan YoY · Sales Production (4) | Revenue & Yield | `ai_office_sales_daily_v3` | V9, dipotong pada tanggal yang sama | Batang berkelompok, selisih | YoY satu dan tujuh hari nyata di Uluwatu. MoM uji | Sebagian: A1, A2 | YoY tujuh hari sama persis dengan Supabase | Aktifkan view, lalu cocokkan satu bulan |
 | Room Production · Sales Production (4) | Revenue & Yield | `inhouseGuestList` VHP, nanti `ai_office_room_production_v1` | V11 | Garis | Nyata untuk jumlah kamar. Revenue belum | Sebagian: A2, V11 | In-house 24–30 Des cocok | Putuskan revenue nett atau termasuk pajak |
 | On the Books · Sales Production (4), Pick Up (15) | Revenue & Yield | Daily Forecast VHP yang dicatat manual | V10 | Garis | Nyata untuk kamar, 13 malam Uluwatu | Sebagian: A2, P1 | Out of order-nya cocok 11 dari 13 malam | View `ai_office_on_the_books_v1` |
 | Fill-up Target · Sales Production (4) | Revenue & Yield | Keputusan kapasitas | K1–K3 | Bullet | Uji | Menunggu B | Belum | Satu angka kamar jual per properti |
 | Live Now · Sales Production (4) | Revenue & Yield | `rsvList` VHP hari berjalan | L1 | Batang terurut | Nyata saat ditarik manual, tanpa pembanding jam | Sebagian: G2, E | Satu tarikan ulang menangkap booking baru | Tarikan berkala setelah biaya jelas (G2) |
 | Hour by Hour · Sales Production (4) | Revenue & Yield | Belum ada, [kontrak](booking-hours-v1.schema.json). VHP tidak mengirim jam booking | L1–L3 | Garis per jam, selisih | Uji | Menunggu E | Belum | Jawaban VHP tentang jam pembuatan |
 | Strength of the Day · Sales Production (4) | Revenue & Yield | VHP, hari penuh | L2 | Batang terurut | Nyata, dengan total hari | Sebagian: G3 | Dihitung dari Pick Up yang sudah cocok | Batas dan jumlah minimum (L2). Pencilan 30 Des menunggu E1 |
-| Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Setara bila selisih paling banyak 2% | Selisih | Nyata, diambil manual | Aktif | Belum dibandingkan ulang | Ambil ulang harga. Laporan menandai umurnya |
+| Price check · Sales Production (4) | Paritas Tarif | Google Hotels | Setara bila selisih paling banyak 2% | Selisih | Nyata, diambil manual | Aktif | 46 dari 46 baris penjual sama dengan respons mentah | Ambil ulang harga (P3). Laporan menandai umurnya |
 
 ## B. Pricing & Yielding
 
@@ -65,10 +65,10 @@ Perhitungan mengikuti Pricing Cockpit untuk 30, 90, dan 120 malam. Angka pace, g
 | Revenue forecast · Pricing Cockpit | Paritas Tarif | Sama | Y5 | Bullet | Uji | Menunggu P2 | Belum | Metode dan asumsi yang disahkan |
 | Target revenue · Pricing Cockpit | Paritas Tarif | Revenue | Y5 | Bullet | Uji | Menunggu P2 | Belum | Target bulanan per properti |
 | Perbandingan historis · Pricing Cockpit | Paritas Tarif | `ai_office_pricing_pace_v1` | V9 | Batang berkelompok | Uji | Menunggu P1 | Belum | View P1 memuat tahun lalu |
-| Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | Aturannya sama dengan laporan satu malam. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
+| Selisih harga per malam · permintaan manager | Paritas Tarif | Google Hotels | Y6 | Garis terhadap Situs Resmi | Nyata, sampai 30 malam, diambil manual | Aktif, umur datanya disebut | 57 dari 57 malam sama dengan hitungan ulang dari respons mentah. Belum dibandingkan dengan booking engine | Jadwal dan kuota pengambilan (P3) |
 | Hotel pembanding · Yielding, Brief AI Office | Paritas Tarif | Belum ada, [kontrak](compset-prices-v1.schema.json) | Y11, Y12 | Garis, batang terurut | Uji | Menunggu P3 dan P5 | Belum | Daftar hotel yang disahkan Revenue |
 | Peringkat OTA · Brief AI Office | Rank OTA | Belum ada, [kontrak](ota-rank-v1.schema.json) | N1–N4 | Batang berdampingan, batang terurut | Uji | Menunggu P6 | Belum | Sumber peringkat yang diizinkan |
-| Paritas tarif yang setara · permintaan manager | Paritas Tarif | [Booking engine](booking-engine-rates.md) dan tarif OTA berpaket | Y6 | Selisih | Uji, lewat `/paritas` | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut | Tarif resmi per tipe kamar, pemetaan nama kamar, dan paket di sisi OTA |
+| Paritas tarif yang setara · permintaan manager | Paritas Tarif | [Booking engine](booking-engine-rates.md) dan tarif OTA berpaket | Y6 | Selisih | Uji, lewat `/paritas` | Menunggu P4 | 88 pengambilan diperiksa: tidak satu pun memuat tipe kamar atau syarat pembatalan untuk Situs Resmi, dan paket OTA tidak disebut. Booking.com sendiri menyebut tipe kamar, paket, syarat batal, dan pajaknya | Tarif resmi per tipe kamar dan pemetaan nama kamar |
 
 ## C. Social Media
 
@@ -76,7 +76,7 @@ Satu modul dengan filter platform, brand, metrik, dan periode. Windsor.ai diperi
 
 | Kebutuhan dan acuan | Agen | Sumber data | Definisi | Grafik | Implementasi | Akses | Validasi | Berikutnya |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Engagement rate dihitung ulang dari deret hariannya: total dibagi total, kedua brand, 7 dan 30 hari. Angkanya belum dibandingkan dengan LinkedIn | Bandingkan satu pekan dengan LinkedIn Page Analytics |
+| LinkedIn · LinkedIn kedua brand | Social Media | LinkedIn Organic lewat Windsor.ai | M1–M4 | Garis, selisih, batang terurut | Nyata: tayangan, reach, interaksi, engagement rate, followers, konten | Aktif | Nama dan ID akun dicocokkan setiap kali dibaca. Engagement rate dihitung ulang dari deret hariannya: total dibagi total, kedua brand, 7 dan 30 hari. GRÜN Resorts sama dengan ekspor resmi LinkedIn pada 31 dari 31 hari. Stilt Studios baru tiga hari | Ekspor Stilt Studios dan per konten (S4) |
 | Skor dan format konten · Brief AI Office | Social Media | Sama | M5 | Selisih terhadap biasanya, batang terurut | Uji. Pada data nyata skornya ditahan: hanya empat konten dalam 90 hari, di bawah lima per format | Aktif | Interaksi sama dengan klik, suka, komentar, dan bagikan pada keempat konten itu | Terisi sendiri setelah kontennya cukup |
 | Pola isi konten: subjek, pembuka video, teks, caption, dan waktu · Brief AI Office | Social Media | Skor konten dan [tanda isi konten](content-tags-v1.schema.json) | M5, M6 | Selisih terhadap biasanya, heatmap per platform | Uji. Subjek iklan Meta memakai daftar yang sama | Menunggu S1 dan S3 | Belum | Pemberi tanda. Waktu tonton video belum dibaca |
 | Instagram · permintaan manager | Social Media | Windsor.ai | M1–M3 | Sama | Uji | Menunggu S1 | Belum | Sambungkan akun resmi kedua brand |
@@ -136,35 +136,37 @@ Iklan, website, WhatsApp, dan booking VHP belum punya kunci penghubung. Karena i
 | Konteks bersama dan keadaan tersimpan | Nyata. Setiap tugas, turunan, dan hasilnya tersimpan dan bertahan setelah server mati | `test/office.test.js` | — |
 | Pemulihan dan percobaan ulang | Pembacaan LinkedIn, Drive, dan Supabase diulang sekali atau lebih bila jaringannya putus atau servernya menjawab 5xx. Penolakan akses, batas kuota, VHP, dan permintaan berbayar tidak diulang. Tugas yang terputus ditandai gagal dan dapat diajukan ulang | `backend/src/retry.rs`, `test/office.test.js` | — |
 | Paralel, ketergantungan, dan prioritas | Nyata untuk dua topik dalam satu pesan: setiap agen membaca sumbernya pada saat yang sama. Tugas yang memerlukan hasil agen lain menunggu, dan tercatat gagal bila hasil itu tidak ada. Manager didahulukan, dan tiga tempat antrean tidak dapat diisi agen luar | `test/reports.test.js`, `backend/src/planner.rs` | Rencana bebas dari model menunggu F |
+| Kajian lintas agen | Nyata untuk penurunan booking dan harga terhadap pickup. Pemasaran, B2B, dan Guest Happiness tersusun dari fungsi yang sudah punya data, dan menyebut yang belum. Setiap agen membaca laporannya sendiri; Koordinator menyusunnya berdampingan tanpa menyimpulkan sebab | `backend/src/studies.rs`, `test/studies.test.js` | Sumber B2B, iklan, dan Guest Happiness |
 | Jejak audit | Setiap perubahan status tugas tercatat dengan waktunya. Request VHP dicatat satu per satu | `backend/src/store.rs`, `test/reports.test.js` | — |
-| Peninjauan manager | Rekomendasi disetujui atau ditolak lewat Tanya Koordinator dan mendapat kode, misalnya R-2027-01-01. Hasilnya dicatat kemudian, dan keyakinan per fungsi dihitung dari urutannya. Mencatat keputusan tidak menjalankan apa pun | `backend/src/decisions.rs`, `test/reports.test.js` | Keputusan pertama dari manager. Nama orangnya ikut tercatat setelah kode per orang dipakai (O6) |
+| Loop rekomendasi | Rekomendasi pekanan mendapat kode, misalnya R-2027-01-01, dan menunggu keputusan manager. Hipotesis, angka prediksi, tenggat, eksperimen, dan porsi 70/20/10 ikut dicatat. Hasilnya dibandingkan dengan prediksi, lalu tingkat tepat dan keyakinan per fungsi dihitung. Mencatat keputusan tidak menjalankan apa pun | `backend/src/decisions.rs`, `test/reports.test.js` | Keputusan pertama dari manager. Nama orangnya ikut tercatat setelah kode per orang dipakai (O6) |
 | GPT-6 Luna | Mati sampai pemilik data menyetujuinya. Angka tetap dari Rust, dan angka buatan model ditahan | `test/luna-sources.test.js` | F |
 
 ## H. Kesiapan produksi
 
 | Kemampuan | Keadaan | Yang belum |
 | --- | --- | --- |
-| Jadwal dan susulan | Nyata di Asus (O1) | Bukti setelah WSL tetap hidup sendiri (O3, O4) |
-| Pemulihan layanan | Terpasang (O2). Diuji sebagai unit sementara | Bukti setelah Windows dimulai ulang |
+| Jadwal dan susulan | Nyata di Asus (O1). Asal setiap versi briefing dapat dibaca: dari jadwal atau dari browser | Bukti tanpa terminal (O3) dan pada login Windows berikutnya (O4) |
+| Pemulihan layanan | Terpasang (O2, O4). Kedua preview hidup sendiri bersama WSL pada 2 Januari 2027 | Bukti setelah Windows dimulai ulang |
 | Pemeriksaan kesehatan dan kesegaran | Nyata. `scripts/operasi.py` | Pemberitahuan di luar aplikasi |
-| Cadangan dan uji pemulihan | Nyata, sekali sehari, di laptop yang sama | Tempat di luar laptop (O5) |
+| Cadangan dan uji pemulihan | Nyata, sekali sehari, di laptop yang sama. Salinan AES-256 sudah dibuat dan dibuka kembali | Tempat di luar laptop (O5) |
 | Biaya dan batas request | VHP dihitung per hari dan per bulan. Google Hotels hanya diambil manual | Tarif VHP (G2), kuota SerpApi (P3) |
 | Jejak audit | Request VHP dan pemeriksaan harian. Pembukaan laporan tercatat beserta namanya setelah kode per orang dipakai | Nama orangnya dan lama simpan jejaknya (O6) |
-| Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja. Kode per orang dengan peran manager dan pembaca sudah diuji, belum dipakai | O6. Login perusahaan sebelum dipakai di server |
+| Autentikasi dan hak akses | PIN kantor, batas percobaan, hanya `127.0.0.1`, hak baca saja. Kode per orang dengan peran administrator, manager, dan pembaca sudah diuji, belum dipakai | O6. Login perusahaan sebelum dipakai di server |
 | Panduan | [Operasional, lingkungan, dan pindah mesin](../docs/operasional.md) | — |
 
 ## Roadmap
 
 Urutannya mengikuti jawaban yang paling banyak membuka angka.
 
-1. **O3 dan O4:** mulai ulang Windows pada [jendela yang aman](../docs/operasional.md#memulai-ulang-windows), lalu setujui tugas login. O1 dan O2 sudah terpasang.
+1. **U1 dan mulai ulang Windows:** manager mencoba lima target yang siap digunakan, lalu Windows dimulai ulang pada [jendela yang aman](../docs/operasional.md#memulai-ulang-windows) untuk membuktikan O3 dan O4.
 2. **E1:** pastikan dua booking Event Uluwatu. Sampai dijawab, Pick Up 30 Desember dibaca sebagai pencilan.
-3. **G2 dan G3:** biaya VHP dan penerimaan rekonsiliasi. Scheduler sudah terpasang dalam mode rencana. Setelah keduanya dicatat, penarikan berjalan bertahap dan Live Now diperbarui sendiri.
+3. **G2, G3, dan V1–V8:** biaya VHP, penerimaan rekonsiliasi, dan pengesahan definisinya. Bersama-sama membuka delapan target untuk naik ke siap digunakan. Scheduler sudah terpasang dalam mode rencana. Setelah keduanya dicatat, penarikan berjalan bertahap dan Live Now diperbarui sendiri.
 4. **B:** kapasitas resmi. Membuka okupansi, Fill-up Target, dan syarat P1.
 5. **A1 lalu A2:** view Supabase. Membuka MoM, YoY, On the Books, Room Production, WhatsApp, Google Analytics, dan Google Ads.
 6. **P1, P2, P3, dan P4:** pace, revenue, forecast, target, kesegaran harga, dan paritas yang setara di Pricing & Yielding.
-7. **C, D, S1, S2, dan R1:** Sales CRM, kanal pemasaran, dan Guest Analytics.
-8. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
+7. **S4, C, D, S1, S2, dan R1:** ekspor pembanding LinkedIn, Sales CRM, kanal pemasaran, dan Guest Analytics.
+8. **O5 dan O6:** tempat cadangan dan nama orangnya. Keduanya tidak menunggu sumber data, jadi dapat diputuskan kapan saja.
+9. **F:** GPT-6 Luna, terakhir dan terpisah per sumber.
 
 Untuk setiap jawaban, pekerjaan di Asus sama: sambungkan pembacanya, cocokkan dengan sumbernya, lalu ubah barisnya di tabel ini. Baris tidak naik ke **Nyata** hanya karena tampilannya sudah ada.
 

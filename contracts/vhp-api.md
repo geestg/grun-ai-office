@@ -76,7 +76,7 @@ Kosong di semua baris yang dibaca: `rate-plan-code`, `special-request`, dan `vip
 | Yang dibandingkan dengan Supabase | Hasil |
 | --- | --- |
 | Uluwatu 22 Desember 2026, tanggal pilot | Booking, room nights, revenue, dan kedua kanal sama. Nama kanal hanya beda huruf besar-kecil |
-| Pick Up 17–30 Desember 2026, empat properti | 55 dari 56 hari-properti sama persis. Satu beda (Uluwatu 28 Desember): reservasinya berubah sesudah pemuatan Supabase 07:57 WITA |
+| Pick Up 17–30 Desember 2026, empat properti | Dibandingkan ulang 2 Januari 2027: 51 dari 56 hari-properti sama persis. Lima beda (Uluwatu 23, 25, 26, dan 29 Desember, Canggu 18 Desember): reservasinya berubah di VHP sesudah ditarik. Pada perbandingan pertama, 31 Desember, 55 dari 56 sama |
 | Pick Up 25–31 Desember 2025 | Uluwatu 7 dari 7 hari sama. Collective 7 dari 7 hari sama secara total |
 | Kamar in-house 24–30 Desember 2026 | Sama untuk kedua akun. Pada 30 Desember, lima kamar Canggu masih `GUARANTEED` di Supabase karena dimuat sebelum tamunya check-in |
 | Kamar tidak beroperasi Uluwatu, 13 malam | 11 malam sama dengan forecast manual, dua berselisih satu kamar. Forecast itu dibaca sehari sebelumnya |
@@ -87,7 +87,7 @@ Angka yang sama belum berarti sumbernya dapat saling menggantikan. Yang perlu di
 
 | Hal | Supabase | VHP Direct API | Keadaan |
 | --- | --- | --- | --- |
-| Dasar tanggal Pick Up | Tanggal booking | `creation-date` | Setara pada 55 dari 56 hari-properti |
+| Dasar tanggal Pick Up | Tanggal booking | `creation-date` | Setara. Selisihnya hanya dari reservasi yang berubah di antara dua waktu baca |
 | Booking batal dan complimentary | Tidak dihitung | Tidak dihitung, dari kode status | Setara pada tanggal yang dicocokkan |
 | Waktu baca | Pemuatan 07.57, 12.57, dan 18.57 WITA | Saat ditarik | **Berbeda.** Booking yang berubah di antaranya memberi angka berbeda. Waktunya selalu ditulis |
 | Booking yang kemudian dibatalkan | Hilang pada pemuatan berikutnya | Hilang pada tarikan berikutnya | Setara, tetapi angka tanggal lama dapat berubah di keduanya |

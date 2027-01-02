@@ -32,6 +32,7 @@ Satu baris per bagian: `baik` atau `CEK`. Perintah ini hanya membaca, dan tidak 
 | `harga Google Hotels` | Harga lebih tua dari tujuh hari | Menunggu jadwal dan kuota (P3) |
 | `WSL tetap hidup tanpa terminal` | `.wslconfig` belum berlaku | [Mulai ulang Windows](#memulai-ulang-windows) |
 | `ruang penyimpanan` | Kurang dari 5 GB kosong | Kosongkan `target/` lama di worktree yang sudah tidak dipakai |
+| `briefing … tidak berjalan` | Laptop atau WSL mati pada jam itu. Sebabnya tertulis di barisnya | Tidak ada. Jadwal terakhir pada hari yang sama menyusul setelah WSL hidup |
 | `cadangan` | Belum ada, atau lebih tua dari 48 jam | `python3 scripts/operasi.py --cadangkan` |
 
 Pemeriksaan yang sama berjalan sendiri lima menit setelah WSL hidup dan setiap pukul 13:45 WITA. Hasilnya disimpan di `~/.local/state/grun-ai-office/pemeriksaan`, 60 terakhir.
@@ -52,6 +53,8 @@ Jam Windows dapat diselaraskan dari Settings, Time & language, Date & time, lalu
 
 Lihat semuanya dengan `systemctl --user list-timers`. Jadwal yang terlewat karena laptop mati dijalankan setelah WSL hidup.
 
+`python3 scripts/briefing_job.py --status` juga menampilkan **asal versi**: dari jadwal mana sebuah versi dibuat, atau dari kantor yang dibuka di browser di luar jadwal.
+
 ## Memulai ulang Windows
 
 Mulai ulang menghentikan semua layanan, termasuk `:3101`. Jendela yang disarankan: **setelah briefing 13:05 dan sebelum 18:35 WITA**, atau setelah briefing 19:05.
@@ -62,15 +65,19 @@ Mulai ulang menghentikan semua layanan, termasuk `:3101`. Jendela yang disaranka
    python3 scripts/operasi.py --cadangkan
    ```
 2. Mulai ulang Windows dari menu Start, lalu masuk seperti biasa.
-3. Buka terminal WSL sekali. Tanpa [tugas login](#wsl-hidup-sendiri-saat-login), WSL baru hidup setelah langkah ini.
-4. Tunggu dua menit, lalu jalankan `python3 scripts/operasi.py`. Ketiga layanan harus `baik`, dan `WSL tetap hidup tanpa terminal` berubah menjadi `berlaku`.
-5. Tutup terminalnya, tunggu dua menit, lalu buka `http://localhost:43112`. Kantor yang masih terbuka membuktikan O3.
+3. Tunggu dua menit tanpa membuka terminal, lalu buka `http://localhost:43112`. Kantor yang terbuka membuktikan tugas login (O4) dan pemulihan layanan (O2).
+4. Buka terminal WSL dan kumpulkan buktinya:
+   ```bash
+   python3 scripts/operasi.py --setelah-mulai-ulang
+   ```
+   Perintah ini hanya membaca. Ketiga layanan harus `baik` dengan tepat satu proses masing-masing, dan `WSL dinyalakan tugas login (O4)` harus `baik`. Bila WSL sudah hidup sebelum tugasnya berjalan, barisnya tetap `CEK` karena O4 belum terbukti.
+5. Tutup semua terminal WSL, tunggu dua menit, lalu buka lagi `http://localhost:43112`. Kantor yang masih terbuka membuktikan O3.
 
 Membatalkan O3: hapus `%UserProfile%\.wslconfig` (sebelumnya berkas itu tidak ada), lalu mulai ulang Windows.
 
 ### WSL hidup sendiri saat login
 
-Tugas Windows ini belum dipasang dan menunggu persetujuan **O4**. Tugasnya hanya menjalankan `/bin/true` di WSL saat pengguna masuk; unit systemd di dalamnya yang menyalakan layanan.
+Terpasang 2 Januari 2027 (**O4**) sebagai tugas `GRUN WSL otomatis`, untuk akun Windows yang dipakai di Asus dan tanpa hak admin. Tugasnya hanya menjalankan `/bin/true` di WSL 20 detik setelah pengguna masuk; unit systemd di dalamnya yang menyalakan layanan. Saat dipicu dengan WSL yang sudah hidup, hasilnya 0 dan tidak ada proses yang bertambah. Menyala sendiri pada login Windows berikutnya belum terbukti.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\wsl-otomatis.ps1 -Distribution <nama dari wsl --list>
@@ -84,12 +91,25 @@ Unregister-ScheduledTask -TaskName 'GRUN WSL otomatis' -Confirm:$false    # memb
 python3 scripts/operasi.py --cadangkan
 python3 scripts/operasi.py --uji                                  # cadangan terakhir
 python3 scripts/operasi.py --pulihkan <cadangan> <folder baru>
+python3 scripts/operasi.py --sandikan                             # salinan tersandi, siap dipindahkan
 ```
 
 - **Isi:** briefing, laporan, keputusan rekomendasi, jejak akses, tugas agen, agregat VHP, harga Google Hotels, dan rilis yang tercatat. Ada di `~/.local/state/grun-ai-office/cadangan`, 14 terakhir, mode `0600`.
 - **Tidak ikut:** kredensial, sesi, PIN, dan kode per orang. Setelah pindah mesin semuanya diisi ulang oleh pemiliknya.
 - **Uji:** setiap cadangan dibuka dan dicocokkan per berkas sebelum disimpan. Cadangan yang tidak cocok tidak pernah menggantikan yang lama.
-- **Batas:** cadangan berada di laptop yang sama, jadi tidak melindungi dari laptop hilang atau rusak. Menyimpannya di tempat lain berarti menyalin data perusahaan, jadi perlu keputusan manager (**O5**).
+- **Batas:** cadangan berada di laptop yang sama, jadi tidak melindungi dari laptop hilang atau rusak.
+
+### Cadangan di luar laptop
+
+`--sandikan` membuat salinan AES-256 di `cadangan/tersandi`, membukanya kembali, dan mencocokkan isinya sebelum disimpan. Tiga terakhir disimpan. `--uji` dan `--pulihkan` menerima berkas `.gpg` itu. Sudah dijalankan 2 Januari 2027: 276 berkas terbuka dan cocok. Tidak ada yang dikirim ke mana pun sampai tujuannya disetujui (**O5**).
+
+Kuncinya di `~/.config/grun-ai-office/cadangan.kunci`, mode `0600`, dan tidak ikut dicadangkan. **Simpan salinannya di pengelola sandi perusahaan**: tanpa kunci itu cadangan tersandi tidak dapat dibuka.
+
+| Pilihan | Melindungi dari | Yang perlu diputuskan |
+| --- | --- | --- |
+| Shared Drive perusahaan (disarankan) | Laptop hilang atau rusak, dan dapat dijadwalkan | Folder khusus dan siapa yang boleh membukanya. Google hanya menerima berkas tersandi |
+| Drive USB terenkripsi | Laptop rusak, tanpa lewat internet | Siapa yang menyimpan dan kapan dicolokkan. Mudah terlewat |
+| Penyimpanan objek, misalnya S3 atau R2 | Sama, dengan versi dan masa simpan | Akun, biaya, dan adminnya. Lebih cocok setelah pindah ke server |
 
 Memulihkan penyimpanan `:43112`, contohnya:
 
@@ -143,16 +163,19 @@ Perintah itu membangun dari commit, menyalakan rilis baru di `:43112`, dan kemba
 Belum dipakai. Sampai ada yang didaftarkan, kantor memakai PIN bersama dan tidak mencatat siapa yang membuka laporan. Siapa saja yang mendapat kode menunggu **O6**.
 
 ```bash
-python3 scripts/orang.py --tambah "Nama" manager     # atau pembaca. Kodenya tampil satu kali
+python3 scripts/orang.py --tambah "Nama" manager     # atau administrator, pembaca. Kodenya tampil satu kali
 python3 scripts/orang.py                             # daftar nama dan peran, tanpa kode
 python3 scripts/orang.py --hapus "Nama"
 python3 scripts/preview_workspace.py --restart       # supaya perubahannya berlaku
 ```
 
-| | Manager | Pembaca | PIN bersama |
-| --- | --- | --- | --- |
-| Membaca, mengunduh, dan bertanya | Ya | Ya | Ya |
-| Menyetujui, menolak, dan mencatat hasil rekomendasi | Ya, beserta namanya | Tidak | Tidak |
+| | Administrator | Manager | Pembaca (viewer) | PIN bersama |
+| --- | --- | --- | --- | --- |
+| Membaca, mengunduh, dan bertanya | Ya | Ya | Ya | Ya |
+| Menyetujui, menolak, dan mencatat hasil rekomendasi | Ya, beserta namanya | Ya, beserta namanya | Tidak | Tidak |
+| Membaca jejak akses lewat “Jejak akses” di Tanya Koordinator | Ya | Tidak | Tidak | Tidak |
+
+Ketiga peran dan jejaknya sudah diuji dengan nama buatan di server terpisah (`test/people.test.js`). Menambah atau menghapus orang tetap hanya lewat terminal Asus.
 
 - **Jejak akses:** `tasks/akses/<tahun-bulan>.jsonl`, mode `0600`. Isinya waktu, nama, aksi, laporan, dan status, termasuk kode yang salah. Kode, isi pertanyaan, dan angka tidak dicatat.
 - **Beri tahu orangnya** bahwa pembukaan laporan dicatat. Lama simpannya belum diputuskan (O6). Tidak ada yang terhapus sendiri.
