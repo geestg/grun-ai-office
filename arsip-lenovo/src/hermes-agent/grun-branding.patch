@@ -1,0 +1,390 @@
+diff --git a/apps/desktop/index.html b/apps/desktop/index.html
+index 1c78f459..b7d1edcf 100644
+--- a/apps/desktop/index.html
++++ b/apps/desktop/index.html
+@@ -4,17 +4,17 @@
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+     <meta name="color-scheme" content="light dark" />
+-    <meta name="theme-color" content="#0a0a0a" />
++    <meta name="theme-color" content="#F6F3EA" />
+     <!-- The redesign's two faces (fonts/*.ttf, @font-face in app/redesign/tokens/type.css). Preloaded
+          so the first portal paint already has them instead of swapping them in a beat later; Vite
+          rewrites a link href like any other HTML asset reference, so these follow the hashed build
+          assets. -->
+     <link rel="preload" as="font" type="font/ttf" href="/src/fonts/Oswald.ttf" crossorigin />
+     <link rel="preload" as="font" type="font/ttf" href="/src/fonts/MonaSans.ttf" crossorigin />
+-    <link rel="icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png" />
++    <link rel="icon" type="image/jpeg" href="/grun-logo.jpg" />
+     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+-    <link rel="shortcut icon" href="/apple-touch-icon.png" />
+-    <title>Hermes</title>
++    <link rel="shortcut icon" href="/grun-logo.jpg" />
++    <title>GRÜN Resort by Glen Situmorang</title>
+     <script>
+       // Pre-paint the themed background before the app bundle loads. Without
+       // this, the first frame (which is what `ready-to-show` waits for) is the
+@@ -35,9 +35,8 @@
+           let bg = localStorage.getItem('hermes-boot-background')
+           let scheme = localStorage.getItem('hermes-boot-color-scheme')
+           if (!bg) {
+-            const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+-            bg = dark ? '#111111' : '#f7f7f7'
+-            scheme = dark ? 'dark' : 'light'
++            bg = '#F6F3EA'
++            scheme = 'light'
+           }
+           document.documentElement.style.backgroundColor = bg
+           if (scheme === 'dark' || scheme === 'light') {
+diff --git a/apps/desktop/src/api/canonical-protocol.ts b/apps/desktop/src/api/canonical-protocol.ts
+index a2aebca8..5d5b8fcb 100644
+--- a/apps/desktop/src/api/canonical-protocol.ts
++++ b/apps/desktop/src/api/canonical-protocol.ts
+@@ -252,6 +252,7 @@ const VALUE_OPERATIONS = new Set(['rename', 'archive', 'model', 'reasoning', 'wo
+ const MUTATION_METHODS = new Set(['session.title', 'session.archive', 'session.compress', 'session.rewind', 'session.model', ...BRANCH_METHODS])
+ 
+ export class CanonicalDesktopProtocol {
++  private grunSessionRoutes = new Map<string, string>()
+   private creates = new Map<string, string>()
+   private revisions = new Map<string, number>()
+   private mutations = new Map<string, Record<string, unknown>>()
+@@ -352,6 +353,11 @@ export class CanonicalDesktopProtocol {
+   }
+ 
+   prepare(method: string, params: Record<string, unknown>): Record<string, unknown> {
++    if ((method === 'prompt.submit' || method === 'session.resume' || method === 'session.activate') &&
++        typeof params.session_id === 'string') {
++      const owner = this.grunSessionRoutes.get(params.session_id)
++      if (owner && (!params.profile || params.profile === 'default')) params = { ...params, profile: owner }
++    }
+     const prepared = this.preparePayload(method, params)
+ 
+     // Routing belongs to the envelope, independently of the canonical payload.
+@@ -665,6 +671,21 @@ export class CanonicalDesktopProtocol {
+ 
+     if (method === 'prompt.submit' || method === 'prompt.resolve_unknown') { return this.admissionReceipt(method, params, value) }
+ 
++    const room = canonicalProfile(params.profile)
++    if (room === 'sales-marketing' || room === 'operations-performance') {
++      const ids = method === 'session.active_list' && Array.isArray(value.sessions)
++        ? value.sessions.map((session: { id?: unknown }) => session.id)
++        : ['session.create', 'session.resume', 'session.activate'].includes(method)
++          ? [value.session_id, value.stored_session_id] : []
++      for (const id of ids) {
++        if (typeof id !== 'string' || this.grunSessionRoutes.has(id)) continue
++        if (this.grunSessionRoutes.size >= 2048) {
++          const oldest = this.grunSessionRoutes.keys().next().value
++          if (oldest) this.grunSessionRoutes.delete(oldest)
++        }
++        this.grunSessionRoutes.set(id, room)
++      }
++    }
+     if (method === 'session.resume' || method === 'session.create' || method === 'session.activate') { return this.snapshotResult(value, params.profile) }
+ 
+     if (method === 'session.events.since') {
+diff --git a/apps/desktop/src/app/chat/composer/hooks/use-composer-placeholder.ts b/apps/desktop/src/app/chat/composer/hooks/use-composer-placeholder.ts
+index 1087eba2..8f16ecb6 100644
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-placeholder.ts
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-placeholder.ts
+@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n'
+ import { $backendTransitions, backendTransitionLabel, transitionProfileKey } from '@/store/backend-transition'
+ import { isFreshDraftScope } from '@/store/composer'
+ import { resetBrowseState } from '@/store/composer-input-history'
+-import { $activeGatewayProfile } from '@/store/profile'
++import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel } from '@/store/profile'
+ import { usePortalShell } from '@/store/shell-variant'
+ import { $landingMoment, $starterIdeas } from '@/store/starter-ideas'
+ 
+@@ -79,6 +79,9 @@ export function useComposerPlaceholder({
+   const { t } = useI18n()
+   const redesign = usePortalShell()
+   const activeProfile = useStore($activeGatewayProfile)
++  const rooms = useStore($profiles)
++  const room = rooms.find(entry => normalizeProfileKey(entry.name) === normalizeProfileKey(profile ?? activeProfile))
++  const roomPlaceholder = redesign && room?.display_name?.trim() ? `Ask ${profileLabel(room)}` : null
+   const transition = useStore($backendTransitions)[transitionProfileKey(profile || activeProfile)] ?? null
+   const newSessionPlaceholders = t.composer.newSessionPlaceholders
+   const followUpPlaceholders = t.composer.followUpPlaceholders
+@@ -141,7 +144,7 @@ export function useComposerPlaceholder({
+       ? reconnecting
+         ? t.composer.placeholderReconnecting
+         : t.composer.placeholderStarting
+-      : (newcomerPlaceholder ?? restingPlaceholder)
++      : (roomPlaceholder ?? newcomerPlaceholder ?? restingPlaceholder)
+ 
+   return { placeholder, sessionCreated: created => (createdScopeRef.current = created) }
+ }
+diff --git a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+index 365abe2a..90e6aeaa 100644
+--- a/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
++++ b/apps/desktop/src/app/chat/sidebar/portal/portal-agent-groups.tsx
+@@ -36,7 +36,7 @@ import {
+   agentPortalProjectsFor,
+   clearPendingPortalProjectNewChat
+ } from '@/store/portal-projects'
+-import { $activeGatewayProfile } from '@/store/profile'
++import { $activeGatewayProfile, selectProfile } from '@/store/profile'
+ import { $sessionProfilesTruncated, $sessionProfilesUsage, knownSessionOwner } from '@/store/session'
+ import { $focusedStoredSessionId } from '@/store/session-focus'
+ import { $sessionTiles } from '@/store/session-states'
+@@ -241,6 +241,9 @@ function AgentCard({
+             agent={agent}
+             ariaLabel={rollupSpoken ? `${agent.label}, ${rollupSpoken}` : undefined}
+             fallbackSummary={summary}
++            onOpen={['Sales & Marketing', 'Operations & Performance'].includes(agent.label)
++              ? () => selectProfile(agent.targetProfile || agent.profile)
++              : undefined}
+             summary={collapsedRollup}
+           />
+           <PortalAgentMenu
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+index 6051c827..c71ec950 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+@@ -1022,7 +1022,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
+     >
+       <div className="portal-nav-header" data-slot="global-nav-header">
+         <GlobalNavWingBadge collapsed={collapsed} compact={compact} navId={navId} onToggle={toggleNav} />
+-        <span className="portal-nav-brand">Hermes Agent</span>
++        <span className="portal-nav-brand">GRÜN Resort by Glen Situmorang</span>
+         <Tip label={t.titlebar.search}>
+           <Button
+             aria-hidden={progress < 1 ? true : undefined}
+diff --git a/apps/desktop/src/app/discovery/first-time-copy.ts b/apps/desktop/src/app/discovery/first-time-copy.ts
+index 8d53221e..0b81584a 100644
+--- a/apps/desktop/src/app/discovery/first-time-copy.ts
++++ b/apps/desktop/src/app/discovery/first-time-copy.ts
+@@ -133,8 +133,8 @@ export interface FirstTimeCopy {
+ 
+ const en: FirstTimeCopy = {
+   splash: {
+-    eyebrow: 'Hermes Agent',
+-    title: 'Welcome to Hermes',
++    eyebrow: 'GRÜN AI Office',
++    title: 'Welcome to GRÜN Resort by Glen Situmorang',
+     subtitle: 'Give it a task. It learns how you work and keeps going while you’re away.',
+     listLabel: 'What Hermes does',
+     placeNames: { connections: 'Connections' },
+@@ -224,10 +224,10 @@ const en: FirstTimeCopy = {
+     }
+   },
+   landing: {
+-    title: 'Welcome to Hermes Agent',
+-    titlePortal: 'Welcome to Hermes Portal',
++    title: 'Welcome to GRÜN AI Office',
++    titlePortal: 'Welcome to GRÜN AI Office',
+     signUp: 'Sign up to start',
+-    placeholderIdeas: 'Give Hermes a task',
++    placeholderIdeas: 'Give GRÜN AI Office a task',
+     placeholderRetired: 'Give your agent a task',
+     back: 'Welcome back.',
+     subtitleRetired: 'What would you like your agent to work on?',
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+index a45fb7d1..66b7b1ae 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/index.ts
+@@ -947,7 +947,7 @@ export function useSessionActions({
+           !capturedRoute &&
+           requestedProfile !== null &&
+           requestedProfile !== 'default' &&
+-          $connection.get()?.mode !== 'remote' &&
++          ($connection.get()?.mode !== 'remote' || window.hermesDesktop?.profile?.remember !== undefined) &&
+           $profiles.get().filter(profile => normalizeProfileKey(profile.name) === requestedProfile).length === 1
+             ? requestedProfile
+             : undefined
+diff --git a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+index c0fe36a1..868e82b7 100644
+--- a/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
++++ b/apps/desktop/src/app/shell/hooks/use-statusbar-items.tsx
+@@ -1,3 +1,4 @@
++import { isBrowserHostedDesktop } from '@/lib/platform'
+ import { gaugeTitle } from '@hermes/shared'
+ import { useStore } from '@nanostores/react'
+ import { useCallback, useMemo } from 'react'
+@@ -847,8 +848,9 @@ export function useStatusbarItems({
+         toggleLabel: copy.toggleTerminal,
+         variant: 'action'
+       },
+-      clientVersionItem,
+-      ...(backendVersionItem ? [backendVersionItem] : [])
++      ...(isBrowserHostedDesktop()
++        ? []
++        : [clientVersionItem, ...(backendVersionItem ? [backendVersionItem] : [])])
+     ],
+     [
+       approvalModeItem,
+diff --git a/apps/desktop/src/components/boot-failure-overlay.tsx b/apps/desktop/src/components/boot-failure-overlay.tsx
+index d2fb15ec..551cff27 100644
+--- a/apps/desktop/src/components/boot-failure-overlay.tsx
++++ b/apps/desktop/src/components/boot-failure-overlay.tsx
+@@ -205,7 +205,7 @@ function WebappSignInOverlay() {
+           <LogIn className="mt-0.5 size-5" />
+           <div>
+             <DialogPrimitive.Title asChild>
+-              <h2 className="text-[0.9375rem] font-semibold tracking-tight">{copy.webappTitle}</h2>
++              <h2 className="rounded bg-[#F6F3EA] px-2 py-1 text-xl font-semibold leading-tight text-[#233D2E]">{copy.webappTitle}</h2>
+             </DialogPrimitive.Title>
+             <p className="mt-1 text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">{copy.webappDescription}</p>
+           </div>
+diff --git a/apps/desktop/src/i18n/en.ts b/apps/desktop/src/i18n/en.ts
+index 2bee9a52..cdec1336 100644
+--- a/apps/desktop/src/i18n/en.ts
++++ b/apps/desktop/src/i18n/en.ts
+@@ -3489,7 +3489,7 @@ export const en: Translations = {
+     browseAllSessions: 'Browse all sessions…',
+     newSessionPlaceholders: [
+       'What are we building?',
+-      'Give Hermes a task',
++      'Give GRÜN AI Office a task',
+       "What's on your mind?",
+       'Describe what you need',
+       'What should we tackle?',
+@@ -4021,7 +4021,7 @@ export const en: Translations = {
+       noReturn: 'Backend didn’t come back online. The update may not have completed — check the backend host.',
+       owed: steps => `Backend updated, but still owed: ${steps}. Re-run \`hermes update\` to finish them.`
+     },
+-    appName: 'Hermes', // Update-status overlay + version-details (mechanism-aware update UI).
++    appName: 'GRÜN Resort by Glen Situmorang', // Update-status overlay + version-details (mechanism-aware update UI).
+     version: (value: string) => `Version ${value}`,
+     versionUnavailable: 'Version unavailable',
+     checkNow: 'Check now',
+diff --git a/apps/desktop/src/i18n/en_boot.ts b/apps/desktop/src/i18n/en_boot.ts
+index 7a6c6349..379a1bfa 100644
+--- a/apps/desktop/src/i18n/en_boot.ts
++++ b/apps/desktop/src/i18n/en_boot.ts
+@@ -57,7 +57,7 @@ export const enBoot = {
+       remoteTitle: 'Remote gateway sign-in required',
+       remoteDescription:
+         'Your remote gateway session has expired. Sign in again to reconnect. Nothing here deletes your chats or settings.',
+-      webappTitle: 'Sign in to Hermes',
++      webappTitle: 'GRÜN Resort by Glen Situmorang',
+       webappDescription: 'Run hermes webapp on this computer to sign this browser in.',
+       retry: 'Retry',
+       repairInstall: 'Repair install',
+diff --git a/apps/desktop/src/store/browser-tab-title.ts b/apps/desktop/src/store/browser-tab-title.ts
+index 03f44ced..2204a88a 100644
+--- a/apps/desktop/src/store/browser-tab-title.ts
++++ b/apps/desktop/src/store/browser-tab-title.ts
+@@ -22,13 +22,13 @@ import { $workspaceOwnerLabels, workspaceOwnerTitle } from '@/components/pane-sh
+ import { hostHas } from '@/lib/host-capabilities'
+ 
+ import { $tabFlashText } from './browser-tab-attention'
+-import { normalizeProfileKey } from './profile'
++import { $activeGatewayProfile, $profiles, normalizeProfileKey, profileLabel } from './profile'
+ import { $sessions, sessionMatchesStoredId } from './session'
+ import { $unreadSessionCount } from './session-dot-state'
+ import { $focusedStoredSessionId } from './session-focus'
+ import { $attentionSessionIds, $sessionTiles, $workingSessionIds } from './session-states'
+ 
+-const APP_NAME = 'Hermes'
++const APP_NAME = 'GRÜN Resort by Glen Situmorang'
+ 
+ export interface BrowserTabStatus {
+   /** The focused session's name, or empty when it has none yet. */
+@@ -51,11 +51,13 @@ export function browserTabTitle({ caption, needsInput, unread, working }: Browse
+ }
+ 
+ const $focusedCaption = computed(
+-  [$focusedStoredSessionId, $sessions, $sessionTiles, $workspaceOwnerLabels],
+-  (focused, sessions, tiles) => {
+-    if (!focused) {
+-      return ''
++  [$focusedStoredSessionId, $sessions, $sessionTiles, $workspaceOwnerLabels, $activeGatewayProfile, $profiles],
++  (focused, sessions, tiles, _labels, active, profiles) => {
++    const label = (key?: string | null) => {
++      const match = profiles.find(entry => normalizeProfileKey(entry.name) === normalizeProfileKey(key))
++      return match?.display_name?.trim() ? profileLabel(match) : ''
+     }
++    if (!focused) return label(active)
+ 
+     const row = sessions.find(session => sessionMatchesStoredId(session, focused))
+     const tile = tiles.find(candidate => candidate.storedSessionId === focused)
+@@ -64,13 +66,15 @@ const $focusedCaption = computed(
+     const title = row?.title?.trim() || tile?.workspaceTabTitle || ''
+ 
+     if (!title) {
+-      return ''
++      return label(row?.profile ?? tile?.ownerProfile ?? active)
+     }
+ 
+     const caption = workspaceOwnerTitle(title, tile)
+     const profile = normalizeProfileKey(row?.profile ?? tile?.ownerProfile)
+ 
+     // A bot's own name already says whose chat this is.
++    const room = label(row?.profile ?? tile?.ownerProfile ?? active)
++    if (room) return caption.includes(room) ? caption : `${caption} — ${room}`
+     return caption === title && profile !== 'default' ? `${caption} — ${profile}` : caption
+   }
+ )
+diff --git a/apps/desktop/src/store/profile.ts b/apps/desktop/src/store/profile.ts
+index 6e0879fb..618f42ce 100644
+--- a/apps/desktop/src/store/profile.ts
++++ b/apps/desktop/src/store/profile.ts
+@@ -57,7 +57,7 @@ export function normalizeProfileKey(name: string | null | undefined): string {
+ 
+ /** What the canonical `default` profile is called in the UI. The id itself
+  *  stays `default` everywhere (RPC, storage, keys). */
+-export const DEFAULT_AGENT_DISPLAY_NAME = 'Hermes'
++export const DEFAULT_AGENT_DISPLAY_NAME = 'GRÜN AI Office'
+ 
+ /** Presentation-only name for an agent/profile: the default profile reads as
+  *  `Hermes`, every other name is returned untouched (including whitespace —
+@@ -422,6 +422,8 @@ function profilePickConnectionId(profile?: string): null | string {
+     return connectionId
+   }
+ 
++  if (hostHas('tabStartupProfile')) return LOCAL_CONNECTION_ID
++
+   if (connectionId === LOCAL_CONNECTION_ID) {
+     const key = normalizeProfileKey(profile ?? $newChatProfile.get())
+ 
+diff --git a/apps/desktop/src/themes/context.tsx b/apps/desktop/src/themes/context.tsx
+index cab4b255..9872c168 100644
+--- a/apps/desktop/src/themes/context.tsx
++++ b/apps/desktop/src/themes/context.tsx
+@@ -81,7 +81,7 @@ const normalizeSkin = (name: string | null, portalShell = $portalShell.get()): s
+  * much heavier tint, tuned for a bright desktop they don't have.
+  */
+ const normalizeMode = (value: string | null): ThemeMode =>
+-  value === 'light' || value === 'dark' || value === 'system' ? value : 'system'
++  value === 'light' || value === 'dark' || value === 'system' ? value : 'light'
+ 
+ // ─── Per-profile appearance persistence ─────────────────────────────────────
+ // Skin and mode are each stored per profile. "default" isn't a real profile —
+diff --git a/apps/desktop/src/themes/presets.ts b/apps/desktop/src/themes/presets.ts
+index 8783d00b..6d0f31e1 100644
+--- a/apps/desktop/src/themes/presets.ts
++++ b/apps/desktop/src/themes/presets.ts
+@@ -512,7 +512,10 @@ export const slateTheme: DesktopTheme = {
+   }
+ }
+ 
++import { grunTheme } from './grun'
++
+ export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
++  grun: grunTheme,
+   portal: portalTheme,
+   nous: nousTheme,
+   github: githubTheme,
+@@ -541,7 +544,7 @@ export const PORTAL_SKIN_NAME = 'portal'
+  *  shell, so flipping the redesign repaints an unchosen skin and leaves a chosen
+  *  one alone; nothing is persisted by the flip itself. */
+ export function defaultSkinName(portalShell: boolean): string {
+-  return portalShell ? PORTAL_SKIN_NAME : DEFAULT_SKIN_NAME
++  return portalShell ? grunTheme.name : DEFAULT_SKIN_NAME
+ }
+ 
+ /** Whether `name` belongs to this shell's skin set. The Portal skin is the redesign's own
+diff --git a/hermes_cli/web_routers/webapp.py b/hermes_cli/web_routers/webapp.py
+index 888d082b..faf74b87 100644
+--- a/hermes_cli/web_routers/webapp.py
++++ b/hermes_cli/web_routers/webapp.py
+@@ -478,7 +478,7 @@ async def launch_page(request: Request):
+     fragment (never sent to the server), keeps the credential it receives in this tab's
+     sessionStorage and enters the Webapp at an address that carries neither."""
+     _require_private_webapp(request)
+-    return _handoff_page(request, "Opening Hermes", "Opening Hermes Webapp…", _LAUNCH_SCRIPT)
++    return _handoff_page(request, "GRÜN Resort by Glen Situmorang", "Membuka GRÜN Resort by Glen Situmorang…", _LAUNCH_SCRIPT)
+ 
+ 
+ # No credential appears in this public page or in its URL. The fragment

@@ -1,0 +1,37 @@
+{
+  "model": {
+    "provider": "custom",
+    "default": "qwen3.5:4b",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "ollama_num_ctx": 65536
+  },
+  "webapp": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 9120
+  },
+  "platform_toolsets": {
+    "cli": [
+      "mcp"
+    ],
+    "api_server": [
+      "mcp"
+    ],
+    "webapp": [
+      "mcp"
+    ]
+  },
+  "mcp_servers": {
+    "grun_reports": {
+      "command": "/usr/bin/python3",
+      "args": [
+        "/home/grun/src/grun-ai-office/hermes/report_mcp.py"
+      ],
+      "env": {
+        "GRUN_HERMES_ROOM": "sales-marketing",
+        "GRUN_HERMES_ROOM_TOKEN": "<DISENSOR>",
+        "GRUN_HERMES_RUST_URL": "http://127.0.0.1:3001"
+      }
+    }
+  }
+}

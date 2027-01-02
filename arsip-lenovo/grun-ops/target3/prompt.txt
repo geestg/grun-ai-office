@@ -1,0 +1,7 @@
+Susun briefing Operations & Performance untuk ruang ini dengan format persis berikut:
+Periode:
+Status data: (tersedia / kosong / gagal dibaca)
+Prioritas:
+Sumber: (judul dan jenis sumber, sebutkan apakah sintetis)
+Belum tersedia:
+Gunakan hanya data dari laporan ruang ini dan jangan menambah fakta. Jika periode tidak tercantum di sumber, tulis "tidak tercantum di sumber". Jika laporan kosong atau gagal dibaca, nyatakan kondisi itu secara eksplisit dan jangan mengarang prioritas.

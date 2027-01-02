@@ -1,0 +1,21 @@
+:root[data-hermes-theme='grun'] {
+  --ui-bg-chrome: var(--theme-sidebar-seed);
+  --ui-bg-sidebar: var(--theme-sidebar-seed);
+  --ui-bg-elevated: var(--theme-elevated-seed);
+  --portal-raw-accent: var(--theme-primary);
+  --portal-raw-accent-on: var(--dt-primary-foreground);
+  --portal-raw-accent-ink-light: var(--theme-primary);
+  --portal-raw-accent-ink-dark: var(--theme-primary);
+  --portal-raw-brand-10: color-mix(in srgb, var(--theme-primary) 10%, transparent);
+  --portal-raw-brand-12: color-mix(in srgb, var(--theme-primary) 12%, transparent);
+  --portal-raw-brand-25: color-mix(in srgb, var(--theme-primary) 25%, transparent);
+  --portal-text-primary: var(--theme-foreground);
+  --portal-surface-brand-selected: var(--theme-accent-soft);
+  --portal-sidebar-row-selected: var(--theme-accent-soft);
+}
+
+:root[data-shell='portal'][data-custom-skin][data-hermes-theme='grun'] {
+  --portal-sidebar-agent-fill-open: var(--theme-accent-soft);
+  --portal-sidebar-agent-rule-open: var(--theme-primary);
+  --portal-sidebar-agent-texture-opacity: 0;
+}

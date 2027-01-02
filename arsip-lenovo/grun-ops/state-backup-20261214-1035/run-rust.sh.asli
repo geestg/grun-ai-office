@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Rust backend GRÜN untuk uji Operations di Lenovo (fixture). Token dimuat dari rust.env, tidak dicetak.
+set -euo pipefail
+cd "$HOME/src/grun-ai-office"
+set -a; . "$HOME/.local/share/grun-hermes/rust.env"; set +a
+export GRUN_HERMES_FIXTURE=1 PORT=3001 TASK_DATA_DIR="$HOME/grun-ops/rust-tasks"
+exec backend/target/debug/grun-ai-office

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Terbitkan tautan masuk baru (berlaku 60 detik, sekali pakai) dari gateway Operations yang sudah berjalan di 9121.
+# Tidak me-restart gateway atau Rust. Tautan ditulis ke log (mode 600) dan ditampilkan di terminal ini saja.
+set -euo pipefail
+. "$HOME/grun-ops/env.sh"
+L="$HOME/grun-ops/logs/hermes-ops-ticket.log"; umask 077
+cd "$HOME/src/hermes-agent"
+HERMES_HOME="$HOME/.local/share/grun-hermes/operations-performance" .venv/bin/hermes webapp --no-open --skip-build > "$L" 2>&1
+echo "Diterbitkan $(date '+%H:%M:%S') — buka dalam 60 detik:"
+grep -oE 'http://127\.0\.0\.1:9121/webapp/launch#[^ ]+' "$L"
+inst=$(ps -eo pid,args | awk '/hermes_cli.default_plugins|_child --run-id/ && !/awk/ {print $1}')
+[ -z "$inst" ] || echo "PERINGATAN: installer plugin bawaan berjalan (PID $inst) — beri tahu Claude untuk menghentikannya."
