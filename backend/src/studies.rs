@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 /// Tindakan pekanan menurut Brief: tiga sampai lima.
 const ACTIONS: usize = 5;
 const TOLD: usize = 2;
+const WEEK: &str = "7-hari";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Topic {
@@ -122,7 +123,7 @@ impl Study {
         let sales = |kind: &'static str| Part {
             agent: "revenue-yield",
             brief: "Baca produksi tujuh hari dan pembandingnya.",
-            reads: places.iter().map(|property| ("sales-pick-up", query(&[("laporan", kind), ("properti", slug(*property)), ("periode", "7-hari")]))).collect(),
+            reads: places.iter().map(|property| ("sales-pick-up", query(&[("laporan", kind), ("properti", slug(*property)), ("periode", WEEK)]))).collect(),
         };
         let prices = Part { agent: "rate-parity", brief: "Baca kamar terisi dan harga tampil.", reads: vec![("pricing-yielding", query(&[("properti", place)]))] };
         let social = Part { agent: "social-media", brief: "Baca performa organik tujuh hari.", reads: vec![("social-media", Query::new())] };
@@ -203,14 +204,14 @@ impl Study {
         out.trim_end().trim_end_matches("### Batas jawaban ini").trim_end().into()
     }
 
-    /// Satu tindakan dari setiap agen lebih dulu, lalu yang kedua, sampai lima. Teks yang sama hanya sekali, dan saran untuk
-    /// tetap menunggu bukan tindakan.
+    /// Satu tindakan dari setiap agen lebih dulu, lalu yang kedua, sampai lima. Saran yang sama hanya sekali, dan saran
+    /// untuk tetap menunggu bukan tindakan.
     pub(crate) fn actions<'a>(&self, found: &'a [(&'a str, Found)]) -> Vec<(&'a str, &'a Document, &'a String)> {
         let mut out: Vec<(&str, &Document, &String)> = Vec::new();
         for _ in 0..TOLD {
             for (agent, found) in found {
                 let mut offered = (0..TOLD).flat_map(|at| found.documents.iter().filter_map(move |document| Some((document, document.recommendations.get(at)?))));
-                let fresh = offered.find(|(_, text)| !["Pertahankan", "Tunggu"].iter().any(|idle| text.starts_with(idle)) && !out.iter().any(|(_, _, known)| known == text));
+                let fresh = offered.find(|(_, text)| !["Pertahankan", "Tunggu"].iter().any(|idle| text.starts_with(idle)) && !out.iter().any(|(_, _, known)| gist(known) == gist(text)));
                 out.extend(fresh.map(|(document, text)| (*agent, document, text)));
             }
         }
@@ -235,12 +236,32 @@ fn moves(document: &Document) -> Vec<String> {
     out
 }
 
+fn totals(found: &modules::Module) -> bool {
+    found.document().is_some_and(|document| !document.kpis.is_empty())
+}
+
+/// Kalimat tanpa angkanya. Saran yang sama untuk tanggal atau properti lain cukup sekali.
+fn gist(text: &str) -> String {
+    text.split_whitespace().filter(|word| !word.contains(|c: char| c.is_ascii_digit())).collect::<Vec<_>>().join(" ")
+}
+
 impl Part {
     /// Memanggil konektor, jadi jalankan di thread blocking.
     pub(crate) fn read(&self, sources: &Sources, now: DateTime<FixedOffset>) -> Found {
         let mut out = Found::default();
         for (module, query) in &self.reads {
-            match modules::read(sources, module, query, now) {
+            let mut found = modules::read(sources, module, query, now);
+            // Tujuh hari terakhir tanpa total tidak dapat menjawab naik atau turun. Tujuh hari utuh terakhir dapat.
+            if query.get("periode").is_some_and(|period| period == WEEK) && !matches!(&found, Ok(Some(found)) if totals(found)) {
+                let mut whole = query.clone();
+                whole.insert("periode".into(), modules::WHOLE_WEEK.into());
+                if let Ok(Some(other)) = modules::read(sources, module, &whole, now)
+                    && totals(&other) && other.document().is_some_and(|document| document.start < document.end)
+                {
+                    found = Ok(Some(other));
+                }
+            }
+            match found {
                 Ok(Some(found)) => match (found.document(), found.reason()) {
                     (Some(document), _) => out.documents.push(document.clone()),
                     (None, reason) => out.missing.extend(reason.map(str::to_owned).filter(|reason| !out.missing.contains(reason))),
@@ -311,5 +332,26 @@ mod tests {
                 assert!(!part.reads.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn a_week_with_a_missing_day_falls_back_to_the_last_whole_week() {
+        use crate::{supabase_sales::SalesSource, vhp::samples::{direct, store}};
+        let folder = tempfile::tempdir().unwrap();
+        let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
+        // 1 Januari belum ditarik, dan 31 Desember dibaca siang hari.
+        for (at, date) in day("2026-12-17").iter_days().take(15).enumerate() {
+            let nights = if at < 7 { 4 } else { 2 };
+            store(folder.path(), "uluwatu", &date.to_string(), &[("GRÜN Uluwatu", [1, nights, nights * 1_000_000])], date < day("2026-12-31"), serde_json::json!({}));
+        }
+        let sources = Sources { sales: Some(std::sync::Arc::new(SalesSource::only_direct(direct(folder.path())))), hotels: None, forecast: None, crm: None };
+        let now = DateTime::parse_from_rfc3339("2027-01-02T19:00:00+08:00").unwrap();
+        let study = Study { topic: Topic::Decline, property: Some(Property::Uluwatu) };
+        let part = study.parts().into_iter().find(|part| part.agent == "revenue-yield").unwrap();
+        let found = [("Revenue & Yield", part.read(&sources, now))];
+        let document = &found[0].1.documents[0];
+        assert_eq!((document.start, document.end), (day("2026-12-24"), day("2026-12-30")));
+        let text = study.answer(&found, &[]);
+        assert!(text.contains("GRÜN Uluwatu. Periode sebelumnya: revenue −50%, room nights −50%."), "{text}");
     }
 }

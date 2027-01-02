@@ -255,7 +255,7 @@ pub(super) fn current(direct: Option<&Direct>, forecast: Option<&Forecast>, uluw
     if let Some((name, rooms)) = kinds.first() {
         out.findings.push(format!("Tipe {name} paling banyak terdampak, {rooms} room nights."));
     }
-    out.recommendations.push("Cocokkan jumlah ini dengan daftar perbaikan Engineering. VHP tidak mencatat kapan perbaikannya selesai.".into());
+    out.recommendations.push("Cocokkan kamar out of order dengan daftar perbaikan Engineering. VHP tidak mencatat kapan perbaikannya selesai.".into());
     out.missing.push(Missing { title: "Guest Happiness".into(), reason: OPERATIONS_UNAVAILABLE.into() });
     out.missing.push(Missing { title: "Kesiapan tim".into(), reason: "Jadwal petugas belum punya sumber yang disetujui.".into() });
     if !uluwatu {

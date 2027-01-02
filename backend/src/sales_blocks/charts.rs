@@ -1,6 +1,7 @@
 //! Bagian laporan Sales Production dari bentuk JSON-nya. Laporan yang baru dihitung dan yang tersimpan bersama briefing
 //! memakai bentuk yang sama, jadi panel, hasil agen, HTML, dan PDF menggambar tabel dan grafik yang sama.
 
+use chrono::Datelike;
 use crate::reports::{ChartSpec, Section, Table, Unit, shown};
 use serde_json::{Map, Value, json};
 
@@ -47,7 +48,9 @@ pub(crate) fn comparisons(sales: &Value) -> Option<Section> {
 
 /// Rentang tanggal seperti di judul laporan, bukan bentuk ISO dari datanya.
 fn dates(start: &Value, end: &Value) -> String {
-    match (text(start).parse(), text(end).parse()) {
+    match (text(start).parse::<chrono::NaiveDate>(), text(end).parse::<chrono::NaiveDate>()) {
+        // Satu bulan ditulis sekali, supaya muat di kolom tabel PDF.
+        (Ok(start), Ok(end)) if start < end && (start.year(), start.month()) == (end.year(), end.month()) => format!("{}–{}", start.day(), crate::briefing::day(end)),
         (Ok(start), Ok(end)) => crate::reports::span(start, end),
         _ => format!("{} sampai {}", text(start), text(end)),
     }

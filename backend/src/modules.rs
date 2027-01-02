@@ -89,6 +89,8 @@ pub(crate) fn read(sources: &Sources, id: &str, query: &Query, now: DateTime<Fix
 }
 
 pub(crate) const OPERATIONS: &str = "operations";
+/// Tujuh hari sampai tanggal lengkap terakhir. Hanya ditawarkan selama kemarin belum ditarik.
+pub(crate) const WHOLE_WEEK: &str = "7-hari-lengkap";
 
 /// Operations tidak punya laporan terjadwal, tetapi simpanannya ada di laptop ini, jadi dapat dibaca tanpa jaringan. Identitas
 /// dan waktunya milik simpanan itu: isi yang sama tidak terbaca sebagai hasil baru.
@@ -172,10 +174,17 @@ fn sales_pick_up(sources: &Sources, query: &Query, now: DateTime<FixedOffset>) -
     }
     let site = property(&place.value).expect("pilihan properti tetap");
     // Hari yang dibaca sebelum selesai belum bisa dibandingkan, jadi bawaannya tanggal penuh terakhir yang punya data.
-    let latest = sources.sales.as_deref().map(|sales| sales.direct().and_then(|direct| direct.newest_complete(site)).unwrap_or(crate::supabase_sales::PILOT_DATE)).unwrap_or(today).min(today - Days::new(1));
+    let stored = sources.sales.as_deref().and_then(|sales| sales.direct()).and_then(|direct| direct.newest_complete(site));
+    let latest = sources.sales.as_deref().map_or(today, |_| stored.unwrap_or(crate::supabase_sales::PILOT_DATE)).min(today - Days::new(1));
     let known = format!("Terakhir tersedia, {}", crate::briefing::short_day(latest, today));
-    let period = choose(query, "periode", "Periode", &[("terakhir", &known), ("hari-ini", "Hari ini"), ("7-hari", "7 hari"), ("minggu-lalu", "Minggu lalu"), ("30-hari", "30 hari"), ("bulan-lalu", "Bulan lalu")], "terakhir");
-    let range = if period.value == "terakhir" { DateRange::day(latest) } else {
+    // Selama kemarin belum ditarik, tujuh hari terakhir tidak punya total. Tujuh hari yang utuh tetap dapat dibuka.
+    let whole = format!("7 hari sampai {}", crate::briefing::short_day(latest, today));
+    let mut periods = vec![("terakhir", known.as_str()), ("hari-ini", "Hari ini"), ("7-hari", "7 hari"), ("minggu-lalu", "Minggu lalu"), ("30-hari", "30 hari"), ("bulan-lalu", "Bulan lalu")];
+    if stored.is_some_and(|last| last < today - Days::new(1)) {
+        periods.insert(1, (WHOLE_WEEK, &whole));
+    }
+    let period = choose(query, "periode", "Periode", &periods, "terakhir");
+    let range = if period.value == "terakhir" { DateRange::day(latest) } else if period.value == WHOLE_WEEK { DateRange { start: latest - Days::new(6), end: latest } } else {
         crate::sales_blocks::panel_selection(&place.value, &period.value).ok().and_then(|selection| selection.range(now)).unwrap_or(DateRange::day(latest))
     };
     let kind_of = match kind.value.as_str() { "pick-up" => Kind::PickUp, "channels" => Kind::Channels, "room-production" => Kind::RoomProduction, _ => Kind::SalesProduction };
