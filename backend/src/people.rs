@@ -1,12 +1,12 @@
 //! Kode masuk per orang. Opsional: tanpa `GRUN_PEOPLE` kantor memakai satu PIN bersama seperti sebelumnya. Setelah ada
-//! daftar orang, PIN bersama hanya dapat membaca, keputusan rekomendasi memerlukan kode manager, dan setiap pembukaan
-//! laporan dicatat beserta namanya. Berkasnya dibuat `scripts/orang.py` dan hanya boleh dibaca pemiliknya.
+//! daftar orang, PIN bersama hanya dapat membaca, keputusan rekomendasi memerlukan kode manager atau administrator, dan
+//! setiap pembukaan laporan dicatat beserta namanya. Jejak itu hanya dapat dibaca administrator. Berkasnya dibuat `scripts/orang.py` dan hanya boleh dibaca pemiliknya.
 
 use crate::sales_production::WITA;
 use anyhow::{Context, Result, ensure};
-use chrono::SecondsFormat;
+use chrono::{DateTime, FixedOffset, SecondsFormat};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     fs::{self, OpenOptions},
@@ -18,10 +18,13 @@ use subtle::{Choice, ConstantTimeEq};
 
 const CODE: usize = 8;
 const NAME: usize = 40;
+/// Baris jejak akses terbaru yang ditampilkan di percakapan. Selengkapnya ada di berkasnya.
+const TRAIL: usize = 20;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Role {
+    Administrator,
     Manager,
     Pembaca,
 }
@@ -60,7 +63,12 @@ impl Visitor<'_> {
 
     /// Nama yang boleh mencatat keputusan rekomendasi.
     pub(crate) fn manager(&self) -> Option<&str> {
-        (self.role() == Role::Manager).then(|| self.name())
+        matches!(self.role(), Role::Administrator | Role::Manager).then(|| self.name())
+    }
+
+    /// Jejak akses menyebut nama orang, jadi hanya administrator yang membacanya.
+    pub(crate) fn administrator(&self) -> bool {
+        self.role() == Role::Administrator
     }
 }
 
@@ -134,6 +142,40 @@ impl People {
             eprintln!("Jejak akses: {error}");
         }
     }
+
+    /// Jejak bulan berjalan, terbaru lebih dulu. Baris yang rusak dihitung, tidak disembunyikan.
+    pub(crate) fn trail(&self, now: DateTime<FixedOffset>) -> Result<String> {
+        let now = now.with_timezone(&WITA);
+        let text = match fs::read_to_string(self.folder.join(format!("{}.jsonl", now.format("%Y-%m")))) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error).context("Jejak akses tidak dapat dibuka"),
+        };
+        let rows: Vec<Option<Value>> = text.lines().map(|line| serde_json::from_str(line).ok()).collect();
+        let known: Vec<_> = rows.iter().flatten().collect();
+        if known.is_empty() {
+            return Ok("Belum ada pembukaan laporan yang tercatat bulan ini.".into());
+        }
+        let refused = known.iter().filter(|row| row["status"] == 401).count();
+        let mut out = format!("### Jejak akses bulan ini\n\n{} catatan, {refused} di antaranya kode yang ditolak.\n\n| Waktu (WITA) | Siapa | Aksi | Sasaran |\n| --- | --- | --- | --- |\n", known.len());
+        for row in known.iter().rev().take(TRAIL) {
+            let cell = |name: &str| row[name].as_str().filter(|text| !text.is_empty()).unwrap_or("—").replace(['|', '\n'], " ");
+            let time = row["waktu"].as_str().and_then(|text| text.parse::<DateTime<FixedOffset>>().ok()).map_or_else(|| "—".into(), |at| at.with_timezone(&WITA).format("%d-%m %H:%M").to_string());
+            let who = if row["status"] == 401 { "kode ditolak".into() } else { cell("siapa") };
+            out += &format!("| {time} | {who} | {} | {} |\n", cell("aksi"), cell("sasaran"));
+        }
+        let broken = rows.len() - known.len();
+        if broken > 0 {
+            out += &format!("\n{broken} baris tidak terbaca.\n");
+        }
+        Ok(out.trim_end().into())
+    }
+}
+
+/// “Jejak akses” atau “Siapa yang membuka laporan?”. Pertanyaan lain mengikuti jalur biasa.
+pub(crate) fn asks_trail(text: &str) -> bool {
+    let text = text.trim().trim_end_matches(['?', '.']).to_lowercase();
+    ["jejak akses", "tampilkan jejak akses", "lihat jejak akses", "siapa yang membuka laporan"].contains(&text.as_str())
 }
 
 /// Permintaan yang dicatat: aksinya dan bagian alamat yang menyebut sasarannya. Pemuatan berkala tidak ikut.
@@ -170,6 +212,10 @@ mod tests {
             assert!(all.find(wrong).is_none(), "{wrong}");
         }
         assert_eq!(Visitor::Shared.manager(), None, "PIN bersama tidak punya nama, jadi tidak dapat memutuskan");
+        let chief = people(r#"{"orang":[{"nama":"Contoh Tiga","peran":"administrator","kode":"55556666"}]}"#).unwrap();
+        let chief = Visitor::Known(chief.find("55556666").unwrap());
+        assert!(chief.administrator() && chief.manager() == Some("Contoh Tiga"));
+        assert!(!Visitor::Shared.administrator() && !Visitor::Known(all.find("11112222").unwrap()).administrator());
     }
 
     #[test]

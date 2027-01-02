@@ -9,6 +9,7 @@ use crate::{
     reports::{self, Document, Gathered, Library, Request},
     roster::{self, Agent},
     sources::{self, Facts, Lookup, Sources},
+    studies::{Found, Study},
     store::{Artifact, Message, Metadata, Part, Phase, Status, Store, Task, timestamp},
 };
 use anyhow::{Result, ensure};
@@ -409,6 +410,14 @@ impl Runtime {
                 return Some(Ok(Output::answer(prepared.text)));
             }
             (prepared.text, prepared.sources)
+        } else if let Some(study) = Study::asked(request).filter(|_| agent.id == "coordinator") {
+            match self.study(task, &study, events, cancel).await {
+                Ok((text, sources, complete)) => {
+                    unanswered += usize::from(!complete);
+                    (text, sources)
+                }
+                Err(error) => return Some(Err(error)),
+            }
         } else if agent.id == "coordinator" {
             // Dua topik dalam satu pesan dikerjakan pemiliknya masing-masing pada saat yang sama.
             let parts = sources::parts(request);
@@ -477,6 +486,34 @@ impl Runtime {
             text: text + &summary,
             partial: partial || unanswered > 0,
         }))
+    }
+
+    /// Pertanyaan lintas fungsi: setiap agen membaca laporannya pada saat yang sama, lalu hasilnya disusun berdampingan.
+    /// Rekomendasi pekanan mendapat kode, supaya dapat disetujui atau ditolak tanpa membuka laporannya satu per satu.
+    async fn study(&self, task: &Task, study: &Study, events: &Events, cancel: &CancellationToken) -> Result<(String, Vec<Source>, bool)> {
+        let sources = self.sources().expect("sumber diperiksa sebelum kajian");
+        let now = crate::clock::now().fixed_offset();
+        let found = join_all(study.parts().into_iter().map(|part| {
+            let desk = roster::find(part.agent).expect("agen sumber aktif");
+            let (sources, watch) = (sources.clone(), events.clone());
+            let brief = part.brief.to_owned();
+            let read = async move {
+                emit_phase(&watch, &desk.id, READING).await;
+                let found = tokio::task::spawn_blocking(move || part.read(&sources, now)).await?;
+                let (output, used) = (Output::Answer { text: found.told(), partial: !found.complete() }, found.sources());
+                Ok((found, output, used))
+            };
+            async move { (desk.name.as_str(), self.step(task, desk, brief, events, cancel, read).await) }
+        })).await;
+        ensure!(!cancel.is_cancelled(), CANCELED);
+        let found: Vec<(&str, Found)> = found.into_iter().map(|(name, found)| Ok((name, found?))).collect::<Result<_>>()?;
+        let mut used = Vec::new();
+        found.iter().for_each(|(_, found)| consent::add(&mut used, &found.sources()));
+        let codes = match study.weekly() {
+            true => self.decisions.propose(study.actions(&found).into_iter().map(|(_, document, text)| (document, text.as_str())), now)?,
+            false => Vec::new(),
+        };
+        Ok((study.answer(&found, &codes), used, found.iter().all(|(_, found)| found.complete())))
     }
 
     /// Ringkasan Luna atas hasil tervalidasi. Kegagalan dinyatakan, hasil sumber tetap tampil.

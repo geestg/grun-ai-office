@@ -403,7 +403,21 @@ impl Document {
         self.steps.push(Step { agent: agent.into(), done: done.into(), at: crate::clock::now().with_timezone(&WITA) });
     }
 
-    fn period(&self) -> String {
+    /// Baris yang turun paling besar di satu kolom perubahan, misalnya kanal dengan MoM terendah. Baris total tidak ikut.
+    pub(crate) fn steepest(&self, title: &str, column: &str) -> Option<(String, String)> {
+        let table = &self.sections.iter().find(|section| section.title == title)?.table;
+        let at = table.columns.iter().position(|known| known.label == column)?;
+        let rows = table.rows.iter().filter_map(|row| Some((row.first()?.as_str()?, row.get(at)?.as_f64()?)));
+        let (name, value) = rows.filter(|(name, value)| *value < 0.0 && !name.starts_with("Total")).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some((name.to_owned(), shown(&json!(value), table.columns[at].unit)?))
+    }
+
+    /// Sumber, periode, dan statusnya dalam satu baris.
+    pub(crate) fn evidence(&self) -> String {
+        format!("{}, {}, status data {}", self.source_names(), self.period(), self.status)
+    }
+
+    pub(crate) fn period(&self) -> String {
         format!("{} · {}", span(self.start, self.end), self.basis)
     }
 

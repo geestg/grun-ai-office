@@ -27,6 +27,7 @@ mod sales_v3;
 mod snapshots;
 mod sources;
 mod store;
+mod studies;
 mod supabase_sales;
 mod vhp;
 

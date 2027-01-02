@@ -590,6 +590,7 @@ async fn report(State(state): State<App>, Path(id): Path<String>, headers: Heade
     let read = move |runtime: Arc<Runtime>| Ok(stored_document(&runtime, &id)?.map(|document| {
         let mut public = document.public();
         public["decisions"] = json!(runtime.decisions.marks(&document));
+        public["accuracy"] = json!(runtime.decisions.accuracy(&document, crate::clock::now().fixed_offset()));
         public
     }));
     stored(&state, &headers, read, |found| match found {
@@ -690,6 +691,7 @@ async fn module(
             let mut public = found.public(&id);
             if let Some(document) = found.document() {
                 public["document"]["decisions"] = json!(state.runtime.decisions.marks(document));
+                public["document"]["accuracy"] = json!(state.runtime.decisions.accuracy(document, crate::clock::now().fixed_offset()));
             }
             Json(public).into_response()
         }
@@ -899,6 +901,16 @@ async fn chat(
         true => open_document(&state, &body, peer.ip()).await,
         false => None,
     };
+    // Pertanyaan lintas fungsi dibaca ulang dari semua sumbernya, bukan dijawab dari satu laporan yang sedang terbuka.
+    let study = messages.last().filter(|m| m.role == "user" && agent.id == "coordinator" && body.get("taskId").is_none() && body.get("room").is_none())
+        .and_then(|m| crate::studies::Study::asked(&m.content));
+    if study.as_ref().is_some_and(|study| !study.names_property())
+        && let (Some(Ok(document)), Some(last)) = (&subject, messages.last_mut())
+        && crate::sales_scope::Property::ALL.iter().any(|property| property.label() == document.property)
+    {
+        last.content = format!("{} ({})", last.content, document.property);
+    }
+    let subject = subject.filter(|_| study.is_none());
     let mut known: Option<Prepared> = None;
     let subject = match subject {
         Some(Err(reason)) => {
@@ -911,13 +923,28 @@ async fn chat(
     // Keputusan atas rekomendasi dicatat di belakang PIN kantor, dari laporan yang sedang dibuka atau menurut kodenya.
     let decision = messages.last().filter(|m| m.role == "user" && agent.id == "coordinator" && body.get("taskId").is_none() && body.get("room").is_none())
         .and_then(|m| crate::decisions::Ask::parse(&m.content));
+    if let Some(people) = state.config.people.as_ref().filter(|_| agent.id == "coordinator" && body.get("taskId").is_none() && body.get("room").is_none())
+        && messages.last().is_some_and(|m| m.role == "user" && crate::people::asks_trail(&m.content))
+    {
+        if let Some(response) = state.office_pin_error(&headers) {
+            return response;
+        }
+        let text = match state.visitor(&headers).is_some_and(|visitor| visitor.administrator()) {
+            true => people.trail(crate::clock::now().fixed_offset()).unwrap_or_else(|cause| {
+                eprintln!("{cause:#}");
+                "Jejak akses tidak dapat dibaca.".into()
+            }),
+            false => "Jejak akses hanya dapat dibaca administrator.".into(),
+        };
+        known = Some(Prepared { text, sources: Vec::new(), closed: true });
+    }
     if let Some(ask) = decision {
         if let Some(response) = state.office_pin_error(&headers) {
             return response;
         }
         let by = state.visitor(&headers).and_then(|visitor| visitor.manager().map(str::to_owned));
         // Dengan kode per orang, keputusan harus punya nama. Daftarnya tetap boleh dibaca siapa pun yang masuk.
-        let refused = state.config.people.is_some() && by.is_none() && ask != crate::decisions::Ask::List;
+        let refused = state.config.people.is_some() && by.is_none() && !ask.reads();
         let (ledger, document) = (state.runtime.decisions.clone(), subject.clone());
         let found = if refused {
             Ok(Ok(("Keputusan rekomendasi dicatat atas nama manager. Masuk dengan kode pribadi manager, lalu ulangi.".to_owned(), Vec::new())))
@@ -1007,7 +1034,7 @@ async fn chat(
     let now = crate::clock::now().fixed_offset();
     let document = agent.id == "coordinator" && crate::reports::Request::parse(&last.content, now).is_some();
     let asks_report = agent.id == "coordinator" && body.get("taskId").is_none()
-        && (document || price_check || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
+        && (document || price_check || study.is_some() || crate::coordinator_report::ReportQuestion::parse(&last.content).is_some());
     // Tanpa PIN kantor yang terpasang, sumber perusahaan tidak dibaca sama sekali.
     if asks_report
         && let Some(response) = state.office_pin_error(&headers)
@@ -1030,6 +1057,7 @@ async fn chat(
     let briefing = subject.as_ref().filter(|document| document.is_briefing()).map(|document| document.id()).or(body["briefing"].as_str());
     let prepared = match briefing {
         _ if known.is_some() => known,
+        _ if study.is_some() => None,
         Some(id) if agent.id == "coordinator" && message.task_id.is_none() && !document => {
             let (briefings, id, request) =
                 (state.runtime.briefings.clone(), id.to_owned(), last.content.clone());
